@@ -27,6 +27,8 @@ struct StudyToursApp: App {
                     #if os(macOS)
                     NSApp.activate(ignoringOtherApps: true)
                     Snapshot.runIfRequested(state)
+                    // web remote control: listens while the app runs (not for screenshot runs)
+                    if !Snapshot.active && !CommandLine.arguments.contains("--capture") { RemoteControl.shared.apply(state) }
                     #endif
                     Task { await state.refreshMetrics() }
                     if state.salesforceConnected { state.loadPrograms() }
@@ -439,6 +441,9 @@ struct PartnerFooter: View {
                 ConnectionDot(name: state.settings.aiProvider.rawValue, on: state.geminiConfigured)
             }
             .padding(.trailing, 6)
+            #if os(macOS)
+            WebRemoteAddress()
+            #endif
             Divider().frame(height: 22).overlay(.white.opacity(0.3))
             Text("A cooperation of").font(.caption).foregroundStyle(.white.opacity(0.8))
             ForEach(Partner.allCases) { p in
@@ -482,6 +487,50 @@ struct PartnerFooter: View {
 }
 
 #if os(macOS)
+/// Footer: address of the web remote control with a copy button (hover shows other addresses and the fingerprint).
+struct WebRemoteAddress: View {
+    @Environment(AppState.self) private var state
+    @State private var copied = false
+    private var remote: RemoteControl { .shared }
+
+    var body: some View {
+        if let url = remote.url {
+            HStack(spacing: 6) {
+                Image(systemName: "globe").font(.caption)
+                Text(url).font(.system(size: 11, weight: .medium).monospaced()).textSelection(.enabled)
+                Button {
+                    Platform.copy(url)
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(2)); copied = false }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.caption).frame(width: 14)
+                }
+                .buttonStyle(.plain)
+                .help("Copy the address")
+            }
+            .foregroundStyle(.white.opacity(0.9))
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Capsule().fill(.white.opacity(0.1)))
+            .help(help)
+        } else if remote.status.hasPrefix("Could not") {
+            Button { state.selection = .settings } label: {
+                Label("Web remote off", systemImage: "globe").font(.caption)
+            }
+            .buttonStyle(.plain).foregroundStyle(.orange)
+            .help(remote.status)
+        }
+    }
+
+    private var help: String {
+        var s = "Web remote control: open this address in a browser on a device in the same network and sign in with "
+            + "the Mac user's name (\(MacAccount.shortName)) and password."
+        if !remote.alternativeURLs.isEmpty { s += "\nAlso reachable at: " + remote.alternativeURLs.joined(separator: ", ") }
+        s += "\nThe browser warns about the certificate once. Its SHA-256 fingerprint must be:\n\(remote.fingerprint)"
+        if remote.signedInBrowsers > 0 { s += "\n\(remote.signedInBrowsers) browser session(s) signed in." }
+        return s
+    }
+}
+
 /// Debug helper: `StudyTours --snapshot <dir>` renders each main screen to PNG and quits.
 enum Snapshot {
     static let active = CommandLine.arguments.contains("--snapshot")

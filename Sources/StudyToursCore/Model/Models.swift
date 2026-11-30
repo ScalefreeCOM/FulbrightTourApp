@@ -474,9 +474,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var claude = ClaudeSettings()
     public var assistant = AssistantSettings()
     public var cleansing = CleansingSettings()
+    public var webRemote = WebRemoteSettings()
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing }
+    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing, webRemote }
 
     /// Tolerates settings saved by older versions (missing keys keep their defaults).
     public init(from decoder: Decoder) throws {
@@ -488,7 +489,16 @@ public struct AppSettings: Codable, Hashable, Sendable {
         claude = (try? c.decodeIfPresent(ClaudeSettings.self, forKey: .claude)) ?? ClaudeSettings()
         assistant = try c.decodeIfPresent(AssistantSettings.self, forKey: .assistant) ?? AssistantSettings()
         cleansing = try c.decodeIfPresent(CleansingSettings.self, forKey: .cleansing) ?? CleansingSettings()
+        webRemote = (try? c.decodeIfPresent(WebRemoteSettings.self, forKey: .webRemote)) ?? WebRemoteSettings()
     }
+}
+
+/// Web remote control (Mac only): HTTPS page in the browser, signed in with the Mac user's password.
+public struct WebRemoteSettings: Codable, Hashable, Sendable {
+    public var enabled = true
+    /// First port tried; the next free one is used if it is taken.
+    public var port = 8443
+    public init() {}
 }
 
 // MARK: - Agenda / calendar

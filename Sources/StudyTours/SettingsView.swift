@@ -115,6 +115,11 @@ struct ConnectionsSettings: View {
             Section("Share keys with the team") {
                 TeamKeysSettings()
             }
+            #if os(macOS)
+            Section("Web remote control") {
+                WebRemoteSettingsView()
+            }
+            #endif
             Section("AI assistant") {
                 Picker("Provider", selection: $state.settings.aiProvider) {
                     ForEach(AIProvider.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -336,3 +341,53 @@ struct PassphraseSheet: View {
         .padding(20).frame(width: 420)
     }
 }
+
+#if os(macOS)
+/// On/off, port, address and certificate of the web remote control.
+struct WebRemoteSettingsView: View {
+    @Environment(AppState.self) private var state
+    @State private var port = 8443
+    private var remote: RemoteControl { .shared }
+
+    var body: some View {
+        @Bindable var state = state
+        Toggle("Control the app from a browser (HTTPS, sign-in with this Mac user's password)", isOn: $state.settings.webRemote.enabled)
+            .onChange(of: state.settings.webRemote.enabled) { remote.apply(state) }
+        HStack {
+            TextField("Port", value: $port, format: .number.grouping(.never)).frame(width: 140)
+            Button("Apply") {
+                state.settings.webRemote.port = min(max(port, 1024), 65000)
+                port = state.settings.webRemote.port
+                remote.apply(state)
+            }
+            .disabled(port == state.settings.webRemote.port)
+            Spacer()
+            Text(remote.status).font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear { port = state.settings.webRemote.port }
+        if let url = remote.url {
+            LabeledContent("Address") {
+                HStack {
+                    Text(url).textSelection(.enabled)
+                    Button("Copy") { Platform.copy(url) }
+                }
+            }
+            if !remote.alternativeURLs.isEmpty {
+                LabeledContent("Also reachable at") { Text(remote.alternativeURLs.joined(separator: "\n")).textSelection(.enabled) }
+            }
+            LabeledContent("Certificate fingerprint (SHA-256)") {
+                Text(remote.fingerprint).font(.caption.monospaced()).textSelection(.enabled)
+            }
+            HStack {
+                Text("\(remote.signedInBrowsers) browser session(s) signed in").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Sign out all browsers") { remote.signOutAll() }
+                Button("New certificate") { remote.restart(renewCertificate: true) }
+                    .help("Creates a new self-signed certificate (browsers warn again)")
+            }
+        }
+        Text("Anyone in the same network can open the page, but only the Mac user \(MacAccount.shortName) can sign in. The connection is encrypted with a certificate made on this Mac: the browser warns once; compare the fingerprint before you continue. After 5 wrong passwords that device is locked out for 15 minutes. Passport data and mail texts are never shown in the browser.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+#endif
