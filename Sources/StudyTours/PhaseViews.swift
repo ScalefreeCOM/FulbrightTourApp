@@ -420,6 +420,7 @@ struct SubmissionTools: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
+        FeedbackFormCard()
         Card(title: "Attendee lists for host organizations") {
             Text("For each confirmed visit: the host's Excel form attached to the Opportunity is filled with the attending members, reviewed here and sent via Gmail to the Opportunity's “Attendee List Recipient”. The AI only sees the form's headers — never member data.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -556,6 +557,8 @@ struct WrapUpTools: View {
     @State private var confirmFiles = false
 
     var body: some View {
+        FeedbackFormCard()
+        ReportCard()
         ThankYouTools()
         if state.isSalesforceAdmin { OrgWideScrub() }
         Card(title: "Scrub passport data — this program") {
@@ -684,5 +687,113 @@ struct KnowledgeBaseCard: View {
             Text(state.knowledgeBaseStatus).font(.caption).foregroundStyle(.secondary)
         }
         .task(id: state.tour.campaignId) { _ = await state.knowledgeBaseText() }
+    }
+}
+
+// MARK: - Feedback form and report
+
+/// The tour's feedback form: create it from the template, share the link, read the responses.
+struct FeedbackFormCard: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        Card(title: "Feedback form") {
+            Text("Each tour gets its own copy of the feedback form template in the tour folder; the link is saved on the program in the database. Quotes are only used from attendees who agreed in the form to be quoted.")
+                .font(.caption).foregroundStyle(.secondary)
+            if state.tour.feedbackFormId.isEmpty {
+                HStack {
+                    Button("Create feedback form") { state.createFeedbackForm() }
+                        .disabled(!state.googleConnected || !state.salesforceConnected || state.tour.driveFolderId.isEmpty
+                                  || DriveStructure.feedbackFormTemplateId.isEmpty)
+                    Spacer()
+                }
+                if DriveStructure.feedbackFormTemplateId.isEmpty {
+                    Label("No feedback form template configured (feedbackFormTemplateId in the config file).", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                } else if state.tour.driveFolderId.isEmpty {
+                    Text("Create the tour folder first (Setup phase).").font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                let loaded = state.feedbackLoadedFor == state.tour.feedbackFormId
+                HStack {
+                    if let u = URL(string: DriveStructure.formEditURL(state.tour.feedbackFormId)) { Link("Edit form", destination: u) }
+                    if loaded, let r = state.feedbackForm?.responderURL, !r.isEmpty, let u = URL(string: r) {
+                        Link("Open as attendee", destination: u)
+                        Button("Copy link for attendees") { Platform.copy(r); state.flash("Link copied") }
+                    }
+                    Spacer()
+                    Button(loaded ? "Reload responses" : "Load responses") { state.loadFeedback() }.disabled(!state.googleConnected)
+                }
+                if loaded, let s = state.feedbackSummary { FeedbackSummaryView(summary: s) }
+            }
+        }
+        .task(id: state.tour.feedbackFormId) {
+            if !state.tour.feedbackFormId.isEmpty, state.googleConnected, state.feedbackLoadedFor != state.tour.feedbackFormId {
+                state.loadFeedback()
+            }
+        }
+    }
+}
+
+struct FeedbackSummaryView: View {
+    let summary: Feedback.Summary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(summary.responseCount) responses · \(summary.consented) agreed to be quoted (\(summary.named) with their name) · \(summary.quotes.count) quotable answers")
+                .font(.callout.bold())
+            if let c = summary.roles.consent {
+                Label("Consent question: “\(c.title)”", systemImage: "checkmark.shield").font(.caption)
+            } else {
+                Label("No consent question found — no quotes will be used. Check the question's wording or set feedbackConsentKeywords in the config file.",
+                      systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+            }
+            if let n = summary.roles.name { Label("Name question: “\(n.title)”", systemImage: "person").font(.caption) }
+            if !summary.roles.quoteSources.isEmpty {
+                Label("Quotes from: " + summary.roles.quoteSources.map { "“\($0.title)”" }.joined(separator: ", "), systemImage: "quote.opening")
+                    .font(.caption)
+            }
+            ForEach(summary.ratings, id: \.question) { r in
+                HStack {
+                    Text(r.question).font(.caption).lineLimit(1)
+                    Spacer()
+                    Text(String(format: "%.1f / %d", r.average, r.high)).font(.caption.monospacedDigit()).bold()
+                }
+            }
+            if !summary.quotes.isEmpty {
+                DisclosureGroup("Quotable answers (\(summary.quotes.count))") {
+                    ForEach(summary.quotes) { q in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("“\(q.text)”").font(.callout).italic().textSelection(.enabled)
+                            Text("— \(q.attribution ?? "anonymous") · \(q.question)").font(.caption).foregroundStyle(.secondary)
+                        }.padding(.vertical, 2)
+                    }
+                }.font(.caption)
+            }
+        }
+    }
+}
+
+/// Report for the association (and for publications such as FRANKLY), drafted by the AI as a Google Doc.
+struct ReportCard: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        Card(title: "Report for the association") {
+            Text("Drafts an article from the agenda, the confirmed visits and speakers, the feedback figures and the attendees' quotes — saved as a Google Doc in the tour folder for the team to edit. The AI sees quotes without names; names are added only where the attendee agreed to be named.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Draft report with \(state.settings.aiProvider.rawValue)") { state.draftReport() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!state.ai.isConfigured || !state.googleConnected || state.tour.driveFolderId.isEmpty)
+                if !state.tour.reportDocId.isEmpty, let u = URL(string: DriveStructure.docURL(state.tour.reportDocId)) {
+                    Link("Open latest report", destination: u)
+                }
+                Spacer()
+            }
+            if state.tour.feedbackFormId.isEmpty {
+                Text("No feedback form for this tour — the report will be written without feedback and quotes.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }

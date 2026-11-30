@@ -39,6 +39,7 @@ public enum PhasePlan {
             t(.submissions, "Export and submit participant lists to each host", "Registrations", -28),
             t(.submissions, "Book restaurants", "Restaurants", -30),
             t(.submissions, "Book city tour", "City Tour", -30),
+            t(.submissions, "Create the feedback form (copy of the template, linked in the database)", "Coordination", -10),
             t(.submissions, "Final briefing email to participants", "Coordination", -7),
 
             // 5 Tour days
@@ -46,7 +47,10 @@ public enum PhasePlan {
             t(.tour, "Collect photos", "Media", 0),
 
             // 6 Wrap-up (relative to tour end)
+            t(.wrapup, "Send the feedback form link to attendees", "Coordination", 1),
             t(.wrapup, "Thank-you emails to officials (own program)", "Letter", 5),
+            t(.wrapup, "Reminder: feedback form", "Coordination", 7),
+            t(.wrapup, "Report for the association with feedback quotes (e.g. FRANKLY)", "Media", 12),
             t(.wrapup, "Publish report and photos", "Media", 14),
             t(.wrapup, "Scrub passport data (database + exports)", "Data Protection", 14),
             t(.wrapup, "Lessons learned / update this plan", "Lead", 21),

@@ -274,6 +274,40 @@ public final class GoogleClient: @unchecked Sendable {
         try await call("POST", "https://slides.googleapis.com/v1/presentations/\(id):batchUpdate", json: ["requests": requests])
     }
 
+    // MARK: Forms (feedback form) — covered by the Drive scope, no extra consent needed
+
+    private func forms(_ method: String, _ path: String, json: Any? = nil) async throws -> [String: Any] {
+        do {
+            return try await call(method, "https://forms.googleapis.com/v1/forms/\(path)", json: json) as? [String: Any] ?? [:]
+        } catch let e as APIError where e.status == 403 && (e.body.contains("SERVICE_DISABLED") || e.body.contains("has not been used")) {
+            throw AppError("The Google Forms API is not enabled in the Google Cloud project — enable it under APIs & Services → Library.")
+        }
+    }
+
+    /// A Google Form's structure (title, questions, responder link).
+    public func form(_ id: String) async throws -> [String: Any] { try await forms("GET", id) }
+
+    /// Sets the title respondents see, and makes sure the form is published and accepting responses.
+    public func prepareForm(_ id: String, title: String) async throws {
+        _ = try await forms("POST", "\(id):batchUpdate",
+                            json: ["requests": [["updateFormInfo": ["info": ["title": title], "updateMask": "title"]]]])
+        // Forms created before Google's publish settings existed reject this call — they are always published.
+        _ = try? await forms("POST", "\(id):setPublishSettings",
+                             json: ["publishSettings": ["publishState": ["isPublished": true, "isAcceptingResponses": true]],
+                                    "updateMask": "publishState"])
+    }
+
+    /// All responses of a form (raw API objects).
+    public func formResponses(_ id: String) async throws -> [[String: Any]] {
+        var all: [[String: Any]] = [], token: String?
+        repeat {
+            let page = try await forms("GET", "\(id)/responses?pageSize=5000" + (token.map { "&pageToken=\(Self.q($0))" } ?? ""))
+            all += page["responses"] as? [[String: Any]] ?? []
+            token = page["nextPageToken"] as? String
+        } while token != nil
+        return all
+    }
+
     /// Replaces the content of an existing file (for Google Docs, the HTML is converted again).
     public func replaceContent(fileId: String, data: Data, mimeType: String) async throws {
         try await call("PATCH", "https://www.googleapis.com/upload/drive/v3/files/\(fileId)?uploadType=media",

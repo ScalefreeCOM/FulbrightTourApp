@@ -45,6 +45,7 @@
     "agendaDocument" : "Agenda_Document__c",
     "city" : "Study_Tour_City__c",
     "driveFolder" : "Drive_Folder__c",
+    "feedbackForm" : "Feedback_Form__c",
     "knowledgeBase" : "Knowledge_Base__c",
     "studyTourTypeValue" : "Study Tour",
     "type" : "Type"

@@ -24,6 +24,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Last characters of the sponsored Gemini API key. When the saved key ends with them,
     /// the footer says who sponsors Gemini. Optional; kept in the config so no key fragment is in the code.
     public var geminiSponsorKeySuffix: String = ""
+    /// Google Form copied into each tour folder as the attendees' feedback form. Optional.
+    public var feedbackFormTemplateId: String = ""
+    /// Words identifying the form's question that asks for permission to quote the answers
+    /// (case-insensitive, any word matches). Empty = built-in list (quote, publish, consent, zitieren …).
+    public var feedbackConsentKeywords: [String] = []
 
     public static let empty = AppConfig(salesforceURL: "", salesforceConsumerKey: "", googleClientId: "",
                                         driveParentFolderId: "", agendaTemplateId: "", knowledgeBaseURL: "")
@@ -45,6 +50,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
                   agendaTemplateId: try s(.agendaTemplateId), knowledgeBaseURL: try s(.knowledgeBaseURL),
                   googleChatSpace: try s(.googleChatSpace))
         geminiSponsorKeySuffix = try s(.geminiSponsorKeySuffix)
+        feedbackFormTemplateId = try s(.feedbackFormTemplateId)
+        feedbackConsentKeywords = try c.decodeIfPresent([String].self, forKey: .feedbackConsentKeywords) ?? []
     }
 
     /// True if the saved Gemini key is the sponsored one (see `geminiSponsorKeySuffix`).

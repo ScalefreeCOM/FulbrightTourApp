@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Feedback_Form__c</fullName>
+    <label>Feedback Form</label>
+    <description>Google Form collecting the attendees' feedback on this study tour (a copy of the feedback form template). Maintained by the Fulbright Study Tours app.</description>
+    <inlineHelpText>Link to the tour's feedback form (edit view). The app reads the responses from it for the report.</inlineHelpText>
+    <type>Url</type>
+    <required>false</required>
+    <externalId>false</externalId>
+    <trackHistory>false</trackHistory>
+</CustomField>

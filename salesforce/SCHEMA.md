@@ -28,6 +28,7 @@ the last column. Names in *italics* are labels used in the Fulbright org (e.g. C
 | `Drive_Folder__c` | URL | Package | Tour folder in the shared Google Drive | `program.driveFolder` |
 | `Agenda_Document__c` | URL | Package | The tour's copy of the agenda template | `program.agendaDocument` |
 | `Knowledge_Base__c` | URL | Package | Knowledge base for the email assistant (default from config) | `program.knowledgeBase` |
+| `Feedback_Form__c` | URL | Package | The tour's copy of the feedback form template (edit link); responses feed the report | `program.feedbackForm` |
 
 ## CampaignMember — *Program Member* (participants of a tour)
 

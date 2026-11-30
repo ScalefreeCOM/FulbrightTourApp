@@ -110,6 +110,11 @@ final class AppState {
 
     // host visits (Opportunities) and attendee-list drafts
     var hostVisits: [HostVisit] = []
+    /// Feedback form of the selected tour (loaded on demand) and the summary of its responses.
+    var feedbackForm: Feedback.Form?
+    var feedbackSummary: Feedback.Summary?
+    /// Form id the two values above belong to (they are ignored after switching to another tour).
+    var feedbackLoadedFor = ""
     #if os(macOS)
     var hostListDrafts: [String: HostListDraft] = [:]     // Opportunity Id → draft (contains passport data; memory only)
     #endif
@@ -401,6 +406,7 @@ final class AppState {
             if let c = r.city { t.city = c }
             if let f = r.folder.flatMap(DriveStructure.id(from:)) { t.driveFolderId = f }
             if let a = r.agenda.flatMap(DriveStructure.id(from:)) { t.agendaDocId = a }
+            if let f = r.feedbackForm.flatMap(DriveStructure.id(from:)) { t.feedbackFormId = f }
             for c in try await salesforce.childCampaigns(parentId: cid) where !t.programs.contains(where: { $0.id == c.id }) {
                 t.programs.append(LinkedProgram(id: c.id, name: c.name, purpose: "Linked"))
             }
@@ -567,6 +573,83 @@ final class AppState {
             self.tour.agendaDocId = copy
             if let u = URL(string: DriveStructure.slidesURL(copy)) { Platform.open(u) }
             self.flash("Agenda created with \(entries.count) entries")
+        }
+    }
+
+    // MARK: Feedback form and report
+
+    /// Copies the feedback form template into the tour folder, titles it for this tour, publishes it and
+    /// saves its link on the program. An existing form is kept (one form per tour).
+    func createFeedbackForm() {
+        run("Creating the feedback form…") {
+            guard !self.tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
+            guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
+            guard !DriveStructure.feedbackFormTemplateId.isEmpty else {
+                throw AppError("No feedback form template configured — add \"feedbackFormTemplateId\" to the config file (see the README).")
+            }
+            if let existing = try await self.salesforce.loadProgram(self.tour.campaignId).feedbackForm,
+               let id = DriveStructure.id(from: existing) {
+                self.tour.feedbackFormId = id
+                self.flash("This program already has a feedback form")
+                return
+            }
+            let name = DriveStructure.feedbackFormName(program: self.tour.name)
+            let copy = try await self.google.copyFile(DriveStructure.feedbackFormTemplateId, name: name, parent: self.tour.driveFolderId)
+            try await self.google.prepareForm(copy, title: "Feedback: \(self.tour.name)")
+            try await self.salesforce.setFeedbackFormURL(programId: self.tour.campaignId, url: DriveStructure.formEditURL(copy))
+            self.tour.feedbackFormId = copy
+            self.feedbackForm = Feedback.parseForm(try await self.google.form(copy))
+            self.feedbackSummary = nil
+            self.feedbackLoadedFor = copy
+            self.flash("Feedback form created and linked to the program")
+        }
+    }
+
+    /// Reads the form and its responses and summarises them (ratings, consented quotes).
+    func loadFeedback() {
+        run("Reading the feedback…") { try await self.refreshFeedback() }
+    }
+
+    private func refreshFeedback() async throws {
+        guard !tour.feedbackFormId.isEmpty else { throw AppError("This tour has no feedback form yet.") }
+        let form = Feedback.parseForm(try await google.form(tour.feedbackFormId))
+        let responses = Feedback.parseResponses(try await google.formResponses(tour.feedbackFormId))
+        feedbackForm = form
+        feedbackSummary = Feedback.summarize(form: form, responses: responses, consentKeywords: AppConfig.current.feedbackConsentKeywords)
+        feedbackLoadedFor = tour.feedbackFormId
+    }
+
+    /// Drafts the report for the association with the AI and saves it as a Google Doc in the tour folder.
+    /// The AI gets public tour facts, overall feedback figures and consented quotes (no names); the app inserts
+    /// the quotes verbatim with their attribution.
+    func draftReport() {
+        run("Drafting the report…") {
+            guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
+            if !self.tour.feedbackFormId.isEmpty { try await self.refreshFeedback() }
+            let visits = self.hostVisits.filter(\.isConfirmed).sorted { ($0.visitStart ?? .distantFuture) < ($1.visitStart ?? .distantFuture) }
+                .map { (organization: $0.organization.isEmpty ? $0.name : $0.organization, date: $0.visitStart, speakers: $0.speakers) }
+            let agenda = self.tour.agenda.filter(\.publicItem).sorted { $0.start < $1.start }
+                .map { (title: $0.title, date: $0.start, location: $0.location) }
+            let facts = Feedback.Facts(tourName: self.tour.name, city: self.tour.city, start: self.tour.startDate, end: self.tour.endDate,
+                                       attendees: self.memberCount, visits: visits, agenda: agenda)
+            let summary = self.feedbackLoadedFor == self.tour.feedbackFormId ? self.feedbackSummary : nil
+            let (system, prompt) = Feedback.reportPrompt(facts: facts, summary: summary)
+            let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.5)
+            guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
+                throw AppError("The AI did not return a usable report — please try again.")
+            }
+            let html = Feedback.reportHTML(draft, summary: summary, facts: facts)
+            let name = DriveStructure.reportName(program: self.tour.name)
+            let previous = self.tour.reportDocId
+            let doc = try await self.google.upload(name: name, data: Data(html.utf8), mimeType: "text/html",
+                                                   parent: self.tour.driveFolderId, convertTo: "application/vnd.google-apps.document")
+            guard !doc.isEmpty else { throw AppError("Google Drive did not return the report document.") }
+            if !previous.isEmpty, previous != doc {
+                try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
+            }
+            self.tour.reportDocId = doc
+            if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
+            self.flash("Report draft created in the tour folder")
         }
     }
 

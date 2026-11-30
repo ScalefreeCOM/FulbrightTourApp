@@ -6,9 +6,13 @@ public enum DriveStructure {
     public static var parentFolderId: String { AppConfig.current.driveParentFolderId }
     /// Google Slides template copied into each tour folder as the agenda (from the config file).
     public static var agendaTemplateId: String { AppConfig.current.agendaTemplateId }
+    /// Google Form copied into each tour folder as the feedback form (from the config file; optional).
+    public static var feedbackFormTemplateId: String { AppConfig.current.feedbackFormTemplateId }
 
     public static func folderURL(_ id: String) -> String { "https://drive.google.com/drive/folders/\(id)" }
     public static func slidesURL(_ id: String) -> String { "https://docs.google.com/presentation/d/\(id)/edit" }
+    public static func formEditURL(_ id: String) -> String { "https://docs.google.com/forms/d/\(id)/edit" }
+    public static func docURL(_ id: String) -> String { "https://docs.google.com/document/d/\(id)/edit" }
 
     /// File/folder id from a Drive, Docs or Slides URL.
     public static func id(from url: String) -> String? {
@@ -22,4 +26,6 @@ public enum DriveStructure {
     }
 
     public static func agendaName(program: String) -> String { "\(program) – Agenda" }
+    public static func feedbackFormName(program: String) -> String { "\(program) – Feedback" }
+    public static func reportName(program: String) -> String { "\(program) – Report" }
 }
