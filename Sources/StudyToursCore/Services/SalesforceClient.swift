@@ -38,6 +38,7 @@ enum F {
     static var folder: String { SFMap["program.driveFolder"] }
     static var agenda: String { SFMap["program.agendaDocument"] }
     static var kb: String { SFMap["program.knowledgeBase"] }
+    static var feedbackForm: String { SFMap["program.feedbackForm"] }
     static var programType: String { SFMap["program.type"] }
     static var studyTourType: String { SFMap["program.studyTourTypeValue"] }
     static var phase: String { SFMap["task.phase"] }
@@ -248,6 +249,7 @@ public final class SalesforceClient: @unchecked Sendable {
         public var city: String?
         public var folder: String?
         public var agenda: String?
+        public var feedbackForm: String? = nil
     }
 
     /// Custom schema the app relies on — derived from the Salesforce mapping.
@@ -275,7 +277,7 @@ public final class SalesforceClient: @unchecked Sendable {
 
     public func loadProgram(_ id: String) async throws -> ProgramRecord {
         let available = try await fieldNames(of: "Campaign")
-        let optional = [F.city, F.folder, F.agenda].filter(available.contains)
+        let optional = [F.city, F.folder, F.agenda, F.feedbackForm].filter(available.contains)
         let rows = try await query("SELECT \((["Id", "Name", "StartDate", "EndDate"] + optional).joined(separator: ", ")) FROM Campaign WHERE Id = '\(Self.esc(id))' LIMIT 1")
         guard let r = rows.first else { throw AppError("Program \(id) not found in the database") }
         func v(_ k: String) -> String? { (r[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
@@ -283,7 +285,7 @@ public final class SalesforceClient: @unchecked Sendable {
                              startDate: v("StartDate").flatMap(Self.dayFormatter.date(from:)),
                              endDate: v("EndDate").flatMap(Self.dayFormatter.date(from:)),
                              city: available.contains(F.city) ? (r[F.city] as? String ?? "") : nil,
-                             folder: v(F.folder), agenda: v(F.agenda))
+                             folder: v(F.folder), agenda: v(F.agenda), feedbackForm: v(F.feedbackForm))
     }
 
     /// Name, dates and city of the program.
@@ -383,6 +385,14 @@ public final class SalesforceClient: @unchecked Sendable {
         var f: [String: Any] = [F.folder: folder]
         if let agenda { f[F.agenda] = agenda }
         try await call("PATCH", "/sobjects/Campaign/\(programId)", body: f)
+    }
+
+    /// Link to the tour's feedback form (Google Form edit URL).
+    public func setFeedbackFormURL(programId: String, url: String) async throws {
+        guard (try await fieldNames(of: "Campaign")).contains(F.feedbackForm) else {
+            throw AppError("The field \(F.feedbackForm) is not deployed on Program yet — deploy the metadata package (salesforce/deploy.sh).")
+        }
+        try await call("PATCH", "/sobjects/Campaign/\(programId)", body: [F.feedbackForm: url])
     }
 
     public func setKnowledgeBaseURL(programId: String, url: String) async throws {

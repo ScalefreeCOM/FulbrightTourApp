@@ -9,6 +9,7 @@ Deploy: validate first (check-only), then deploy, then assign the permission set
 |---|---|---|---|---|---|
 | Activity (Task & Event) | `Study_Tour_Phase__c` | Study Tour Phase | Picklist | values: 0 Setup, 1 Host Outreach, 2 Program and Promotion, 3 Registration, 4 Submissions and Logistics, 5 Tour Days, 6 Wrap-up | Marks a Task as checklist item of a study tour phase (0–6). Empty for all other activities. |
 | Program (Campaign) | `Agenda_Document__c` | Agenda Document | Url |  | Link to the tour's copy of the agenda Slides template. |
+| Program (Campaign) | `Feedback_Form__c` | Feedback Form | Url |  | Link to the tour's feedback form (a copy of the feedback form template); the app reads the responses for the report. |
 | Program (Campaign) | `Drive_Folder__c` | Drive Folder | Url |  | Link to the tour folder in the shared study-tour Drive folder; set when the app creates the folder. |
 | Program (Campaign) | `Knowledge_Base__c` | Knowledge Base | Url | default: `knowledgeBaseURL` from the config file (filled in by `deploy.sh`) | Google Doc the email assistant uses; defaults to the shared knowledge base, can point to a program-specific doc. |
 | Program (Campaign) | `Study_Tour_City__c` | Study Tour City | Text | length 80 | City/region of the tour; shown in the app header. |
@@ -21,7 +22,7 @@ Deploy: validate first (check-only), then deploy, then assign the permission set
 | Opportunity | `Visit_Location__c` | Visit Location | TextArea |  | Meeting address if it differs from the host organization's address; shown on the agenda. |
 | Opportunity | `Visit_Start__c` | Visit Start | DateTime |  | Start of the meeting with the host; drives the agenda. |
 
-**13 fields.**
+**14 fields.**
 
 ## Permission set `Fulbright_Study_Tours` (“Fulbright Study Tours”)
 
@@ -32,6 +33,7 @@ Access to the study tour fields used by the Fulbright Study Tours app. Assign to
 | `Activity.Study_Tour_Phase__c` | ✓ | ✓ |
 | `Campaign.Agenda_Document__c` | ✓ | ✓ |
 | `Campaign.Drive_Folder__c` | ✓ | ✓ |
+| `Campaign.Feedback_Form__c` | ✓ | ✓ |
 | `Campaign.Knowledge_Base__c` | ✓ | ✓ |
 | `Campaign.Study_Tour_City__c` | ✓ | ✓ |
 | `Lead.Dietary_Needs__c` | ✓ | ✓ |

@@ -185,9 +185,9 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 1 | Host outreach | Shows the host visits (Opportunities on the program) with their stage, visit time, meeting address (Visit Location or the organization's address), speakers (VIP contacts linked as contact roles) and attached documents such as the host's own agenda; confirmed visits are put on the agenda with time, address and speakers |
 | 2 | Program & promotion | Links to the agenda and the shared knowledge base used by the email assistant |
 | 3 | Registration & data quality | Loads the attending members, cleans names, emails, dates and countries, converts phone numbers to international format (ITU-T E.164), checks ID documents (all details present, valid until one week after the last day of the program), finds duplicates — corrections are written back after review. Members with incomplete or invalid ID details can be asked by email to update them via a form; all attendees can be reminded to bring the document on record. These emails contain no document data and are logged on the member |
-| 4 | Host submissions & logistics | Fills each host's **own Excel registration form** (attached to the Opportunity) with the attending members, respecting the form's dropdowns, country codes and date formats; review, then send via Gmail to the host's contact |
+| 4 | Host submissions & logistics | Fills each host's **own Excel registration form** (attached to the Opportunity) with the attending members, respecting the form's dropdowns, country codes and date formats; review, then send via Gmail to the host's contact. Creates the tour's **feedback form** from the template |
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
-| 6 | Wrap-up & data protection | Thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
+| 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
 <p align="center">
   <img src="docs/images/app-host-lists.png" alt="Attendee lists for host organizations in the app" width="90%">
@@ -229,6 +229,29 @@ generated copy. Placeholders in the template:
 | `{{speakers}}` | entry slide | VIP contacts linked to the visit, one per line ("Name, Title") |
 | `{{details}}` | entry slide | Other notes of the agenda entry |
 
+**Feedback form and report.** Each tour gets its own copy of the **feedback form template** (a Google Form, set
+with `feedbackFormTemplateId`) in the tour folder: *Create feedback form* copies it, titles it "Feedback: <tour>",
+publishes it and saves the link on the program (`Feedback_Form__c`). The link for attendees can be copied from the
+card. *Load responses* reads the answers via the Google Forms API and shows the overall ratings and the quotable
+answers. *Draft report* writes an article for the association and for publications such as FRANKLY from the
+agenda, the confirmed visits and speakers, the feedback figures and the attendees' quotes, and saves it as a Google
+Doc ("<tour> – Report") in the tour folder; an appendix for the editors lists all figures and quotable answers and
+is removed before publishing.
+
+The template needs a **consent question** asking whether answers may be quoted. The app finds it by its wording
+(quote, publish, consent, zitieren, veröffentlichen … — or the words in `feedbackConsentKeywords`) and shows which
+question it uses. Answers are read conservatively:
+
+| Answer (examples) | Used as |
+|---|---|
+| "Yes, with my name", "Ja, namentlich" | Quote with the respondent's name (from a question titled "Name") |
+| "Yes", "Yes, but anonymously", "I agree …" | Anonymous quote ("— a participant") |
+| "No", "I do not want to be quoted", empty or unclear | Not quoted |
+
+Quotes come from the form's free-text questions (not name, email, phone or organisation) and must be at least a
+short sentence. The AI gets the quote texts without names; it places markers, and the app inserts each quote
+verbatim with its attribution.
+
 **Team chat.** Below *At a Glance*, the app shows the organizing team's **Google Chat** space: read the latest
 messages and write to the team without leaving the app. Status digests (overdue and upcoming tasks), the agenda and
 today's plan can be inserted into the message box with one click — you review the text before it is sent. Messages
@@ -236,7 +259,8 @@ are sent as your own Google account; there is no bot. Each team member must be a
 
 **Privacy by design.** Member data (incl. ID data) is loaded from Salesforce into memory only and never stored on
 the Mac. The AI never sees member data when it reads a host form — only the form's headers; email text sent to
-the AI has ID-, passport- and phone-like numbers masked. Local copies of filled host forms are removed after sending.
+the AI has ID-, passport- and phone-like numbers masked. For the report, the AI only gets public tour facts, overall
+feedback figures and the texts of quotes from attendees who agreed to be quoted — never names or email addresses. Local copies of filled host forms are removed after sending.
 
 ---
 
@@ -299,6 +323,8 @@ cp config/studytours.config.example.json config/studytours.config.json
 | `googleClientId` | Google OAuth client ID (Desktop app) |
 | `driveParentFolderId` | Shared Google Drive folder that contains one folder per study tour |
 | `agendaTemplateId` | Google Slides template copied into each tour folder |
+| `feedbackFormTemplateId` | Optional: Google Form copied into each tour folder as the attendees' feedback form |
+| `feedbackConsentKeywords` | Optional: words identifying the form's consent question (default: quote, publish, consent, zitieren, veröffentlichen …) |
 | `knowledgeBaseURL` | Default knowledge base (Google Doc) for the email assistant |
 | `googleChatSpace` | Optional: link to the team's Google Chat space (can also be picked in the app's Settings) |
 | `geminiSponsorKeySuffix` | Optional: last characters of a sponsored Gemini API key. With that key the footer says "… AI tokens sponsored by" the maintainer; any other key shows "Custom Gemini AI key applied · … tokens used". The token count is the lifetime total on that Mac |
@@ -350,9 +376,10 @@ no client secret required. Put its Consumer Key into the config file.
 ### 4. Google
 
 Create an OAuth client of type *Desktop app* in a Google Cloud project, enable the Gmail, Drive, Docs, Slides,
-Calendar, Google Chat and People APIs and put the client ID into the config file; the client secret is entered once
+Forms, Calendar, Google Chat and People APIs and put the client ID into the config file; the client secret is entered once
 in the app's Settings and kept in the macOS Keychain. Requested scopes: `gmail.modify`, `drive`, `documents`,
 `calendar.events`, `chat.messages`, `chat.spaces.readonly`, `directory.readonly` (sender names in the chat).
+The feedback form is read and updated through the Forms API with the `drive` scope — no extra consent.
 
 **Team chat:** the Google Chat API is only available for Google Workspace accounts, and Google requires the Chat API
 to be configured in the Cloud project (*Google Chat API → Configuration*: app name, avatar, description) even though
@@ -371,6 +398,7 @@ what the team shares:
 | **Salesforce** | Salesforce admin | An active user and the permission set **Fulbright Study Tours** |
 | **Tour folder in Google Drive** (`driveParentFolderId`) | Owner of the folder | One shared folder for all tours, shared with every team member as **Editor** — the app creates one subfolder per tour in it and copies the agenda into it. Use a Google Group to share it once for the whole team |
 | **Agenda template** (`agendaTemplateId`) | Owner of the template | At least **Viewer**, so the app can copy it into a new tour folder |
+| **Feedback form template** (`feedbackFormTemplateId`) | Owner of the form | At least **Viewer**, so the app can copy it into a new tour folder |
 | **Knowledge base** (`knowledgeBaseURL`) | Owner of the document | **Editor** — the assistant reads it for replies and adds new facts from approved answers |
 | **Google Chat space** for the team | Chat space manager (admin) | **Member of the space**; then each person picks the space once in *Settings → Connections → Team chat* (or it is preset with `googleChatSpace`) |
 

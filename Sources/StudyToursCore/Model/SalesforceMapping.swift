@@ -30,6 +30,7 @@ public enum SFMap {
             "type": "Type", "studyTourTypeValue": "Study Tour",
             "city": "Study_Tour_City__c", "driveFolder": "Drive_Folder__c",
             "agendaDocument": "Agenda_Document__c", "knowledgeBase": "Knowledge_Base__c",
+            "feedbackForm": "Feedback_Form__c",
         ],
         "task": [              // object: Task (checklist items)
             "phase": "Study_Tour_Phase__c",

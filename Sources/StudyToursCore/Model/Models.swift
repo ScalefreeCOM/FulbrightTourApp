@@ -64,7 +64,7 @@ public enum PhaseID: Int, Codable, CaseIterable, Identifiable, Hashable, Sendabl
         case .registration: return "Registrations come in as members of the tour program. Cleanse data and validate passports continuously."
         case .submissions: return "Fill each host's attendee form (attached to the Opportunity) and send it to the visit's recipient; restaurants, city tour, final briefing."
         case .tour: return "Attendance and emergency lists; urgent-only inbox."
-        case .wrapup: return "Thank-you emails to officials (own program), media report, and deletion of passport data with an audit log."
+        case .wrapup: return "Attendee feedback, the report for the association (e.g. FRANKLY), thank-you emails to officials (own program), and deletion of passport data with an audit log."
         }
     }
 
@@ -557,6 +557,10 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     public var links: [String] = []
     public var agenda: [AgendaItem] = []
     public var agendaDocId: String = ""
+    /// The tour's feedback form (Google Form id; the program's feedback form field holds the link).
+    public var feedbackFormId: String = ""
+    /// The latest report draft for the association (Google Doc in the tour folder).
+    public var reportDocId: String = ""
     public var googleCalendarId: String = "primary"
     /// Facts about the tour that the email assistant may use (agenda, meeting points, FAQ).
     public var knowledgeBase: String = ""
@@ -571,7 +575,8 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     // Tolerant decoding: data written by other app versions (team mates) must still load.
     enum CodingKeys: String, CodingKey {
         case id, name, city, startDate, endDate, campaignId, campaignName, programs, driveFolderId, team, tasks,
-             hosts, links, agenda, agendaDocId, googleCalendarId, knowledgeBase, scrubLog, handledMessageIds
+             hosts, links, agenda, agendaDocId, googleCalendarId, knowledgeBase, scrubLog, handledMessageIds,
+             feedbackFormId, reportDocId
     }
 
     public init(from d: Decoder) throws {
@@ -591,6 +596,8 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
         links = try c.decodeIfPresent([String].self, forKey: .links) ?? []
         agenda = try c.decodeIfPresent([AgendaItem].self, forKey: .agenda) ?? []
         agendaDocId = try c.decodeIfPresent(String.self, forKey: .agendaDocId) ?? ""
+        feedbackFormId = try c.decodeIfPresent(String.self, forKey: .feedbackFormId) ?? ""
+        reportDocId = try c.decodeIfPresent(String.self, forKey: .reportDocId) ?? ""
         googleCalendarId = try c.decodeIfPresent(String.self, forKey: .googleCalendarId) ?? "primary"
         knowledgeBase = try c.decodeIfPresent(String.self, forKey: .knowledgeBase) ?? ""
         scrubLog = try c.decodeIfPresent([ScrubLogEntry].self, forKey: .scrubLog) ?? []
