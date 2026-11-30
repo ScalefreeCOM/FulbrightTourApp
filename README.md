@@ -308,6 +308,31 @@ the project, from which XcodeGen generates the Xcode project. Differences from t
 Nothing is published in the App Store with either option. A public listing would only happen if you explicitly
 submit a build for App Store review and release it.
 
+### Web remote control (Mac)
+
+While the Mac app is open, it also serves a small web page, so the tour can be followed and steered from a phone,
+tablet or another computer in the same network. There is no background service: the page is only there while the
+app runs.
+
+- **Address** — shown in the footer next to the connection status, with a copy button (hover for other addresses).
+  The app uses port 8443, or the next free one if that is taken. Port and on/off are in
+  *Settings → Connections → Web remote control*.
+- **Sign-in** — with the name (short or full) and password of the macOS user who runs the app. Other accounts on the
+  Mac cannot sign in. After 5 wrong passwords that device is locked out for 15 minutes (after 20 in total, every
+  device). Sessions end after 4 hours without use, after 24 hours at the latest, and when the app quits;
+  *Sign out all browsers* ends them at once.
+- **Encryption** — HTTPS with a certificate the app creates on first start (self-signed, stored in the app's data
+  folder). Browsers warn once: compare the SHA-256 fingerprint shown in Settings (and in the footer tooltip) before
+  you continue. *New certificate* replaces it.
+- **What the page can do** — switch the program; see At a Glance, the phases with their checklist (tick off and
+  add tasks), the agenda, host visits and an inbox overview; and start the main actions (reload, scan inbox, sync
+  calendar and agenda, agenda slides, tour folder, load members and check data, feedback form, feedback and report
+  draft). *Show on Mac* brings the matching screen to the front on the Mac.
+- **What it never shows** — passport/ID data, mail texts and reply drafts, keys and tokens. Mails are read,
+  answered and sent in the app itself.
+- macOS may ask once whether the app may accept incoming network connections — allow it, or the page is only
+  reachable on the Mac itself.
+
 ### 1. Organization configuration (not part of this repository)
 
 Copy the example and fill in your values:
@@ -431,6 +456,8 @@ Logos and the background artwork are trademarks of their owners and are not incl
   passport data deleted") on every member. The fields cannot be deselected. Administrators (*Modify All Data*) can
   run the same deletion across the whole org.
 - Every attendee list sent to a host leaves a "data shared with …" record on each member.
+- The web remote control serves no passport/ID data and no mail texts, only over HTTPS, and only to the Mac user
+  who runs the app (see *Web remote control*). Turn it off in Settings if the Mac is in an untrusted network.
 - Secrets (refresh tokens, API keys, Google client secret) are stored in the Keychain (macOS / iPadOS); the shared
   keys are handed to team members only as an encrypted team key file.
 
