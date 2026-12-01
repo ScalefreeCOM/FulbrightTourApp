@@ -247,7 +247,7 @@ final class RemoteControl {
         struct Program: Encodable { let id: String; let name: String }
         struct TourInfo: Encodable {
             let campaignId: String; let name: String; let city: String; let start: Date; let end: Date; let daysUntilStart: Int
-            let folderURL: String?; let agendaURL: String?; let feedbackFormURL: String?; let reportURL: String?
+            let folderURL: String?; let agendaURL: String?; let feedbackFormURL: String?; let responsesURL: String?; let reportURL: String?
         }
         struct Metric: Encodable { let label: String; let value: String; let alert: Bool }
         struct TaskRow: Encodable { let id: String; let title: String; let done: Bool; let due: Date; let overdue: Bool; let owner: String?; let notes: String }
@@ -318,6 +318,7 @@ final class RemoteControl {
                         folderURL: t.driveFolderId.isEmpty ? nil : DriveStructure.folderURL(t.driveFolderId),
                         agendaURL: t.agendaDocId.isEmpty ? nil : DriveStructure.slidesURL(t.agendaDocId),
                         feedbackFormURL: t.feedbackFormId.isEmpty ? nil : DriveStructure.formEditURL(t.feedbackFormId),
+                        responsesURL: t.feedbackResponsesId.isEmpty ? nil : DriveStructure.sheetURL(t.feedbackResponsesId),
                         reportURL: t.reportDocId.isEmpty ? nil : DriveStructure.docURL(t.reportDocId)),
             metrics: metrics,
             phases: phases,

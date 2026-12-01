@@ -571,6 +571,8 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     public var feedbackFormId: String = ""
     /// The latest report draft for the association (Google Doc in the tour folder).
     public var reportDocId: String = ""
+    /// Google Sheet with the feedback form's responses (chosen in the app, linked on the program).
+    public var feedbackResponsesId: String = ""
     public var googleCalendarId: String = "primary"
     /// Facts about the tour that the email assistant may use (agenda, meeting points, FAQ).
     public var knowledgeBase: String = ""
@@ -586,7 +588,7 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, city, startDate, endDate, campaignId, campaignName, programs, driveFolderId, team, tasks,
              hosts, links, agenda, agendaDocId, googleCalendarId, knowledgeBase, scrubLog, handledMessageIds,
-             feedbackFormId, reportDocId
+             feedbackFormId, reportDocId, feedbackResponsesId
     }
 
     public init(from d: Decoder) throws {
@@ -608,6 +610,7 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
         agendaDocId = try c.decodeIfPresent(String.self, forKey: .agendaDocId) ?? ""
         feedbackFormId = try c.decodeIfPresent(String.self, forKey: .feedbackFormId) ?? ""
         reportDocId = try c.decodeIfPresent(String.self, forKey: .reportDocId) ?? ""
+        feedbackResponsesId = try c.decodeIfPresent(String.self, forKey: .feedbackResponsesId) ?? ""
         googleCalendarId = try c.decodeIfPresent(String.self, forKey: .googleCalendarId) ?? "primary"
         knowledgeBase = try c.decodeIfPresent(String.self, forKey: .knowledgeBase) ?? ""
         scrubLog = try c.decodeIfPresent([ScrubLogEntry].self, forKey: .scrubLog) ?? []

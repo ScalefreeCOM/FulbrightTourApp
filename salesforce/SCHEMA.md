@@ -29,6 +29,8 @@ the last column. Names in *italics* are labels used in the Fulbright org (e.g. C
 | `Agenda_Document__c` | URL | Package | The tour's copy of the agenda template | `program.agendaDocument` |
 | `Knowledge_Base__c` | URL | Package | Knowledge base for the email assistant (default from config) | `program.knowledgeBase` |
 | `Feedback_Form__c` | URL | Package | The tour's copy of the feedback form template (edit link); responses feed the report | `program.feedbackForm` |
+| `Feedback_Responses__c` | URL | Package | Google Sheet with the feedback form's responses (chosen in the app from recent sheets) | `program.feedbackResponses` |
+| `Feedback_Report__c` | URL | Package | The tour report for the association (set when the app drafts it, or chosen from recent docs) | `program.feedbackReport` |
 
 ## CampaignMember — *Program Member* (participants of a tour)
 

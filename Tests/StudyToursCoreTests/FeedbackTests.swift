@@ -171,5 +171,42 @@ final class FeedbackTests: XCTestCase {
         let t = try JSONDecoder().decode(Tour.self, from: Data(#"{"name": "Old tour"}"#.utf8))
         XCTAssertEqual(t.feedbackFormId, "")
         XCTAssertEqual(t.reportDocId, "")
+        XCTAssertEqual(t.feedbackResponsesId, "")
+    }
+
+    func testLinkedFilesMapToProgramFieldsAndURLs() {
+        XCTAssertEqual(SFMap[DriveStructure.LinkedFile.feedbackResponses.mappingKey], "Feedback_Responses__c")
+        XCTAssertEqual(SFMap[DriveStructure.LinkedFile.report.mappingKey], "Feedback_Report__c")
+        XCTAssertTrue(SFMap.customFields.contains { $0 == ("Campaign", "Feedback_Responses__c") })
+        XCTAssertTrue(SFMap.customFields.contains { $0 == ("Campaign", "Feedback_Report__c") })
+        let sheet = DriveStructure.LinkedFile.feedbackResponses.url("1SheetIdAbCdEfGh")
+        XCTAssertEqual(sheet, "https://docs.google.com/spreadsheets/d/1SheetIdAbCdEfGh/edit")
+        XCTAssertEqual(DriveStructure.id(from: sheet), "1SheetIdAbCdEfGh")
+        XCTAssertEqual(DriveStructure.id(from: DriveStructure.LinkedFile.report.url("1DocIdAbCdEfGhIj")), "1DocIdAbCdEfGhIj")
+        XCTAssertEqual(DriveStructure.LinkedFile.feedbackResponses.mimeType, "application/vnd.google-apps.spreadsheet")
+        XCTAssertEqual(DriveStructure.LinkedFile.report.mimeType, "application/vnd.google-apps.document")
+    }
+
+    func testRecentFilesQueryEscapesTheSearch() {
+        XCTAssertEqual(DriveStructure.recentFilesQuery(mimeType: "application/vnd.google-apps.document"),
+                       "mimeType = 'application/vnd.google-apps.document' and trashed = false")
+        XCTAssertEqual(DriveStructure.recentFilesQuery(mimeType: "m", nameContains: "  Jane's \\ report "),
+                       "mimeType = 'm' and trashed = false and name contains 'Jane\\'s \\\\ report'")
+    }
+
+    func testParsesDriveFileList() {
+        let json: [String: Any] = ["files": [
+            ["id": "1abc", "name": "Study Tour X – Feedback (Responses)", "modifiedTime": "2027-05-02T10:15:00.000Z",
+             "viewedByMeTime": "2027-05-03T08:00:00.000Z", "owners": [["displayName": "Jane Doe"]],
+             "webViewLink": "https://docs.google.com/spreadsheets/d/1abc/edit"],
+            ["name": "no id is skipped"],
+            ["id": "2def"],
+        ]]
+        let files = DriveStructure.DriveFile.list(from: json)
+        XCTAssertEqual(files.map(\.id), ["1abc", "2def"])
+        XCTAssertEqual(files[0].owner, "Jane Doe")
+        XCTAssertEqual(files[0].viewedByMe, ISO8601DateFormatter().date(from: "2027-05-03T08:00:00Z"))
+        XCTAssertEqual(files[1].name, "(untitled)")
+        XCTAssertNil(files[1].modified)
     }
 }

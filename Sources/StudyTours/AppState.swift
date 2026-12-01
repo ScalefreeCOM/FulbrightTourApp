@@ -407,6 +407,9 @@ final class AppState {
             if let f = r.folder.flatMap(DriveStructure.id(from:)) { t.driveFolderId = f }
             if let a = r.agenda.flatMap(DriveStructure.id(from:)) { t.agendaDocId = a }
             if let f = r.feedbackForm.flatMap(DriveStructure.id(from:)) { t.feedbackFormId = f }
+            // the program's link fields are the shared truth once deployed (also when a team mate removed a link)
+            if let f = r.feedbackResponses { t.feedbackResponsesId = DriveStructure.id(from: f) ?? "" }
+            if let f = r.feedbackReport { t.reportDocId = DriveStructure.id(from: f) ?? "" }
             for c in try await salesforce.childCampaigns(parentId: cid) where !t.programs.contains(where: { $0.id == c.id }) {
                 t.programs.append(LinkedProgram(id: c.id, name: c.name, purpose: "Linked"))
             }
@@ -649,7 +652,41 @@ final class AppState {
             }
             self.tour.reportDocId = doc
             if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
-            self.flash("Report draft created in the tour folder")
+            // link it on the program so the whole team finds it (skipped if the field is not deployed yet)
+            if !self.tour.campaignId.isEmpty, self.salesforce.isConnected {
+                do {
+                    try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.feedbackReport"],
+                                                             url: DriveStructure.docURL(doc))
+                    self.flash("Report draft created in the tour folder and linked to the program")
+                } catch {
+                    self.flash("Report draft created in the tour folder (not linked in the database: \(error.localizedDescription))")
+                }
+            } else {
+                self.flash("Report draft created in the tour folder")
+            }
+        }
+    }
+
+    /// The user's recent Google files of the kind needed for this link (newest first).
+    func recentFiles(for kind: DriveStructure.LinkedFile, nameContains: String = "") async throws -> [DriveStructure.DriveFile] {
+        try await google.recentFiles(mimeType: kind.mimeType, nameContains: nameContains)
+    }
+
+    func linkedFileId(_ kind: DriveStructure.LinkedFile) -> String {
+        kind == .feedbackResponses ? tour.feedbackResponsesId : tour.reportDocId
+    }
+
+    /// Links a chosen Google file (responses sheet or report document) on the program; nil removes the link.
+    func linkFile(_ kind: DriveStructure.LinkedFile, _ file: DriveStructure.DriveFile?) {
+        run(file == nil ? "Removing the link…" : "Linking \(kind.title.lowercased())…") {
+            guard !self.tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
+            try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap[kind.mappingKey],
+                                                     url: file.map { kind.url($0.id) })
+            switch kind {
+            case .feedbackResponses: self.tour.feedbackResponsesId = file?.id ?? ""
+            case .report: self.tour.reportDocId = file?.id ?? ""
+            }
+            self.flash(file.map { "“\($0.name)” linked to the program" } ?? "\(kind.title) unlinked")
         }
     }
 

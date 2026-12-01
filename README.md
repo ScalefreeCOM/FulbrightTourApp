@@ -235,8 +235,14 @@ publishes it and saves the link on the program (`Feedback_Form__c`). The link fo
 card. *Load responses* reads the answers via the Google Forms API and shows the overall ratings and the quotable
 answers. *Draft report* writes an article for the association and for publications such as FRANKLY from the
 agenda, the confirmed visits and speakers, the feedback figures and the attendees' quotes, and saves it as a Google
-Doc ("<tour> – Report") in the tour folder; an appendix for the editors lists all figures and quotable answers and
-is removed before publishing.
+Doc ("<tour> – Report") in the tour folder and on the program (`Feedback_Report__c`); an appendix for the editors
+lists all figures and quotable answers and is removed before publishing.
+
+The **responses sheet** and the **report document** can also be linked by hand: *Choose from recent files…* on the
+feedback and report cards lists your recently used Google Sheets or Docs (searchable by name) and saves the chosen
+file's link on the program (`Feedback_Responses__c`, `Feedback_Report__c`), so the whole team finds it. Use it for
+the sheet you linked to the form (*Responses → Link to Sheets* in Google Forms — the API cannot create it) or for a
+report written outside the app. Removing a link leaves the file itself untouched.
 
 The template needs a **consent question** asking whether answers may be quoted. The app finds it by its wording
 (quote, publish, consent, zitieren, veröffentlichen … — or the words in `feedbackConsentKeywords`) and shows which

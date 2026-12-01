@@ -13,6 +13,54 @@ public enum DriveStructure {
     public static func slidesURL(_ id: String) -> String { "https://docs.google.com/presentation/d/\(id)/edit" }
     public static func formEditURL(_ id: String) -> String { "https://docs.google.com/forms/d/\(id)/edit" }
     public static func docURL(_ id: String) -> String { "https://docs.google.com/document/d/\(id)/edit" }
+    public static func sheetURL(_ id: String) -> String { "https://docs.google.com/spreadsheets/d/\(id)/edit" }
+
+    /// Files of a tour that are chosen from the user's recent Google files and linked on the program.
+    public enum LinkedFile: String, CaseIterable, Sendable {
+        case feedbackResponses, report
+
+        public var title: String { self == .feedbackResponses ? "Responses sheet" : "Report document" }
+        public var mimeType: String {
+            self == .feedbackResponses ? "application/vnd.google-apps.spreadsheet" : "application/vnd.google-apps.document"
+        }
+        /// Mapping key of the program field that holds the link.
+        public var mappingKey: String { self == .feedbackResponses ? "program.feedbackResponses" : "program.feedbackReport" }
+        public func url(_ id: String) -> String { self == .feedbackResponses ? DriveStructure.sheetURL(id) : DriveStructure.docURL(id) }
+    }
+
+    /// A file from the user's Google Drive (for choosing a file to link).
+    public struct DriveFile: Identifiable, Hashable, Sendable {
+        public var id: String
+        public var name: String
+        public var modified: Date?
+        public var viewedByMe: Date?
+        public var owner: String
+        public var url: String
+
+        /// Parses a Drive API `files.list` response.
+        public static func list(from json: [String: Any]) -> [DriveFile] {
+            let f = ISO8601DateFormatter()
+            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let date = { (s: Any?) in (s as? String).flatMap { f.date(from: $0) } }
+            return (json["files"] as? [[String: Any]] ?? []).compactMap { d in
+                guard let id = d["id"] as? String, !id.isEmpty else { return nil }
+                let owners = (d["owners"] as? [[String: Any]] ?? []).compactMap { $0["displayName"] as? String }
+                return DriveFile(id: id, name: d["name"] as? String ?? "(untitled)", modified: date(d["modifiedTime"]),
+                                 viewedByMe: date(d["viewedByMeTime"]), owner: owners.first ?? "",
+                                 url: d["webViewLink"] as? String ?? "")
+            }
+        }
+    }
+
+    /// Drive search query for recent files of one type, optionally filtered by name.
+    public static func recentFilesQuery(mimeType: String, nameContains: String = "") -> String {
+        var q = "mimeType = '\(mimeType)' and trashed = false"
+        let n = nameContains.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !n.isEmpty {
+            q += " and name contains '\(n.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'"))'"
+        }
+        return q
+    }
 
     /// File/folder id from a Drive, Docs or Slides URL.
     public static func id(from url: String) -> String? {
