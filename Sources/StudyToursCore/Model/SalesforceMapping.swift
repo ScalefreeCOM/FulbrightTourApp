@@ -31,6 +31,8 @@ public enum SFMap {
             "city": "Study_Tour_City__c", "driveFolder": "Drive_Folder__c",
             "agendaDocument": "Agenda_Document__c", "knowledgeBase": "Knowledge_Base__c",
             "feedbackForm": "Feedback_Form__c",
+            "feedbackResponses": "Feedback_Responses__c",   // Google Sheet with the form's responses
+            "feedbackReport": "Feedback_Report__c",         // report document for the association
         ],
         "task": [              // object: Task (checklist items)
             "phase": "Study_Tour_Phase__c",

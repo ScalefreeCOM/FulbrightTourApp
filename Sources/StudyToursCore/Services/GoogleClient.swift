@@ -256,6 +256,23 @@ public final class GoogleClient: @unchecked Sendable {
         return r["id"] as? String ?? ""
     }
 
+    /// The user's most recently used files of one type (own files, shared files and shared drives), newest first.
+    public func recentFiles(mimeType: String, nameContains: String = "", limit: Int = 30) async throws -> [DriveStructure.DriveFile] {
+        var c = URLComponents(string: "https://www.googleapis.com/drive/v3/files")!
+        c.queryItems = [
+            .init(name: "q", value: DriveStructure.recentFilesQuery(mimeType: mimeType, nameContains: nameContains)),
+            .init(name: "orderBy", value: "recency desc"),
+            .init(name: "pageSize", value: "\(limit)"),
+            .init(name: "fields", value: "files(id,name,modifiedTime,viewedByMeTime,owners(displayName),webViewLink)"),
+            .init(name: "supportsAllDrives", value: "true"),
+            .init(name: "includeItemsFromAllDrives", value: "true"),
+        ]
+        // "+" would be read as a space by Google
+        let url = c.url!.absoluteString.replacingOccurrences(of: "+", with: "%2B")
+        let r = try await call("GET", url) as? [String: Any] ?? [:]
+        return DriveStructure.DriveFile.list(from: r)
+    }
+
     /// Renames a Drive file.
     public func renameFile(_ id: String, to name: String) async throws {
         try await call("PATCH", "https://www.googleapis.com/drive/v3/files/\(id)?supportsAllDrives=true", json: ["name": name])

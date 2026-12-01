@@ -217,7 +217,7 @@ function renderContent() {
       h("div", { class: "actions" }, button("Reload", "refresh"), button("Scan inbox", "scanInbox"), button("Sync calendar & agenda", "syncAgenda"),
         button("Load members & check data", "loadMembers"), button("Reload programs", "loadPrograms"), showOnMac("overview")),
       h("h3", {}, "Links"),
-      h("div", { class: "actions" }, link("Tour folder", t.folderURL), link("Agenda slides", t.agendaURL), link("Feedback form", t.feedbackFormURL), link("Report draft", t.reportURL)),
+      h("div", { class: "actions" }, link("Tour folder", t.folderURL), link("Agenda slides", t.agendaURL), link("Feedback form", t.feedbackFormURL), link("Responses sheet", t.responsesURL), link("Report", t.reportURL)),
       h("h3", {}, "Phases"),
       ...state.phases.map(p => h("div", {},
         h("div", {}, h("a", { href: "#", onclick: e => { e.preventDefault(); view = "phase" + p.id; render(); } }, p.id + " · " + p.title),

@@ -726,6 +726,7 @@ struct FeedbackFormCard: View {
                 }
                 if loaded, let s = state.feedbackSummary { FeedbackSummaryView(summary: s) }
             }
+            LinkedFileRow(kind: .feedbackResponses)
         }
         .task(id: state.tour.feedbackFormId) {
             if !state.tour.feedbackFormId.isEmpty, state.googleConnected, state.feedbackLoadedFor != state.tour.feedbackFormId {
@@ -793,6 +794,115 @@ struct ReportCard: View {
             }
             if state.tour.feedbackFormId.isEmpty {
                 Text("No feedback form for this tour — the report will be written without feedback and quotes.").font(.caption).foregroundStyle(.secondary)
+            }
+            LinkedFileRow(kind: .report)
+        }
+    }
+}
+
+
+// MARK: - Linking Google files on the program
+
+/// Shows the linked file (responses sheet / report document) and lets the user choose one from their recent Google files.
+struct LinkedFileRow: View {
+    @Environment(AppState.self) private var state
+    let kind: DriveStructure.LinkedFile
+    @State private var choosing = false
+
+    var body: some View {
+        let id = state.linkedFileId(kind)
+        let field = SFMap[kind.mappingKey]
+        let notDeployed = state.storageMissingFields.contains("Campaign.\(field)")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: kind == .feedbackResponses ? "tablecells" : "doc.richtext")
+                Text(kind.title).font(.callout.bold())
+                if !id.isEmpty, let u = URL(string: kind.url(id)) {
+                    Link("Open", destination: u)
+                } else {
+                    Text("not linked").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(id.isEmpty ? "Choose from recent files…" : "Change…") { choosing = true }
+                    .disabled(!state.googleConnected || !state.salesforceConnected || state.tour.campaignId.isEmpty || notDeployed)
+                if !id.isEmpty {
+                    Button { state.linkFile(kind, nil) } label: { Image(systemName: "link.badge.minus") }
+                        .buttonStyle(.plain).help("Remove the link from the program (the file itself stays)")
+                        .disabled(!state.salesforceConnected || notDeployed)
+                }
+            }
+            if notDeployed {
+                Text("The field \(field) is not deployed yet — deploy the metadata package (salesforce/deploy.sh).")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .sheet(isPresented: $choosing) { DriveFilePicker(kind: kind) }
+    }
+}
+
+/// The user's recent Google Sheets or Docs, searchable by name; choosing one links it on the program.
+struct DriveFilePicker: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    let kind: DriveStructure.LinkedFile
+    @State private var query = ""
+    @State private var files: [DriveStructure.DriveFile] = []
+    @State private var selection: String?
+    @State private var loading = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Link \(kind.title.lowercased())").font(.title2.bold())
+            Text("Recently used \(kind == .feedbackResponses ? "Google Sheets" : "Google Docs") of your Google account, newest first. The link is saved on the program “\(state.tour.name)” for the whole team.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField("Search by name", text: $query).textFieldStyle(.roundedBorder)
+            ZStack {
+                List(files, selection: $selection) { f in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(f.name).lineLimit(1)
+                        Text([f.owner, (f.viewedByMe ?? f.modified).map { "used \($0.formatted(date: .abbreviated, time: .shortened))" }]
+                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .tag(f.id)
+                    .contextMenu {
+                        if let u = URL(string: f.url) { Link("Open in browser", destination: u) }
+                    }
+                }
+                if loading { ProgressView() }
+                else if let error { Text(error).foregroundStyle(.red).padding() }
+                else if files.isEmpty { Text("No files found").foregroundStyle(.secondary) }
+            }
+            .frame(minHeight: 280)
+            HStack {
+                if let f = files.first(where: { $0.id == selection }), let u = URL(string: f.url) {
+                    Link("Open selected", destination: u)
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Link to program") {
+                    if let f = files.first(where: { $0.id == selection }) { state.linkFile(kind, f) }
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(selection == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 520)
+        .task(id: query) {
+            // short pause so typing does not send a request per key
+            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(350)) }
+            guard !Task.isCancelled else { return }
+            loading = true; error = nil
+            defer { loading = false }
+            do {
+                files = try await state.recentFiles(for: kind, nameContains: query)
+                if selection == nil { selection = files.first { $0.id == state.linkedFileId(kind) }?.id }
+            } catch is CancellationError {
+            } catch {
+                self.error = error.localizedDescription
             }
         }
     }
