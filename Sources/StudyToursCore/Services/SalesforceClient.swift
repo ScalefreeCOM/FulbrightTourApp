@@ -550,53 +550,16 @@ public final class SalesforceClient: @unchecked Sendable {
             try? await call("PATCH", "/sobjects/CampaignMemberStatus/\(rid)", body: ["IsDefault": true])
         }
 
-        // host visits, including declined ones
-        let (oppCreatable, oppCheckboxes) = try await creatableFieldsAndCheckboxes(of: "Opportunity")
-        let oppReadable = try await fieldNames(of: "Opportunity")
-        let oppSelect = Set(["Id", "Name", "StageName", "CloseDate", "Description"]).union(oppCreatable.intersection(oppReadable)).sorted()
-        let opps = try await query("SELECT \(oppSelect.joined(separator: ", ")) FROM Opportunity WHERE CampaignId = '\(sid)' ORDER BY Name")
-        let shift = ProgramCopy.shiftDays(from: (source["StartDate"] as? String).flatMap(Self.dayFormatter.date(from:)) ?? start, to: start)
-        var newIdFor: [String: String] = [:]
-        for start in stride(from: 0, to: opps.count, by: 200) {
-            let chunk = Array(opps[start..<min(start + 200, opps.count)])
-            let records: [[String: Any]] = chunk.map {
-                var f = ProgramCopy.opportunityFields(source: $0, creatable: oppCreatable, checkboxes: oppCheckboxes, programId: result.programId,
-                                                      oldProgramName: oldName, newProgramName: newName, shiftDays: shift, fallbackClose: end)
-                f["attributes"] = ["type": "Opportunity"]
-                return f
-            }
-            let resp = try await call("POST", "/composite/sobjects", body: ["allOrNone": false, "records": records]) as? [[String: Any]] ?? []
-            for (i, r) in resp.enumerated() where i < chunk.count {
-                if r["success"] as? Bool == true, let nid = r["id"] as? String, let oid = chunk[i]["Id"] as? String {
-                    newIdFor[oid] = nid; result.visits += 1
-                } else {
-                    let msg = ((r["errors"] as? [[String: Any]])?.first?["message"] as? String) ?? "failed"
-                    result.failed.append("\(chunk[i]["Name"] as? String ?? "Visit"): \(msg)")
-                }
-            }
-        }
-
-        // the people of each visit
-        if !newIdFor.isEmpty {
-            let list = newIdFor.keys.sorted().map { "'\(Self.esc($0))'" }.joined(separator: ",")
-            let roles = try await query("SELECT OpportunityId, ContactId, Role, IsPrimary FROM OpportunityContactRole WHERE OpportunityId IN (\(list))")
-            for start in stride(from: 0, to: roles.count, by: 200) {
-                let chunk = Array(roles[start..<min(start + 200, roles.count)])
-                let records: [[String: Any]] = chunk.compactMap { r in
-                    guard let o = r["OpportunityId"] as? String, let n = newIdFor[o], let c = r["ContactId"] as? String else { return nil }
-                    var f: [String: Any] = ["attributes": ["type": "OpportunityContactRole"], "OpportunityId": n, "ContactId": c,
-                                            "IsPrimary": r["IsPrimary"] as? Bool ?? false]
-                    if let role = r["Role"] as? String, !role.isEmpty { f["Role"] = role }
-                    return f
-                }
-                guard !records.isEmpty else { continue }
-                let resp = try await call("POST", "/composite/sobjects", body: ["allOrNone": false, "records": records]) as? [[String: Any]] ?? []
-                for r in resp {
-                    if r["success"] as? Bool == true { result.contactRoles += 1 }
-                    else { result.failed.append("Contact role: " + (((r["errors"] as? [[String: Any]])?.first?["message"] as? String) ?? "failed")) }
-                }
-            }
-        }
+        // host visits, including declined ones, with their contact roles
+        let visits = try await HostVisitCopy.prepare(
+            api: self,
+            source: .init(id: sourceId, name: oldName, start: (source["StartDate"] as? String).flatMap(Self.dayFormatter.date(from:))),
+            target: .init(id: result.programId, name: newName, start: start),
+            fallbackClose: end)
+        let copied = try await HostVisitCopy.execute(visits, api: self)
+        result.visits = copied.visits.count
+        result.contactRoles = copied.contactRoles
+        result.failed += copied.failed
         describeCache = [:]
         return result
     }

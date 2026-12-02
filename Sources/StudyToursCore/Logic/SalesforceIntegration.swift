@@ -10,6 +10,8 @@ public protocol SalesforceAPI: Sendable {
     var instanceURL: String { get }
     /// One page of a SOQL query: `{totalSize, done, records}`.
     func queryPage(_ soql: String) async throws -> JSONValue
+    /// All records of a SOQL query (every page).
+    func queryAll(_ soql: String) async throws -> [JSONValue]
     /// `/sobjects/{name}/describe`.
     func describeObject(_ name: String) async throws -> JSONValue
     /// `/sobjects` (all objects).
@@ -20,7 +22,14 @@ public protocol SalesforceAPI: Sendable {
     func compositeDelete(_ ids: [String]) async throws -> [JSONValue]
 }
 
+extension SalesforceAPI {
+    public func queryAll(_ soql: String) async throws -> [JSONValue] { try await queryPage(soql)["records"]?.array ?? [] }
+}
+
 extension SalesforceClient: SalesforceAPI {
+    public func queryAll(_ soql: String) async throws -> [JSONValue] {
+        try await query(soql).map { JSONValue(any: $0) }
+    }
     public func queryPage(_ soql: String) async throws -> JSONValue {
         var c = URLComponents()
         c.queryItems = [.init(name: "q", value: soql)]
@@ -195,7 +204,7 @@ public struct SalesforceIntegration: AssistantIntegration {
         """
     }
 
-    public var tools: [AssistantTool] { [describeTool, queryTool, createTool, updateTool, deleteTool] }
+    public var tools: [AssistantTool] { [describeTool, queryTool, createTool, updateTool, deleteTool, copyHostVisitsTool] }
 
     // MARK: Read tools
 
@@ -602,5 +611,106 @@ struct SalesforceScope {
         case "Lead", "Contact": return "new \(object) records cannot be created by Bill yet"
         default: return "\(object) records are read-only for Bill"
         }
+    }
+}
+
+// MARK: - Copy host visits
+
+extension SalesforceIntegration {
+
+    /// Copies host visits of another program into the **selected** program (there is no target argument, so
+    /// Claude can't aim it elsewhere). Visits whose organisation or name already exists there are skipped.
+    var copyHostVisitsTool: AssistantTool {
+        .write("salesforce_copy_host_visits",
+               "Copies host visits (Opportunities with their contact roles) from another program into the selected program, the usual way to start next year's tour: the stage starts at \(SFMap["hostVisit.stageIdentified"]), close dates move by the distance between the tours, and last year's outcome is noted in the description. Visits whose organisation is already a host of the selected program are skipped. Without visitIds, all visits of the source program are copied (also declined ones). The user approves first.",
+               schema: ["type": "object",
+                        "properties": ["sourceProgramId": ["type": "string", "description": "Campaign id of the program to copy from"],
+                                       "visitIds": ["type": "array", "items": ["type": "string"],
+                                                    "description": "Only these Opportunities of the source program (optional)"]],
+                        "required": ["sourceProgramId"], "additionalProperties": false],
+               scopedPlan: { [api] args, scope in
+                   guard let scope else { throw AppError("No program is selected. The user must select the program to copy into first.") }
+                   let sourceId = args["sourceProgramId"]?.string?.trimmingCharacters(in: .whitespaces) ?? ""
+                   guard SFIds.isValid(sourceId) else { throw AppError("Invalid sourceProgramId.") }
+                   guard !SFIds.same(sourceId, scope.programId) else {
+                       throw AppError("The source is the selected program itself. Visits are copied from another program into the selected one.")
+                   }
+                   let visitIds = args["visitIds"]?.array?.compactMap(\.string)
+                   if let visitIds {
+                       guard !visitIds.isEmpty else { throw AppError("visitIds is empty. Leave it out to copy all visits.") }
+                       guard visitIds.allSatisfy(SFIds.isValid) else { throw AppError("Invalid visit id.") }
+                   }
+
+                   let campaigns = try await api.queryAll("SELECT Id, Name, StartDate, EndDate FROM Campaign WHERE Id IN (\(SFIds.list([sourceId, scope.programId])))")
+                   func program(_ id: String) -> JSONValue? { campaigns.first { SFIds.same($0["Id"]?.string, id) } }
+                   guard let src = program(sourceId) else { throw AppError("Program \(sourceId) was not found.") }
+                   guard let tgt = program(scope.programId) else { throw AppError("The selected program was not found in Salesforce.") }
+                   func date(_ v: JSONValue?) -> Date? { v?.string.flatMap(ProgramCopy.dayFormatter.date(from:)) }
+                   let source = HostVisitCopy.Program(id: src["Id"]?.string ?? sourceId, name: src["Name"]?.string ?? "", start: date(src["StartDate"]))
+                   let target = HostVisitCopy.Program(id: tgt["Id"]?.string ?? scope.programId, name: tgt["Name"]?.string ?? scope.programName,
+                                                      start: date(tgt["StartDate"]))
+                   let fallbackClose = date(tgt["EndDate"]) ?? target.start ?? Date()
+
+                   var prepared = try await HostVisitCopy.prepare(api: api, source: source, target: target, visitIds: visitIds,
+                                                                  fallbackClose: fallbackClose)
+                   if let visitIds {
+                       let found = Set(prepared.visits.map { $0.sourceId.prefix(15) })
+                       let missing = visitIds.filter { !found.contains($0.prefix(15)) }
+                       guard missing.isEmpty else {
+                           throw AppError("Not host visits of “\(source.name)”: \(missing.joined(separator: ", ")).")
+                       }
+                   }
+                   guard !prepared.visits.isEmpty else { throw AppError("“\(source.name)” has no host visits to copy.") }
+
+                   // skip organisations and names the selected program already has
+                   let existing = try await api.queryAll("SELECT Name, AccountId FROM Opportunity WHERE CampaignId = '\(target.id)'")
+                   let accounts = Set(existing.compactMap { $0["AccountId"]?.string?.prefix(15) })
+                   let names = Set(existing.compactMap { $0["Name"]?.string?.lowercased() })
+                   var skipped: [String] = []
+                   prepared.visits.removeAll { v in
+                       let dup = v.fields["AccountId"]?.string.map { accounts.contains($0.prefix(15)) } ?? false
+                           || names.contains(v.name.lowercased())
+                       if dup { skipped.append(v.sourceName) }
+                       return dup
+                   }
+                   let kept = Set(prepared.visits.map(\.sourceId))
+                   prepared.roles.removeAll { !kept.contains($0.sourceOpportunityId) }
+                   guard !prepared.visits.isEmpty else {
+                       throw AppError("All of these visits already exist in “\(target.name)”: \(skipped.joined(separator: ", ")).")
+                   }
+                   guard prepared.visits.count <= Self.maxRecordsPerChange else {
+                       throw AppError("\(prepared.visits.count) visits are more than \(Self.maxRecordsPerChange) per change. Pass visitIds in batches.")
+                   }
+
+                   let rows = prepared.visits.map { v -> ChangeRow in
+                       let roles = prepared.roles(of: v).count
+                       let close = v.fields["CloseDate"]?.string ?? "—"
+                       return ChangeRow(object: "Opportunity", record: v.name, field: "copied from",
+                                        old: "\(v.sourceName) (\(v.sourceStage))",
+                                        new: "\(v.fields["StageName"]?.string ?? ""), close \(close), \(roles) contact role\(roles == 1 ? "" : "s")")
+                   }
+                   var warnings = ["Attendees, files and tasks are not copied."]
+                   if !skipped.isEmpty {
+                       warnings.insert("Skipped, already in “\(target.name)”: \(skipped.joined(separator: ", ")).", at: 0)
+                   }
+                   let n = prepared.visits.count
+                   // Contact roles are not targets: they attach only to the visits this change creates.
+                   return ActionPlan(title: BillPersona.approvalTitle("copy \(n) host visit\(n == 1 ? "" : "s") from “\(source.name)” into “\(target.name)”"),
+                                     rows: rows, warnings: warnings,
+                                     targets: prepared.visits.map { .new(system: "salesforce", object: "Opportunity", fields: $0.fields) },
+                                     payload: prepared.json)
+               },
+               run: { [api] _, plan in
+                   let prepared = try HostVisitCopy.Prepared(json: plan.payload)
+                   let r = try await HostVisitCopy.execute(prepared, api: api)
+                   var summary = "Copied \(r.visits.count) host visit\(r.visits.count == 1 ? "" : "s") with \(r.contactRoles) contact role\(r.contactRoles == 1 ? "" : "s")"
+                   if !r.failed.isEmpty { summary += ", \(r.failed.count) failed" }
+                   return ToolOutput(
+                       content: ["created": .array(r.visits.map { ["id": .string($0.id), "name": .string($0.name)] }),
+                                 "contactRoles": .number(Double(r.contactRoles)),
+                                 "failed": .array(r.failed.map { .string($0) })],
+                       summary: summary,
+                       links: r.visits.prefix(10).map { ToolLink(title: $0.name, url: "\(api.instanceURL)/\($0.id)") })
+               })
     }
 }

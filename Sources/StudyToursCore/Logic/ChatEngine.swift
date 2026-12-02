@@ -144,7 +144,7 @@ public struct ChatEngine: Sendable {
             var approved: ActionPlan?
             if tool.spec.kind == .write {
                 guard let makePlan = tool.plan else { throw AppError("This tool cannot describe its change.") }
-                let plan = try await makePlan(arguments)
+                let plan = try await makePlan(arguments, scope)
                 await log?.record(chatId: chatId, .plan, tool: name, summary: sanitize(Self.describe(plan)))
                 let violations = try await registry.scopeViolations(of: plan, in: scope)
                 guard violations.isEmpty else {

@@ -70,6 +70,7 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
         if let whereR = s.range(of: #"(?i)\bWHERE\s+(.+?)(\s+LIMIT\s+\d+)?$"#, options: .regularExpression) {
             var clause = String(s[whereR].dropFirst(6))
             if let l = clause.range(of: #"(?i)\s+LIMIT\s+\d+$"#, options: .regularExpression) { clause.removeSubrange(l) }
+            if let o = clause.range(of: #"(?i)\s+ORDER\s+BY\s+.*$"#, options: .regularExpression) { clause.removeSubrange(o) }
             for cond in clause.components(separatedBy: " AND ") {
                 let c = cond.trimmingCharacters(in: .whitespaces)
                 if let r = c.range(of: #"^([\w.]+)\s+IN\s+\((.*)\)$"#, options: .regularExpression), r.lowerBound == c.startIndex {
@@ -109,6 +110,7 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
                 f("Id", "id", create: false, update: false), f("Name", nameField: true),
                 f("StageName", "picklist", picklist: ["Qualification", "Closed Won", "Closed Lost"]),
                 f("CampaignId", "reference"), f("AccountId", "reference"), f("CloseDate", "date"),
+                f("Description", "textarea"), f("Budget_Confirmed__c", "boolean"),
                 f("Probability", "percent", create: false, update: false)]]
         case "Lead":
             return ["label": "Member", "deletable": true, "fields": [
@@ -132,8 +134,11 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
     }
 
     func compositeCreate(_ records: [JSONValue]) async throws -> [JSONValue] {
-        lock.withLock { created += records }
-        return records.enumerated().map { i, _ in ["id": .string(sfid("006", 100 + i)), "success": true, "errors": []] }
+        let base = lock.withLock { let b = created.count; created += records; return b }
+        return records.enumerated().map { i, r in
+            let prefix = r["attributes"]?["type"] == "OpportunityContactRole" ? "00K" : "006"
+            return ["id": .string(sfid(prefix, 100 + base + i)), "success": true, "errors": []]
+        }
     }
     func compositeUpdate(_ records: [JSONValue]) async throws -> [JSONValue] {
         lock.withLock { updated += records }
@@ -265,7 +270,7 @@ final class SalesforceWriteToolTests: XCTestCase {
 
     func testUpdatePlanShowsOldAndNewValues() async throws {
         let i = integration(FakeSalesforce())
-        let plan = try await tool(i, "salesforce_update").plan!(
+        let plan = try await tool(i, "salesforce_update").makePlan(
             ["object": "Opportunity", "updates": [["id": .string(visitB), "fields": ["StageName": "Closed Won"]]]])
         XCTAssertEqual(plan.title, "May I proceed to update 1 Opportunity record?")
         XCTAssertEqual(plan.rows, [ChangeRow(object: "Opportunity", record: "Example Ministry 2027", field: "StageName",
@@ -276,7 +281,7 @@ final class SalesforceWriteToolTests: XCTestCase {
     func testUpdateRejectsUnknownReadOnlyAndBlockedFields() async {
         let i = integration(FakeSalesforce())
         func reason(_ object: String, _ id: String, _ fields: JSONValue) async -> String {
-            do { _ = try await tool(i, "salesforce_update").plan!(["object": .string(object), "updates": [["id": .string(id), "fields": fields]]]); return "" }
+            do { _ = try await tool(i, "salesforce_update").makePlan(["object": .string(object), "updates": [["id": .string(id), "fields": fields]]]); return "" }
             catch { return error.localizedDescription }
         }
         let unknown = await reason("Opportunity", visitB, ["Stage": "x"])
@@ -292,7 +297,7 @@ final class SalesforceWriteToolTests: XCTestCase {
     func testCreateRunsExactlyTheApprovedPayload() async throws {
         let fake = FakeSalesforce()
         let t = tool(integration(fake), "salesforce_create")
-        let plan = try await t.plan!(["object": "Opportunity",
+        let plan = try await t.makePlan(["object": "Opportunity",
                                       "records": [["Name": "Example Agency 2027", "CampaignId": .string(programB), "StageName": "Qualification"]]])
         XCTAssertEqual(plan.targets, [.new(system: "salesforce", object: "Opportunity",
                                            fields: ["Name": "Example Agency 2027", "CampaignId": .string(programB), "StageName": "Qualification"])])
@@ -306,7 +311,7 @@ final class SalesforceWriteToolTests: XCTestCase {
     func testDeleteReportsFailuresAndWarns() async throws {
         let fake = FakeSalesforce()
         let t = tool(integration(fake), "salesforce_delete")
-        let plan = try await t.plan!(["object": "Task", "ids": [.string(taskOnB)]])
+        let plan = try await t.makePlan(["object": "Task", "ids": [.string(taskOnB)]])
         XCTAssertEqual(plan.rows.first?.record, "Book the bus")
         XCTAssertTrue(plan.warnings.first?.contains("recycle bin") ?? false)
         let out = try await t.run([:], plan)
@@ -364,7 +369,7 @@ final class SalesforceWriteToolTests: XCTestCase {
 
     func testMovingAVisitToAnotherProgramIsBlocked() async throws {
         let i = integration(FakeSalesforce())
-        let plan = try await tool(i, "salesforce_update").plan!(
+        let plan = try await tool(i, "salesforce_update").makePlan(
             ["object": "Opportunity", "updates": [["id": .string(visitB), "fields": ["CampaignId": .string(programA)]]]])
         let v = try await ToolRegistry([i]).scopeViolations(of: plan, in: scopeB)
         XCTAssertEqual(v, ["new Opportunity must have CampaignId = the selected program"])
@@ -425,4 +430,116 @@ private final class Box: @unchecked Sendable {
     private var n = 0
     func increment() { lock.withLock { n += 1 } }
     var value: Int { lock.withLock { n } }
+}
+
+extension AssistantTool {
+    func makePlan(_ args: JSONValue, _ scope: ProgramScope? = nil) async throws -> ActionPlan {
+        guard let plan else { throw AppError("not a write tool") }
+        return try await plan(args, scope)
+    }
+}
+
+// MARK: - Copy host visits
+
+private let visitA2 = sfid("006", 3)
+private let accountY = sfid("001", 2)
+private let roleA2 = sfid("00K", 2)
+
+final class SalesforceCopyHostVisitsTests: XCTestCase {
+
+    /// Program A (2026) has two visits: one with Example Ministry, which program B (2027) already hosts, and one
+    /// with Example Agency, which has a speaker.
+    private func makeFake() -> FakeSalesforce {
+        let f = FakeSalesforce()
+        f.records["Campaign"] = [["Id": .string(programA), "Name": "2026.09 Brussels Study Tour", "StartDate": "2026-09-01", "EndDate": "2026-09-10"],
+                                 ["Id": .string(programB), "Name": "2027.09 Brussels Study Tour", "StartDate": "2027-09-06", "EndDate": "2027-09-15"]]
+        f.records["Opportunity"]! += [["Id": .string(visitA2), "Name": "2026.09 Brussels Study Tour – Example Agency",
+                                       "CampaignId": .string(programA), "AccountId": .string(accountY), "StageName": "Closed Won",
+                                       "CloseDate": "2026-08-01", "Description": "Very good visit.", "Budget_Confirmed__c": true,
+                                       "Probability": 100]]
+        f.records["OpportunityContactRole"]! += [["Id": .string(roleA2), "OpportunityId": .string(visitA2), "ContactId": .string(contactElsewhere),
+                                                  "Role": "Speaker", "IsPrimary": true, "Opportunity": ["CampaignId": .string(programA)]]]
+        return f
+    }
+
+    private func copyTool(_ f: FakeSalesforce) -> AssistantTool { tool(integration(f), "salesforce_copy_host_visits") }
+
+    func testPlanCopiesIntoTheSelectedProgramAndSkipsExistingHosts() async throws {
+        let f = makeFake()
+        let i = integration(f)
+        let plan = try await tool(i, "salesforce_copy_host_visits").makePlan(["sourceProgramId": .string(programA)], scopeB)
+        XCTAssertEqual(plan.title, "May I proceed to copy 1 host visit from “2026.09 Brussels Study Tour” into “2027.09 Brussels Study Tour”?")
+        XCTAssertEqual(plan.rows.count, 1)
+        XCTAssertEqual(plan.rows.first?.record, "2027.09 Brussels Study Tour – Example Agency")
+        XCTAssertEqual(plan.rows.first?.old, "2026.09 Brussels Study Tour – Example Agency (Closed Won)")
+        XCTAssertTrue(plan.rows.first?.new?.hasSuffix("1 contact role") ?? false)
+        XCTAssertTrue(plan.warnings.first?.contains("Example Ministry 2026") ?? false, "the Ministry already hosts program B")
+
+        guard case let .new(_, object, fields)? = plan.targets.first else { return XCTFail("no target") }
+        XCTAssertEqual(object, "Opportunity")
+        XCTAssertEqual(fields["CampaignId"]?.string, programB)
+        XCTAssertEqual(fields["AccountId"]?.string, accountY)
+        XCTAssertEqual(fields["StageName"]?.string, SFMap["hostVisit.stageIdentified"])
+        XCTAssertTrue(fields["CloseDate"]?.string?.hasPrefix("2027-08") ?? false, "moved by about a year")
+        XCTAssertNil(fields["Budget_Confirmed__c"], "checkboxes start empty")
+        XCTAssertNil(fields["Probability"], "not creatable")
+        XCTAssertTrue(fields["Description"]?.string?.contains("Very good visit.") ?? false)
+
+        let v = try await ToolRegistry([i]).scopeViolations(of: plan, in: scopeB)
+        XCTAssertEqual(v, [])
+        XCTAssertTrue(f.created.isEmpty, "planning writes nothing")
+    }
+
+    func testRunCreatesTheVisitThenItsContactRoles() async throws {
+        let f = makeFake()
+        let t = copyTool(f)
+        let plan = try await t.makePlan(["sourceProgramId": .string(programA)], scopeB)
+        let out = try await t.run([:], plan)
+        XCTAssertEqual(f.created.count, 2)
+        XCTAssertEqual(f.created[0]["attributes"]?["type"], "Opportunity")
+        XCTAssertEqual(f.created[0]["CampaignId"]?.string, programB)
+        XCTAssertEqual(f.created[1]["attributes"]?["type"], "OpportunityContactRole")
+        XCTAssertEqual(f.created[1]["OpportunityId"]?.string, sfid("006", 100), "attached to the new visit")
+        XCTAssertEqual(f.created[1]["ContactId"]?.string, contactElsewhere)
+        XCTAssertEqual(f.created[1]["Role"], "Speaker")
+        XCTAssertEqual(f.created[1]["IsPrimary"], true)
+        XCTAssertEqual(out.summary, "Copied 1 host visit with 1 contact role")
+        XCTAssertEqual(out.links.first?.url, "https://example.my.salesforce.com/\(sfid("006", 100))")
+    }
+
+    func testRefusals() async {
+        let f = makeFake()
+        let t = copyTool(f)
+        func reason(_ args: JSONValue, _ scope: ProgramScope? = scopeB) async -> String {
+            do { _ = try await t.makePlan(args, scope); return "" } catch { return error.localizedDescription }
+        }
+        let noProgram = await reason(["sourceProgramId": .string(programA)], nil)
+        XCTAssertTrue(noProgram.contains("No program is selected"))
+        let itself = await reason(["sourceProgramId": .string(programB + "AAA")])
+        XCTAssertTrue(itself.contains("selected program itself"))
+        let foreign = await reason(["sourceProgramId": .string(programA), "visitIds": [.string(visitA2), .string(visitB)]])
+        XCTAssertTrue(foreign.contains("Not host visits of"))
+        let allThere = await reason(["sourceProgramId": .string(programA), "visitIds": [.string(visitA)]])
+        XCTAssertTrue(allThere.contains("already exist"))
+        let bad = await reason(["sourceProgramId": "701' OR Name != '"])
+        XCTAssertTrue(bad.contains("Invalid"))
+        XCTAssertTrue(f.created.isEmpty)
+    }
+
+    func testOnlyTheGivenVisitsAreCopied() async throws {
+        let f = makeFake()
+        let plan = try await copyTool(f).makePlan(["sourceProgramId": .string(programA), "visitIds": [.string(visitA2)]], scopeB)
+        XCTAssertEqual(plan.rows.map(\.record), ["2027.09 Brussels Study Tour – Example Agency"])
+        XCTAssertTrue(f.queries.contains { $0.contains("Id IN ('\(visitA2)')") })
+    }
+
+    func testPayloadCannotRedirectVisitsToAnotherProgram() throws {
+        let p = HostVisitCopy.Prepared(
+            targetProgramId: programB,
+            visits: [.init(sourceId: visitA2, sourceName: "x", sourceStage: "", fields: ["Name": "ok", "CampaignId": .string(programB)]),
+                     .init(sourceId: visitA, sourceName: "y", sourceStage: "", fields: ["Name": "moved", "CampaignId": .string(programA)])],
+            roles: [])
+        let decoded = try HostVisitCopy.Prepared(json: p.json)
+        XCTAssertEqual(decoded.visits.map(\.name), ["ok"])
+    }
 }

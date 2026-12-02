@@ -217,7 +217,7 @@ rejected and the next message uses the new program.
 | `salesforce_create` (object, records[]) | write | Composite create, up to 200 records |
 | `salesforce_update` (object, updates[{id, fields}]) | write | Plan reads current values first so the card shows old → new |
 | `salesforce_delete` (object, ids[]) | write | Plan lists names; card warns that deletes go to the Salesforce recycle bin |
-| `salesforce_copy_host_visits` (sourceProgramId, visitIds[]?) | write | Copies into the **selected** program (no target argument); applies `ProgramCopy` rules; all visits if no ids are given |
+| `salesforce_copy_host_visits` (sourceProgramId, visitIds[]?) | write | Copies into the **selected** program (no target argument); applies `ProgramCopy` rules and recreates contact roles; all visits if no ids are given; skips organisations or names the selected program already has (listed on the card); at most 200 per change. Shares `HostVisitCopy` with the app's "Copy program" |
 
 `systemNotes` explain the mapping (program = Campaign, host visit = Opportunity, member = Lead, official = Contact) and
 the custom field names from `SFMap`, so Claude writes correct SOQL without guessing.

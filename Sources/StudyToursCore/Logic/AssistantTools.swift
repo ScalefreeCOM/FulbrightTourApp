@@ -131,12 +131,13 @@ public struct ToolOutput: Sendable {
 public struct AssistantTool: Sendable {
     public var spec: ToolSpec
     /// Write tools: describes the change for the approval card. May read data (e.g. current values).
-    public var plan: (@Sendable (JSONValue) async throws -> ActionPlan)?
+    /// Receives the selected program (nil if none), for tools that act on it without a target argument.
+    public var plan: (@Sendable (JSONValue, ProgramScope?) async throws -> ActionPlan)?
     /// Runs the tool. Write tools receive the approved plan.
     public var run: @Sendable (JSONValue, ActionPlan?) async throws -> ToolOutput
 
     public init(spec: ToolSpec,
-                plan: (@Sendable (JSONValue) async throws -> ActionPlan)? = nil,
+                plan: (@Sendable (JSONValue, ProgramScope?) async throws -> ActionPlan)? = nil,
                 run: @escaping @Sendable (JSONValue, ActionPlan?) async throws -> ToolOutput) {
         self.spec = spec; self.plan = plan; self.run = run
     }
@@ -150,8 +151,15 @@ public struct AssistantTool: Sendable {
     public static func write(_ name: String, _ description: String, schema: JSONValue,
                              plan: @escaping @Sendable (JSONValue) async throws -> ActionPlan,
                              run: @escaping @Sendable (JSONValue, ActionPlan) async throws -> ToolOutput) -> AssistantTool {
+        write(name, description, schema: schema, scopedPlan: { args, _ in try await plan(args) }, run: run)
+    }
+
+    /// A write tool whose plan uses the selected program.
+    public static func write(_ name: String, _ description: String, schema: JSONValue,
+                             scopedPlan: @escaping @Sendable (JSONValue, ProgramScope?) async throws -> ActionPlan,
+                             run: @escaping @Sendable (JSONValue, ActionPlan) async throws -> ToolOutput) -> AssistantTool {
         AssistantTool(spec: ToolSpec(name: name, description: description, inputSchema: schema, kind: .write),
-                      plan: plan,
+                      plan: scopedPlan,
                       run: { args, p in
                           guard let p else { throw AppError("This change was not approved.") }
                           return try await run(args, p)
