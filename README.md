@@ -293,8 +293,8 @@ match the answers.
 **Quotes.** Two ways are supported. (1) A **quote question** — a free-text question asking for a quote to publish
 ("Do you have a quote that we can publish with your name? …"): answering it is the consent, only its answers are
 quoted, and the name comes from a name question or, if the form collects emails, from the attendee with that email in
-the database (otherwise the quote stays anonymous). (2) A **consent question** (choice) next to free-text questions:
-The template needs a **consent question** asking whether answers may be quoted. The app finds it by its wording
+the database (otherwise the quote stays anonymous). (2) A **consent question** (choice) asking whether the free-text
+answers may be quoted. The app finds both by their wording
 (quote, publish, consent, zitieren, veröffentlichen … — or the words in `feedbackConsentKeywords`) and shows which
 question it uses. Answers are read conservatively:
 
