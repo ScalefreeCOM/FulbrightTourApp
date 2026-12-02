@@ -659,7 +659,7 @@ struct CopyProgramSheet: View {
                     else if let error { Text(error).foregroundStyle(.red).font(.caption) }
                     else if let p = preview {
                         Label("Program fields (city, type, owner, budget …) — without its documents", systemImage: "checkmark.circle")
-                        Label("\(p.visits) host visits\(p.declined > 0 ? ", incl. \(p.declined) declined" : "") — stage reset to “\(SFMap["hostVisit.stageIdentified"])”, visit times and list deadlines cleared, last year's stage noted in the description",
+                        Label("\(p.visits) host visits\(p.declined > 0 ? ", incl. \(p.declined) declined" : "") — stage reset to “\(SFMap["hostVisit.stageIdentified"])”, visit times, list deadlines and checkboxes cleared, last year's stage noted in the description",
                               systemImage: "checkmark.circle")
                         Label("\(p.contactRoles) contacts on the visits", systemImage: "checkmark.circle")
                         if !p.memberStatuses.isEmpty {
@@ -667,7 +667,7 @@ struct CopyProgramSheet: View {
                         }
                         Label("Not copied: attendees, files\(p.files > 0 ? " (\(p.files) on the visits)" : ""), Drive folder, agenda, feedback form, responses, report, checklist, follow-up campaigns",
                               systemImage: "xmark.circle").foregroundStyle(.secondary)
-                        Label("Knowledge base: the shared default document. A new Drive folder and checklist are created.", systemImage: "info.circle")
+                        Label("Knowledge base: the shared default document. A new Drive folder and the default checklist are created.", systemImage: "info.circle")
                             .foregroundStyle(.secondary)
                     } else {
                         Text("Choose the program to copy.").foregroundStyle(.secondary)

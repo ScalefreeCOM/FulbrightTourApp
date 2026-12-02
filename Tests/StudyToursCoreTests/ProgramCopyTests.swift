@@ -56,9 +56,12 @@ final class ProgramCopyTests: XCTestCase {
             "Visit_Start__c": "2026-09-15T09:00:00.000+0000", "Visit_End__c": "2026-09-15T11:00:00.000+0000", "List_Deadline__c": "2026-09-01",
             "Visit_Location__c": "Example Street 1, 1000 Brussels", "Attendee_List_Recipient__c": "003R", "ContactId": "003C",
             "Description": "Ask for the large room.", "CampaignId": "701A", "Account": ["Name": "Example Ministry"],
+            "Budget_Confirmed__c": true, "Discovery_Completed__c": true, "ROI_Analysis_Completed__c": false,
         ]
         let creatable = Set(source.keys).subtracting(["Id", "Account"])
-        let f = ProgramCopy.opportunityFields(source: source, creatable: creatable, programId: "701B",
+        let f = ProgramCopy.opportunityFields(source: source, creatable: creatable,
+                                              checkboxes: ["Budget_Confirmed__c", "Discovery_Completed__c", "ROI_Analysis_Completed__c"],
+                                              programId: "701B",
                                               oldProgramName: "2026.09 Brussels Study Tour", newProgramName: "2027.09 Brussels Study Tour",
                                               shiftDays: 364, fallbackClose: date("2027-09-17"))
         XCTAssertEqual(f["Name"] as? String, "2027.09 Brussels Study Tour – Example Ministry")
@@ -72,7 +75,7 @@ final class ProgramCopyTests: XCTestCase {
         XCTAssertTrue(d.hasPrefix("Copied from “2026.09 Brussels Study Tour – Example Ministry” (2026.09 Brussels Study Tour), stage there: Closed Lost."))
         XCTAssertTrue(d.hasSuffix("Ask for the large room."))
         for gone in ["Id", "Probability", "ForecastCategoryName", "Loss_Reason__c", "Visit_Start__c", "Visit_End__c",
-                     "List_Deadline__c", "ContactId", "Account"] {
+                     "List_Deadline__c", "ContactId", "Account", "Budget_Confirmed__c", "Discovery_Completed__c", "ROI_Analysis_Completed__c"] {
             XCTAssertNil(f[gone], gone)
         }
         XCTAssertEqual(ProgramCopy.shiftDays(from: date("2026-09-14"), to: date("2027-09-13")), 364)

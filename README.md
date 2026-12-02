@@ -198,8 +198,8 @@ name (default: "2026.09 Brussels Study Tour" → "2027.09 Brussels Study Tour");
   meeting address and attendee-list recipient. Visit names get the new program name; close dates move by the
   distance between the tours.
 - **Starts over:** each visit's stage is set back to the first stage ("Qualification"); last year's stage is noted at
-  the top of its description. Visit times and list deadlines are cleared, as are the loss reason and Salesforce's
-  derived forecast fields.
+  the top of its description. Visit times and list deadlines are cleared, as are all checkboxes (e.g. "Budget Confirmed"),
+  the loss reason and Salesforce's derived forecast fields.
 - **Not copied:** attendees (program members), files attached to the visits, the Drive folder, agenda, feedback form,
   responses sheet and report links, checklist tasks and the follow-up campaigns. The knowledge base is set to the
   shared default document. A new tour folder and the default checklist are created as for a new tour.

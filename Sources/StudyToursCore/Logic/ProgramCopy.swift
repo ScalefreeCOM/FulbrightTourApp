@@ -38,9 +38,11 @@ public enum ProgramCopy {
 
     /// Fields for a copied host visit: same organization and contacts, stage back to "identified", close date
     /// moved by the distance between the tours, last year's outcome noted in the description.
-    public static func opportunityFields(source: [String: Any], creatable: Set<String>, programId: String,
-                                         oldProgramName: String, newProgramName: String, shiftDays: Int, fallbackClose: Date) -> [String: Any] {
-        var f = copyable(source, creatable: creatable, excluded: excludedOpportunityFields)
+    /// `checkboxes`: checkbox fields of the object — they start empty (e.g. "Budget Confirmed" is per tour).
+    public static func opportunityFields(source: [String: Any], creatable: Set<String>, checkboxes: Set<String> = [],
+                                         programId: String, oldProgramName: String, newProgramName: String,
+                                         shiftDays: Int, fallbackClose: Date) -> [String: Any] {
+        var f = copyable(source, creatable: creatable, excluded: excludedOpportunityFields.union(checkboxes))
         let oldName = source["Name"] as? String ?? ""
         f["Name"] = String(renamed(oldName, from: oldProgramName, to: newProgramName).prefix(120))
         f["CampaignId"] = programId

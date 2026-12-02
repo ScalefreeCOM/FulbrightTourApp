@@ -481,10 +481,15 @@ public final class SalesforceClient: @unchecked Sendable {
 
     /// Fields this user may set when creating a record of the object.
     public func creatableFields(of object: String) async throws -> Set<String> {
+        try await creatableFieldsAndCheckboxes(of: object).creatable
+    }
+
+    /// Creatable fields, and which of them are checkboxes.
+    public func creatableFieldsAndCheckboxes(of object: String) async throws -> (creatable: Set<String>, checkboxes: Set<String>) {
         let d = try await call("GET", "/sobjects/\(object)/describe") as? [String: Any] ?? [:]
-        return Set((d["fields"] as? [[String: Any]] ?? []).compactMap { f in
-            (f["createable"] as? Bool == true) ? f["name"] as? String : nil
-        })
+        let fields = (d["fields"] as? [[String: Any]] ?? []).filter { $0["createable"] as? Bool == true }
+        return (Set(fields.compactMap { $0["name"] as? String }),
+                Set(fields.filter { $0["type"] as? String == "boolean" }.compactMap { $0["name"] as? String }))
     }
 
     /// What copying the program would bring over.
@@ -545,7 +550,7 @@ public final class SalesforceClient: @unchecked Sendable {
         }
 
         // host visits, including declined ones
-        let oppCreatable = try await creatableFields(of: "Opportunity")
+        let (oppCreatable, oppCheckboxes) = try await creatableFieldsAndCheckboxes(of: "Opportunity")
         let oppReadable = try await fieldNames(of: "Opportunity")
         let oppSelect = Set(["Id", "Name", "StageName", "CloseDate", "Description"]).union(oppCreatable.intersection(oppReadable)).sorted()
         let opps = try await query("SELECT \(oppSelect.joined(separator: ", ")) FROM Opportunity WHERE CampaignId = '\(sid)' ORDER BY Name")
@@ -554,7 +559,7 @@ public final class SalesforceClient: @unchecked Sendable {
         for start in stride(from: 0, to: opps.count, by: 200) {
             let chunk = Array(opps[start..<min(start + 200, opps.count)])
             let records: [[String: Any]] = chunk.map {
-                var f = ProgramCopy.opportunityFields(source: $0, creatable: oppCreatable, programId: result.programId,
+                var f = ProgramCopy.opportunityFields(source: $0, creatable: oppCreatable, checkboxes: oppCheckboxes, programId: result.programId,
                                                       oldProgramName: oldName, newProgramName: newName, shiftDays: shift, fallbackClose: end)
                 f["attributes"] = ["type": "Opportunity"]
                 return f
