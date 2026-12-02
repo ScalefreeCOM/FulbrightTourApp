@@ -129,6 +129,40 @@ public final class GoogleClient: @unchecked Sendable {
         return out
     }
 
+    /// Headers only (From, To, Cc, Subject, date) of up to `max` matching messages — for scanning who was
+    /// involved without reading the mails. Paged, fetched a few at a time in parallel.
+    public func listMessageHeaders(query: String, max: Int = 500) async throws -> [MailMessage] {
+        var ids: [String] = [], pageToken: String?
+        repeat {
+            let page = pageToken.map { "&pageToken=\(Self.q($0))" } ?? ""
+            let r = try await call("GET", "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=\(min(500, max - ids.count))&q=\(Self.q(query))\(page)") as? [String: Any] ?? [:]
+            ids += (r["messages"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+            pageToken = r["nextPageToken"] as? String
+        } while pageToken != nil && ids.count < max
+        var out: [MailMessage] = []
+        for chunk in stride(from: 0, to: ids.count, by: 8).map({ Array(ids[$0..<Swift.min($0 + 8, ids.count)]) }) {
+            try await withThrowingTaskGroup(of: MailMessage.self) { g in
+                for id in chunk { g.addTask { try await self.messageHeaders(id) } }
+                for try await m in g { out.append(m) }
+            }
+        }
+        return out.sorted { $0.date > $1.date }
+    }
+
+    func messageHeaders(_ id: String) async throws -> MailMessage {
+        let fields = ["From", "To", "Cc", "Subject"].map { "metadataHeaders=\($0)" }.joined(separator: "&")
+        let m = try await call("GET", "https://gmail.googleapis.com/gmail/v1/users/me/messages/\(id)?format=metadata&\(fields)") as? [String: Any] ?? [:]
+        var headers: [String: String] = [:]
+        for h in (m["payload"] as? [String: Any])?["headers"] as? [[String: Any]] ?? [] {
+            if let n = h["name"] as? String, let v = h["value"] as? String { headers[n.lowercased()] = v }
+        }
+        let ms = Double(m["internalDate"] as? String ?? "0") ?? 0
+        return MailMessage(id: id, threadId: m["threadId"] as? String ?? "", from: headers["from"] ?? "",
+                           to: headers["to"] ?? "", subject: headers["subject"] ?? "(no subject)",
+                           date: Date(timeIntervalSince1970: ms / 1000), snippet: m["snippet"] as? String ?? "",
+                           body: "", labelIds: m["labelIds"] as? [String] ?? [], cc: headers["cc"] ?? "")
+    }
+
     /// Gmail's estimate of matching messages (cheap; no message bodies fetched).
     public func estimate(query: String) async throws -> Int {
         let r = try await call("GET", "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=500&q=\(Self.q(query))") as? [String: Any] ?? [:]

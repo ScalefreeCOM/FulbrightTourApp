@@ -187,7 +187,7 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 3 | Registration & data quality | Loads the attending members, cleans names, emails, dates and countries, converts phone numbers to international format (ITU-T E.164), checks ID documents (all details present, valid until one week after the last day of the program), finds duplicates — corrections are written back after review. Members with incomplete or invalid ID details can be asked by email to update them via a form; all attendees can be reminded to bring the document on record. These emails contain no document data and are logged on the member |
 | 4 | Host submissions & logistics | Fills each host's **own Excel registration form** (attached to the Opportunity) with the attending members, respecting the form's dropdowns, country codes and date formats; review, then send via Gmail to the host's contact. Creates the tour's **feedback form** from the template |
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
-| 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
+| 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; finds the **contacts from the tour's emails** that are missing in Salesforce; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
 **Agenda and calendars.** Every host visit with a time that is not declined is on the agenda — confirmed ones as
 fixed, the others as *tentative* — linked to its Opportunity: a new time, a rename, a decline or a deletion in the
@@ -277,6 +277,23 @@ feedback and report cards lists your recently used Google Forms, Sheets or Docs 
 file's link on the program (`Feedback_Form__c`, `Feedback_Responses__c`, `Feedback_Report__c`), so the whole team finds it. Use it for
 the sheet you linked to the form (*Responses → Link to Sheets* in Google Forms — the API cannot create it) or for a
 report written outside the app. Removing a link leaves the file itself untouched.
+
+**Contacts from emails** (wrap-up). *Scan emails* searches the Gmail mailbox for the tour's mails — to, from or
+in copy of the host organizations' domains (their website and their contacts' addresses), or naming the city or the
+program, from ten months before until three months after the tour; any Gmail search can be entered instead. Only
+sender, recipients and subject are read (the newest 500 mails). The team is left out: the own mailbox and its domain,
+the calendar guests, the tour team and Salesforce users. Two lists, each row reviewed by hand:
+
+- *Not in the database* — addresses that are no Contact, member or user. Name and organization are taken from the
+  mail; the host visit is suggested when the mail domain matches exactly one organization (pick another or none).
+  *Add* creates the Contact at the visit's organization (otherwise one with the mail domain as website, or a new one)
+  and adds it as contact role on the visit; *Add selected* does this for all ticked rows. Private addresses
+  (gmail.com, …) are hidden unless switched on.
+- *In the database, not on any host visit* — existing Contacts from the mails; *Relate* adds them as contact role.
+  Host visits without any contacts are listed first in the picker and named above the lists.
+
+*Ignore* hides an address for this tour, also in later scans. Run it before the thank-you campaign, which takes its
+people from the contact roles.
 
 **Campaigns for the follow-up emails** (wrap-up). Two buttons create campaigns as **children of the tour's program**,
 named after it ("Thank-you letter – 2026.09 Brussels Study Tour", "Feedback survey – 2026.09 Brussels Study Tour"),

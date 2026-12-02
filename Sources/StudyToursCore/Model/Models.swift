@@ -590,6 +590,8 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     public var knowledgeBase: String = ""
     public var scrubLog: [ScrubLogEntry] = []
     public var handledMessageIds: [String] = []
+    /// Mail addresses the user dismissed in "Contacts from emails" (not shown again for this tour).
+    public var ignoredContactEmails: [String] = []
 
     public init(name: String, startDate: Date, endDate: Date) {
         self.name = name; self.startDate = startDate; self.endDate = endDate
@@ -600,7 +602,7 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, city, startDate, endDate, campaignId, campaignName, programs, driveFolderId, team, tasks,
              hosts, links, agenda, agendaDocId, googleCalendarId, knowledgeBase, scrubLog, handledMessageIds,
-             feedbackFormId, reportDocId, feedbackResponsesId
+             feedbackFormId, reportDocId, feedbackResponsesId, ignoredContactEmails
     }
 
     public init(from d: Decoder) throws {
@@ -627,6 +629,7 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
         knowledgeBase = try c.decodeIfPresent(String.self, forKey: .knowledgeBase) ?? ""
         scrubLog = try c.decodeIfPresent([ScrubLogEntry].self, forKey: .scrubLog) ?? []
         handledMessageIds = try c.decodeIfPresent([String].self, forKey: .handledMessageIds) ?? []
+        ignoredContactEmails = try c.decodeIfPresent([String].self, forKey: .ignoredContactEmails) ?? []
     }
 
     public func dueDate(_ task: TaskItem, calendar: Calendar = .current) -> Date {

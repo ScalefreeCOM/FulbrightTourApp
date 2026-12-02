@@ -92,6 +92,10 @@ final class AppState {
     var users: [(id: String, name: String, email: String)] = []
     /// Address of the signed-in user's own mailbox (never CC'd on replies).
     var myMailAddress = ""
+    /// "Contacts from emails" (wrap-up): the last scan of the selected tour and the Gmail search used for it.
+    var mailContacts: MailContacts.Result?
+    var mailContactsTourId: UUID?
+    var mailContactsQuery = ""
     var lastSavedBasics: [String: Basics] = [:]
     private var pendingProgramSave: Task<Void, Never>?
     var storageMissingFields: [String] = []
@@ -153,7 +157,7 @@ final class AppState {
     private var kbLoadedURL = ""
 
     private var triageCache: [String: MailTriage] = [:]
-    private var senderCache: [String: [SFRecordRef]] = [:]
+    var senderCache: [String: [SFRecordRef]] = [:]
     private var pollTask: Task<Void, Never>?
 
     // team chat (Google Chat)

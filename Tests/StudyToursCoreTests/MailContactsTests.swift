@@ -1,0 +1,113 @@
+import XCTest
+@testable import StudyToursCore
+
+final class MailContactsTests: XCTestCase {
+    private func mail(_ from: String, to: String = "", cc: String = "", subject: String = "Visit", days: Double = 0) -> MailMessage {
+        MailMessage(id: UUID().uuidString, threadId: "t", from: from, to: to, subject: subject,
+                    date: Date(timeIntervalSince1970: 1_800_000_000 + days * 86400), snippet: "", body: "", labelIds: [], cc: cc)
+    }
+
+    private let court = MailContacts.Visit(id: "006A", name: "Court visit", organization: "Example Court", accountId: "001A",
+                                           domains: ["court.example.lu"], contactIds: ["003X"])
+    private let ministry = MailContacts.Visit(id: "006B", name: "Ministry visit", organization: "Example Ministry", accountId: "001B",
+                                              domains: ["ministry.example.lu"])
+    private let declined = MailContacts.Visit(id: "006C", name: "Bank visit", organization: "Example Bank", accountId: "001C",
+                                              declined: true, domains: ["bank.example.com"])
+
+    func testCollectCountsAddressesAndSkipsTeamAndServices() {
+        let mails = [
+            mail("\"Doe, Jane\" <jane.doe@court.example.lu>", to: "me@fulbright.example.org", days: 1),
+            mail("me@fulbright.example.org", to: "Jane Doe <jane.doe@court.example.lu>, John Roe <john.roe@ministry.example.lu>",
+                 cc: "colleague@fulbright.example.org, calendar-notification@google.com", subject: "Agenda", days: 3),
+            mail("no-reply@ministry.example.lu", to: "me@fulbright.example.org"),
+        ]
+        let s = MailContacts.collect(mails, excludeAddresses: ["me@fulbright.example.org"], excludeDomains: ["fulbright.example.org"])
+        XCTAssertEqual(s.map(\.address), ["jane.doe@court.example.lu", "john.roe@ministry.example.lu"])
+        XCTAssertEqual(s[0].mails, 2)
+        XCTAssertEqual(s[0].lastSubject, "Agenda")
+        XCTAssertEqual(s[0].displayName, "Doe, Jane")
+    }
+
+    func testClassifySplitsNewAndUnlinkedAndSuggestsVisits() {
+        let sightings = [
+            MailContacts.Sighting(address: "jane.doe@court.example.lu", displayName: "Jane Doe", mails: 3, lastDate: Date(), lastSubject: "a"),
+            MailContacts.Sighting(address: "john.roe@ministry.example.lu", displayName: "ROE John", mails: 1, lastDate: Date(), lastSubject: "b"),
+            MailContacts.Sighting(address: "max.muster@court.example.lu", displayName: "Max Muster", mails: 1, lastDate: Date(), lastSubject: "c"),
+            MailContacts.Sighting(address: "linked@court.example.lu", displayName: "Linked", mails: 1, lastDate: Date(), lastSubject: "d"),
+            MailContacts.Sighting(address: "member@gmail.com", displayName: "A Member", mails: 1, lastDate: Date(), lastSubject: "e"),
+            MailContacts.Sighting(address: "staff@fulbright.example.org", displayName: "Staff", mails: 9, lastDate: Date(), lastSubject: "f"),
+            MailContacts.Sighting(address: "info@other.example.net", displayName: "", mails: 2, lastDate: Date(), lastSubject: "g"),
+            MailContacts.Sighting(address: "ignored@court.example.lu", displayName: "Ig Nored", mails: 5, lastDate: Date(), lastSubject: "h"),
+        ]
+        func ref(_ kind: SFRecordRef.Kind, _ id: String, _ email: String, account: String? = nil) -> SFRecordRef {
+            SFRecordRef(kind: kind, id: id, name: "Someone", email: email, accountId: account, accountName: account == nil ? nil : "Example Ministry")
+        }
+        let people: [String: [SFRecordRef]] = [
+            "max.muster@court.example.lu": [ref(.contact, "003M", "max.muster@court.example.lu", account: "001B")],
+            "linked@court.example.lu": [ref(.contact, "003X", "linked@court.example.lu", account: "001A")],
+            "member@gmail.com": [ref(.lead, "00QA", "member@gmail.com")],
+            "staff@fulbright.example.org": [ref(.user, "005A", "staff@fulbright.example.org")],
+        ]
+        let r = MailContacts.classify(sightings, people: people, visits: [court, ministry, declined], ignored: ["ignored@court.example.lu"])
+
+        XCTAssertEqual(r.newPeople.map(\.address), ["jane.doe@court.example.lu", "john.roe@ministry.example.lu", "info@other.example.net"])
+        let jane = r.newPeople[0]
+        XCTAssertEqual([jane.firstName, jane.lastName, jane.visitId, jane.organization], ["Jane", "Doe", "006A", "Example Court"])
+        XCTAssertTrue(jane.selected)
+        let john = r.newPeople[1]
+        XCTAssertEqual([john.firstName, john.lastName, john.visitId], ["John", "Roe", "006B"])
+        let info = r.newPeople[2]
+        XCTAssertNil(info.visitId)
+        XCTAssertFalse(info.selected)
+        XCTAssertEqual(info.lastName, "")
+
+        // existing contact not on any visit: suggested by its organization, not by its mail domain
+        XCTAssertEqual(r.unlinked.map(\.address), ["max.muster@court.example.lu"])
+        XCTAssertEqual(r.unlinked[0].visitId, "006B")
+        XCTAssertEqual(r.unlinked[0].reason, "same organization")
+        XCTAssertEqual(r.visitsWithoutContacts.map(\.id), ["006B"])
+    }
+
+    func testSuggestionNeedsAUniqueMatch() {
+        let a = MailContacts.Visit(id: "1", name: "A", organization: "A", accountId: "x", domains: ["example.eu"])
+        let b = MailContacts.Visit(id: "2", name: "B", organization: "B", accountId: "y", domains: ["example.eu"])
+        XCTAssertNil(MailContacts.suggestVisit(address: "p@example.eu", accountId: nil, visits: [a, b]))
+        XCTAssertEqual(MailContacts.suggestVisit(address: "p@sub.court.example.lu", accountId: nil, visits: [court, ministry])?.0.id, "006A")
+        XCTAssertEqual(MailContacts.suggestVisit(address: "p@bank.example.com", accountId: nil, visits: [court, declined])?.0.id, "006C")
+        XCTAssertNil(MailContacts.suggestVisit(address: "p@gmail.com", accountId: nil, visits: [court]))
+    }
+
+    func testNamesAndDomains() {
+        XCTAssertEqual(MailContacts.splitName(displayName: "Doe, Jane", address: "x@y.z").first, "Jane")
+        XCTAssertEqual(MailContacts.splitName(displayName: "DOE Jane Mary", address: "x@y.z").last, "Doe")
+        XCTAssertEqual(MailContacts.splitName(displayName: "DOE Jane Mary", address: "x@y.z").first, "Jane Mary")
+        XCTAssertEqual(MailContacts.splitName(displayName: "Jane van Doe (Court)", address: "x@y.z").last, "Doe")
+        XCTAssertEqual(MailContacts.splitName(displayName: "", address: "jane.doe@example.com").first, "Jane")
+        XCTAssertEqual(MailContacts.splitName(displayName: "", address: "jane.doe@example.com").last, "Doe")
+        XCTAssertEqual(MailContacts.splitName(displayName: "info@example.com", address: "info@example.com").last, "")
+        XCTAssertEqual(MailContacts.domain(fromWebsite: "https://www.court.example.lu/en/about"), "court.example.lu")
+        XCTAssertEqual(MailContacts.domain(fromWebsite: "court.example.lu"), "court.example.lu")
+        XCTAssertNil(MailContacts.domain(fromWebsite: ""))
+        XCTAssertEqual(MailContacts.domains(fromWebsite: "https://visiting.europarl.example.eu/en/x"), ["visiting.europarl.example.eu", "europarl.example.eu"])
+        XCTAssertEqual(MailContacts.domains(fromWebsite: "https://ec.example.eu/eurostat"), ["ec.example.eu"])
+    }
+
+    func testQueryUsesDomainsCityAndProgramWithinTheWindow() {
+        var tour = Tour(name: "Luxembourg", startDate: Date(timeIntervalSince1970: 1_807_000_000), endDate: Date(timeIntervalSince1970: 1_807_300_000))
+        tour.city = "Luxembourg"
+        tour.campaignName = "2027.04 Luxembourg Study Tour"
+        let q = MailContacts.query(tour: tour, visits: [court, ministry])
+        XCTAssertTrue(q.hasPrefix("after:2026/"), q)
+        XCTAssertTrue(q.contains("from:court.example.lu to:court.example.lu cc:court.example.lu"), q)
+        XCTAssertTrue(q.contains("\"Luxembourg\""), q)
+        XCTAssertTrue(q.contains("\"2027.04 Luxembourg Study Tour\""), q)
+        XCTAssertTrue(q.hasSuffix("-in:chats"), q)
+    }
+
+    func testIgnoredAddressesSurviveDecoding() throws {
+        var tour = Tour(name: "T", startDate: Date(), endDate: Date())
+        tour.ignoredContactEmails = ["jane.doe@example.com"]
+        let back = try JSONDecoder().decode(Tour.self, from: JSONEncoder().encode(tour))
+        XCTAssertEqual(back.ignoredContactEmails, ["jane.doe@example.com"])
+    }
+}

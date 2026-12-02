@@ -970,6 +970,71 @@ public final class SalesforceClient: @unchecked Sendable {
         return contacts.map(Self.contactRef) + leads.map(Self.leadRef)
     }
 
+    // MARK: Contacts from emails
+
+    /// The tour's host visits with the mail domains of their organizations (website and the addresses of the
+    /// organization's contacts) and the contacts already on each visit (contact roles and the list recipient).
+    public func mailScanVisits(programId: String) async throws -> [MailContacts.Visit] {
+        let rows = try await query("""
+            SELECT Id, Name, StageName, AccountId, Account.Name, Account.Website, \(F.recipient), \(F.recipientRel).Email \
+            FROM Opportunity WHERE CampaignId = '\(Self.esc(programId))' ORDER BY \(F.visitStart) NULLS LAST, Name
+            """)
+        var visits = rows.map { r -> MailContacts.Visit in
+            let acc = r["Account"] as? [String: Any]
+            var v = MailContacts.Visit(id: r["Id"] as? String ?? "", name: r["Name"] as? String ?? "",
+                                       organization: acc?["Name"] as? String ?? "", accountId: r["AccountId"] as? String,
+                                       declined: (r["StageName"] as? String) == F.stageDeclined)
+            v.domains.formUnion(MailContacts.domains(fromWebsite: acc?["Website"] as? String ?? ""))
+            if let c = r[F.recipient] as? String { v.contactIds.insert(c) }
+            if let e = (r[F.recipientRel] as? [String: Any])?["Email"] as? String { v.domains.insert(MailContacts.domain(of: e)) }
+            return v
+        }
+        guard !visits.isEmpty else { return [] }
+        let oppList = visits.map { "'\(Self.esc($0.id))'" }.joined(separator: ",")
+        for r in try await query("SELECT OpportunityId, ContactId, Contact.Email FROM OpportunityContactRole WHERE OpportunityId IN (\(oppList))") {
+            guard let i = visits.firstIndex(where: { $0.id == r["OpportunityId"] as? String }) else { continue }
+            if let c = r["ContactId"] as? String { visits[i].contactIds.insert(c) }
+            if let e = (r["Contact"] as? [String: Any])?["Email"] as? String { visits[i].domains.insert(MailContacts.domain(of: e)) }
+        }
+        let accounts = Set(visits.compactMap(\.accountId))
+        if !accounts.isEmpty {
+            let accList = accounts.sorted().map { "'\(Self.esc($0))'" }.joined(separator: ",")
+            for r in try await query("SELECT AccountId, Email FROM Contact WHERE AccountId IN (\(accList)) AND Email != null LIMIT 2000") {
+                guard let e = r["Email"] as? String, let acc = r["AccountId"] as? String else { continue }
+                for i in visits.indices where visits[i].accountId == acc { visits[i].domains.insert(MailContacts.domain(of: e)) }
+            }
+        }
+        for i in visits.indices {
+            visits[i].domains = visits[i].domains.filter { !$0.isEmpty && !EmailRules.freemailDomains.contains($0) }
+        }
+        return visits
+    }
+
+    /// Contacts, members (not converted) and active users for many addresses at once, by lower-cased address.
+    public func people(emails: [String]) async throws -> [String: [SFRecordRef]] {
+        var out: [String: [SFRecordRef]] = [:]
+        let all = Array(Set(emails.map { $0.lowercased() })).sorted()
+        let fields = try await contactFields()
+        for start in stride(from: 0, to: all.count, by: 80) {
+            let list = all[start..<min(start + 80, all.count)].map { "'\(Self.esc($0))'" }.joined(separator: ",")
+            var refs = try await query("SELECT \(fields) FROM Contact WHERE Email IN (\(list))").map(Self.contactRef)
+            refs += try await query("SELECT Id, Name, Email, Company FROM Lead WHERE Email IN (\(list)) AND IsConverted = false").map(Self.leadRef)
+            refs += try await query("SELECT Id, Name, Email FROM User WHERE Email IN (\(list)) AND IsActive = true").map {
+                SFRecordRef(kind: .user, id: $0["Id"] as? String ?? "", name: $0["Name"] as? String ?? "",
+                            email: $0["Email"] as? String ?? "", accountId: nil, accountName: nil)
+            }
+            for r in refs { out[r.email.lowercased(), default: []].append(r) }
+        }
+        return out
+    }
+
+    /// Relates a Contact to a host visit (contact role); does nothing if it is already there.
+    public func addContactRole(opportunityId: String, contactId: String) async throws {
+        let existing = try await count("SELECT COUNT() FROM OpportunityContactRole WHERE OpportunityId = '\(Self.esc(opportunityId))' AND ContactId = '\(Self.esc(contactId))'")
+        guard existing == 0 else { return }
+        _ = try await create("OpportunityContactRole", ["OpportunityId": opportunityId, "ContactId": contactId])
+    }
+
     /// Active Salesforce users with this email (organisers — never treated as attendees or officials).
     public func findUsers(email: String) async throws -> [SFRecordRef] {
         try await query("SELECT Id, Name, Email FROM User WHERE Email = '\(Self.esc(email.lowercased()))' AND IsActive = true LIMIT 5")
