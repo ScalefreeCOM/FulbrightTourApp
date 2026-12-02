@@ -19,6 +19,18 @@ done
 cd "$TMP"
 case $MODE in
   validate) sf project deploy validate --source-dir force-app --target-org "$ORG" ;;
-  deploy)   sf project deploy start --source-dir force-app --target-org "$ORG" ;;
+  deploy)
+    sf project deploy start --source-dir force-app --target-org "$ORG"
+    # production orgs store deployed flows as drafts: activate the latest version of each flow in the package
+    for f in force-app/main/default/flows/*.flow-meta.xml(N); do
+      name=$(basename "$f" .flow-meta.xml)
+      def=$(sf data query --use-tooling-api --target-org "$ORG" --json \
+        -q "SELECT Id, LatestVersion.VersionNumber FROM FlowDefinition WHERE DeveloperName='$name'" |
+        python3 -I -c 'import json,sys; r=json.load(sys.stdin)["result"]["records"]; print(r[0]["Id"], r[0]["LatestVersion"]["VersionNumber"]) if r else None')
+      [[ -n "$def" ]] || continue
+      echo "{\"Metadata\":{\"activeVersionNumber\":${def#* }}}" |
+        sf api request rest "/services/data/v62.0/tooling/sobjects/FlowDefinition/${def% *}" --method PATCH --body - --target-org "$ORG" >/dev/null
+      echo "Activated flow $name (version ${def#* })"
+    done ;;
   *) echo "mode must be validate or deploy"; exit 1 ;;
 esac

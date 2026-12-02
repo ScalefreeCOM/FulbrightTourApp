@@ -187,7 +187,7 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 3 | Registration & data quality | Loads the attending members, cleans names, emails, dates and countries, converts phone numbers to international format (ITU-T E.164), checks ID documents (all details present, valid until one week after the last day of the program), finds duplicates — corrections are written back after review. Members with incomplete or invalid ID details can be asked by email to update them via a form; all attendees can be reminded to bring the document on record. These emails contain no document data and are logged on the member |
 | 4 | Host submissions & logistics | Fills each host's **own Excel registration form** (attached to the Opportunity) with the attending members, respecting the form's dropdowns, country codes and date formats; review, then send via Gmail to the host's contact. Creates the tour's **feedback form** from the template |
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
-| 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
+| 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; finds the **contacts from the tour's emails** that are missing in Salesforce; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
 **Invitation letters.** For each host visit the app prepares the letter in which the host institution invites the
 group, addressed to the visit's VIP and signed by two team members. It is semi-automated: every step is a button
@@ -312,6 +312,34 @@ feedback and report cards lists your recently used Google Forms, Sheets or Docs 
 file's link on the program (`Feedback_Form__c`, `Feedback_Responses__c`, `Feedback_Report__c`), so the whole team finds it. Use it for
 the sheet you linked to the form (*Responses → Link to Sheets* in Google Forms — the API cannot create it) or for a
 report written outside the app. Removing a link leaves the file itself untouched.
+
+**Contacts from emails** (wrap-up). *Scan emails* searches the Gmail mailbox for the tour's mails — to, from or
+in copy of the host organizations' domains (their website and their contacts' addresses), or naming the city or the
+program, from ten months before until three months after the tour; any Gmail search can be entered instead. Only
+sender, recipients and subject are read (the newest 500 mails). The team is left out: the own mailbox and its domain,
+the calendar guests, the tour team and Salesforce users. Two lists, each row reviewed by hand:
+
+- *Not in the database* — addresses that are no Contact, member or user. The AI (Gemini or Claude, as configured)
+  reads first name, last name, company and job title from the signature of each person's latest mail (numbers
+  masked if configured) and flags function addresses (info@, reception). Each row can be edited; *Add lead* creates a
+  **Lead** (lead source as for members; the matching host visit goes into the description where the org has that
+  field), *Add selected* does this for all ticked rows. No duplicates: an address that is a Contact, a Lead (also a
+  converted one) or a user is never listed, and the addresses are checked again right before each insert. The leads are not added to the program and are **converted in Salesforce by hand** — into a
+  contact of the host organization, with the contact role on the host visit. Private addresses (gmail.com, …) are
+  hidden unless switched on.
+- *In the database, not on any host visit* — existing Contacts from the mails, and leads that are no program
+  participants (not a member of any campaign, not converted — e.g. the leads added above). *Relate* adds a contact as
+  contact role. *Convert & relate* converts a lead in Salesforce into a Contact at the host visit's
+  organization (an existing Contact with the address is used instead; no opportunity) and adds the contact role.
+  Leads have a **Greeting** (`Dear <first name>:` by default — set by the app and by the flow *Lead Default Greeting*
+  when empty), which the lead field mapping carries over to the Contact's required greeting; this also makes converting
+  in Salesforce itself work. In an org without the lead greeting the app creates the Contact first.
+  Host visits without any contacts are listed first in the picker and named above the lists.
+
+*Check all* / *Uncheck all* tick the rows shown (only those with last name and company). *Ignore* hides an
+address in every tour and later scans; the list is stored only on this Mac (not shared with the team) and each
+address can be restored. Run it before the thank-you campaign, which takes its
+people from the contact roles.
 
 **Campaigns for the follow-up emails** (wrap-up). Two buttons create campaigns as **children of the tour's program**,
 named after it ("Thank-you letter – 2026.09 Brussels Study Tour", "Feedback survey – 2026.09 Brussels Study Tour"),

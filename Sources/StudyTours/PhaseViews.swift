@@ -564,6 +564,7 @@ struct WrapUpTools: View {
     var body: some View {
         FeedbackFormCard()
         ReportCard()
+        MailContactsCard()
         FollowUpCampaignsCard()
         if state.isSalesforceAdmin { OrgWideScrub() }
         Card(title: "Scrub passport data — this program") {
