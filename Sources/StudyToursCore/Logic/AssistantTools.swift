@@ -191,10 +191,17 @@ public struct ToolRegistry: Sendable {
 
     public var connected: [any AssistantIntegration] { integrations.filter(\.isConnected) }
 
-    /// Tools offered to the model (connected integrations only).
-    public var tools: [AssistantTool] { connected.flatMap(\.tools) }
+    /// Tools offered to the model: those of every registered integration, connected or not. The list must stay
+    /// the same for the whole conversation (changing it invalidates Claude's saved reasoning); which systems
+    /// are connected right now goes into the context note, and a call to a disconnected one returns an error.
+    public var tools: [AssistantTool] { integrations.flatMap(\.tools) }
 
     public func tool(named name: String) -> AssistantTool? { tools.first { $0.spec.name == name } }
+
+    /// The integration a tool belongs to (by name prefix).
+    public func owner(ofTool name: String) -> (any AssistantIntegration)? {
+        integrations.first { name.hasPrefix($0.id + "_") }
+    }
 
     public func integration(id: String) -> (any AssistantIntegration)? { connected.first { $0.id == id } }
 

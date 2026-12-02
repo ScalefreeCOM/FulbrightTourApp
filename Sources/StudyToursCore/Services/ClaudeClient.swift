@@ -13,12 +13,19 @@ public final class ClaudeClient: @unchecked Sendable {
     public var isConfigured: Bool { !(Keychain.get(Keychain.Key.claudeKey) ?? "").isEmpty }
 
     private func request(_ path: String, method: String = "GET", body: Any? = nil, beta: String? = nil) async throws -> Any {
+        let req = try urlRequest(path, method: method, body: body, beta: beta)
+        return try HTTP.json(try await HTTP.send(req, service: "Claude"))
+    }
+
+    /// An authenticated request to the Claude API (key from the Keychain, never logged).
+    func urlRequest(_ path: String, method: String = "GET", body: Any? = nil, beta: String? = nil,
+                    timeout: TimeInterval = 300) throws -> URLRequest {
         guard let key = Keychain.get(Keychain.Key.claudeKey), !key.isEmpty else {
             throw AppError("Enter a Claude API key in Settings.")
         }
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/\(path)")!)
         req.httpMethod = method
-        req.timeoutInterval = 300
+        req.timeoutInterval = timeout
         req.setValue(key, forHTTPHeaderField: "x-api-key")
         req.setValue(Self.apiVersion, forHTTPHeaderField: "anthropic-version")
         if let beta { req.setValue(beta, forHTTPHeaderField: "anthropic-beta") }
@@ -26,7 +33,7 @@ public final class ClaudeClient: @unchecked Sendable {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        return try HTTP.json(try await HTTP.send(req, service: "Claude"))
+        return req
     }
 
     /// Request body for one prompt. `temperature` is not sent: current Claude models reject sampling parameters.

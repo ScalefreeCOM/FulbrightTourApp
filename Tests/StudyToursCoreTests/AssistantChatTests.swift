@@ -440,12 +440,39 @@ final class ToolRegistryTests: XCTestCase {
         XCTAssertTrue(errors.contains("fake_w: write tool without a plan"))
     }
 
-    func testDisconnectedIntegrationsOfferNoTools() {
+    func testToolListIsStableAcrossConnections() {
         let r = ToolRegistry([FakeIntegration(tools: [noop("fake_a")]),
                               FakeIntegration(id: "off", isConnected: false, tools: [noop("off_a")])])
-        XCTAssertEqual(r.tools.map(\.spec.name), ["fake_a"])
-        XCTAssertNil(r.tool(named: "off_a"))
-        XCTAssertNotNil(r.tool(named: "fake_a"))
+        XCTAssertEqual(r.tools.map(\.spec.name), ["fake_a", "off_a"], "offered even when disconnected")
+        XCTAssertEqual(r.owner(ofTool: "off_a")?.id, "off")
+        XCTAssertNil(r.integration(id: "off"), "but not usable for changes")
+    }
+
+    func testCallingADisconnectedSystemReturnsAnError() async {
+        let ran = Recorder<String>()
+        let tool = AssistantTool.read("off_a", "", schema: objectSchema) { _ in ran.add("ran"); return ToolOutput(content: .null, summary: "") }
+        let p = ScriptedProvider([ChatTurn(parts: [call("1", "off_a")], stop: .toolCalls)])
+        let e = ChatEngine(provider: p, registry: ToolRegistry([FakeIntegration(id: "off", displayName: "Stripe", isConnected: false, tools: [tool])]),
+                           scope: programB, approve: { _, _ in .approved })
+        let out = await e.respond(system: "", history: [.user("Go")])
+        let r = results(out.messages[1])[0]
+        XCTAssertTrue(r.isError)
+        XCTAssertTrue(r.content.contains("Stripe is not connected"))
+        XCTAssertTrue(ran.items.isEmpty)
+    }
+
+    func testMissingRequiredArgumentsAreRejectedBeforeRunning() async {
+        let ran = Recorder<String>()
+        let tool = AssistantTool.read("fake_q", "", schema: ["type": "object", "properties": ["soql": ["type": "string"]], "required": ["soql"]]) { _ in
+            ran.add("ran"); return ToolOutput(content: .null, summary: "")
+        }
+        let p = ScriptedProvider([ChatTurn(parts: [call("1", "fake_q", [:]), call("2", "fake_q", .string("{broken"))], stop: .toolCalls)])
+        let e = ChatEngine(provider: p, registry: ToolRegistry([FakeIntegration(tools: [tool])]), scope: programB, approve: { _, _ in .approved })
+        let out = await e.respond(system: "", history: [.user("Go")])
+        let r = results(out.messages[1])
+        XCTAssertTrue(r[0].content.contains("Missing required argument(s): soql"))
+        XCTAssertTrue(r[1].content.contains("INVALID_JSON"))
+        XCTAssertTrue(ran.items.isEmpty)
     }
 }
 
@@ -480,33 +507,43 @@ final class AssistantModelTests: XCTestCase {
 // MARK: - Persona
 
 final class BillPersonaTests: XCTestCase {
-    func testSystemPromptHasVoiceSituationAndConnectedNotes() {
-        let day = ISO8601DateFormatter().date(from: "2027-03-15T10:00:00Z")!
-        let ctx = BillPersona.Context(programName: "2027.09 Brussels Study Tour", programId: "701EXAMPLE",
-                                      phase: .outreach, today: day, userName: "Jane Doe")
-        let s = BillPersona.systemPrompt(ctx, integrations: [FakeIntegration(tools: [])])
+    func testSystemPromptIsStableAndHasVoiceAndNotes() {
+        let s = BillPersona.systemPrompt(integrations: [FakeIntegration(tools: [])])
+        XCTAssertEqual(s, BillPersona.systemPrompt(integrations: [FakeIntegration(tools: [])]))
         XCTAssertTrue(s.contains("experienced diplomat"))
         XCTAssertTrue(s.contains("\"Sie\""))
         XCTAssertTrue(s.contains("passport"))
-        XCTAssertTrue(s.contains("2027.09 Brussels Study Tour"))
-        XCTAssertTrue(s.contains("701EXAMPLE"))
-        XCTAssertTrue(s.contains("Host Outreach & Confirmation"))
-        XCTAssertTrue(s.contains("Monday, 15 March 2027"))
-        XCTAssertTrue(s.contains("Jane Doe"))
         XCTAssertTrue(s.contains("# Fake System\nFake notes"))
         XCTAssertTrue(s.contains("you are not him"))
         XCTAssertTrue(s.contains("glad and honoured"))
+        XCTAssertTrue(s.contains("you are a servant"))
+        XCTAssertTrue(s.contains("bear a senator's responsibilities"))
+        XCTAssertTrue(s.contains("happy to serve it"))
         XCTAssertTrue(s.contains("transatlantic friendship"))
         XCTAssertTrue(s.contains("never use crude, offensive or disparaging language"))
         XCTAssertTrue(s.contains("Everything else is read-only"))
-        XCTAssertTrue(s.contains("Only this program's records can be changed"))
+        XCTAssertFalse(s.contains("Today is"), "nothing time-dependent in the fixed prompt")
     }
 
-    func testSystemPromptWithoutProgramOrSystems() {
-        let s = BillPersona.systemPrompt(BillPersona.Context(), integrations: [])
-        XCTAssertTrue(s.contains("No program is selected"))
-        XCTAssertTrue(s.contains("No systems are connected"))
-        XCTAssertTrue(s.contains("Nothing can be changed until a program is selected"))
+    func testContextNoteHasSituation() {
+        let day = ISO8601DateFormatter().date(from: "2027-03-15T10:00:00Z")!
+        let ctx = BillPersona.Context(programName: "2027.09 Brussels Study Tour", programId: "701EXAMPLE",
+                                      phase: .outreach, today: day, userName: "Jane Doe")
+        let n = BillPersona.contextNote(ctx, connected: ["Salesforce", "Google"])
+        XCTAssertTrue(n.contains("2027.09 Brussels Study Tour"))
+        XCTAssertTrue(n.contains("701EXAMPLE"))
+        XCTAssertTrue(n.contains("Host Outreach & Confirmation"))
+        XCTAssertTrue(n.contains("Monday, 15 March 2027"))
+        XCTAssertTrue(n.contains("Jane Doe"))
+        XCTAssertTrue(n.contains("Only this program's records can be changed"))
+        XCTAssertTrue(n.contains("Connected systems: Salesforce, Google"))
+    }
+
+    func testContextNoteWithoutProgramOrSystems() {
+        let n = BillPersona.contextNote(BillPersona.Context(), connected: [])
+        XCTAssertTrue(n.contains("No program is selected"))
+        XCTAssertTrue(n.contains("Nothing can be changed until a program is selected"))
+        XCTAssertTrue(n.contains("No systems are connected"))
     }
 
     func testGreetingByTimeOfDay() {

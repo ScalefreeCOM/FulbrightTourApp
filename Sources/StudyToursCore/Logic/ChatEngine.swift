@@ -131,6 +131,13 @@ public struct ChatEngine: Sendable {
         guard let tool = registry.tool(named: name) else {
             return await finish(["error": .string("Unknown tool \(name).")], summary: "Unknown tool \(name)", isError: true)
         }
+        if let owner = registry.owner(ofTool: name), !owner.isConnected {
+            return await finish(["error": .string("\(owner.displayName) is not connected. The user can connect it in Settings.")],
+                                summary: "\(owner.displayName) is not connected", isError: true)
+        }
+        if let problem = Self.argumentProblem(arguments, schema: tool.spec.inputSchema) {
+            return await finish(problem, summary: "Invalid arguments for \(name)", isError: true)
+        }
         await log?.record(chatId: chatId, .toolCall, tool: name, arguments: args)
 
         do {
@@ -166,6 +173,21 @@ public struct ChatEngine: Sendable {
             let msg = error.localizedDescription
             return await finish(["error": .string(msg)], summary: msg, isError: true)
         }
+    }
+
+    /// Basic check before a tool runs: arguments must be an object with every required key. Tool inputs stream
+    /// unvalidated (eager streaming), so unparseable or cut-off input is caught here and sent back to Claude.
+    static func argumentProblem(_ args: JSONValue, schema: JSONValue) -> JSONValue? {
+        guard let obj = args.object else {
+            let raw = args.string ?? args.jsonString
+            return ["INVALID_JSON": .string(raw), "note": "The tool input was not a JSON object. Send the call again."]
+        }
+        let required = schema["required"]?.array?.compactMap(\.string) ?? []
+        let missing = required.filter { obj[$0] == nil || obj[$0] == .null }
+        guard missing.isEmpty else {
+            return ["error": .string("Missing required argument(s): \(missing.joined(separator: ", ")).")]
+        }
+        return nil
     }
 
     func cap(_ s: String) -> String {

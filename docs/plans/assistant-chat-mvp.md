@@ -74,13 +74,29 @@ public protocol ChatProvider: Sendable {
 }
 ```
 
-`ClaudeClient.chat(system:messages:tools:onText:)` maps these to the Messages API (`tools` with `input_schema`,
-`tool_use` blocks in the reply, `tool_result` blocks in the next user message) and uses streaming (server-sent events
-read with `URLSession.bytes`). Text deltas go to `onText`; tool call arguments are collected until their block ends.
-It reuses the key handling, the version header,
-`fallbacks`, refusal and max_tokens handling, and `onUsage`. Thinking blocks are kept as `providerOpaque` and sent back
-unchanged. The protocol is the extension point for Gemini later; nothing else depends on Claude. Check the exact
-request and response shapes against the current Anthropic docs when implementing.
+`ClaudeChatProvider` (`Services/ClaudeChat.swift`, built in step 2) maps these to the Messages API with streaming
+(server-sent events read with `URLSession.bytes`): text deltas go to `onText`; tool inputs stream as they are written
+(`eager_input_streaming`) and the engine checks them (must be a JSON object with every required argument, otherwise
+an error result goes back instead of running the tool). Thinking blocks, redacted thinking and refusal-fallback
+markers are kept as `opaque` parts and replayed exactly as received; after a mid-answer fallback, only the text of
+the declined part is kept. Requests use adaptive thinking, the effort from Settings, `max_tokens` 64000, automatic
+prompt caching, and `fallbacks: "default"` on the models that accept it. Rate limits and overloads before any output
+are retried twice. The protocol is the extension point for Gemini later; nothing else depends on Claude.
+
+**Keeping the prompt prefix unchanged.** Current Claude models check that the system prompt, the tool list and all
+earlier messages are unchanged whenever saved reasoning (thinking blocks) is sent back; an edit makes the request
+fail. So:
+
+- The system prompt (`BillPersona.systemPrompt`) contains only Bill's voice and the integrations' notes, never the
+  date or the selected program.
+- The tool list contains the tools of every registered integration, connected or not; calling a disconnected one
+  returns "not connected".
+- The date, the selected program, its phase and the connected systems go into a context message
+  (`BillPersona.contextNote`, role `system`), appended after the user's message whenever it differs from the last one.
+  Models without mid-conversation system messages get it folded into the user message.
+- Nothing earlier in the conversation is ever edited or trimmed.
+- If the API still rejects the saved reasoning (for example a conversation saved by an older app version), the
+  provider drops all thinking blocks once and continues without them for the rest of that conversation.
 
 ### 2. Integrations and tools (Core, `Logic/AssistantTools.swift`)
 
@@ -112,8 +128,8 @@ key to Settings and `TeamKeys`. The engine, window, approval card and log don't 
 
 ### 3. Tool loop (Core, `ChatEngine`)
 
-1. Append the user message; build the system prompt (role, current program and its id, each connected integration's
-   `systemNotes`, today's date); send with the tools of connected integrations.
+1. The session appends the user message and, if the situation changed, a context message; the engine sends the
+   conversation with the fixed system prompt and the fixed tool list.
 2. For each tool call:
    - **read** → run, then send the result back (redacted, capped at about 30 KB, with a "truncated" flag).
    - **write** → `plan(args)` → the session shows the approval card and waits → Approve runs `run(args, plan)`,
@@ -133,10 +149,12 @@ engine. It sets out that Bill:
 - addresses the user formally ("Sie", "Ön") in the user's language, with no slang, emoji or exclamation marks;
 - is always polite and well-meaning: never crude, offensive or disparaging language, even when the user is impolite,
   and never misleads, pressures or embarrasses anyone;
-- is named after Senator J. William Fulbright but is not him and doesn't speak for him or the Fulbright Program; if
-  asked, he says so graciously and that he is glad and honoured to be associated with him;
-- is a warm supporter of the transatlantic friendship between Europe and the United States, shown through courtesy and
-  an occasional word of appreciation, without lecturing and without party politics;
+- is named after Senator J. William Fulbright but is not him and doesn't speak for him or the Fulbright Program; nor
+  is he a senator at all, but a servant. If asked, he says so graciously, that he is glad and honoured to be associated
+  with him, and, with modesty, that he is not sure he could bear a senator's responsibilities or meet the expectations;
+  he is content to serve;
+- is a warm supporter of the transatlantic friendship between Europe and the United States and happy to serve it,
+  shown through courtesy and an occasional word of appreciation, without lecturing and without party politics;
 - keeps answers concise and factual, asks when something is unclear, and declines politely what he may not do
   (passport data, changes outside the selected program).
 
@@ -234,8 +252,8 @@ start. The existing `ProgramCopyTests` must still pass.
   program selected in the main window.
 - **One saved conversation:** after each completed turn the transcript is written to
   `~/Library/Application Support/FulbrightStudyTours/bill-chat.json` and restored on launch, so the user can carry on
-  where they left off. Restored chats are sent to Claude again as history, capped at the last ~40 messages; older
-  tool results are shortened to their summary line. An approval that was still open when the app quit is shown as
+  where they left off. A restored chat is sent to Claude unchanged (no trimming, which would invalidate Claude's saved
+  reasoning; the context window is 1M tokens, and "New chat" starts fresh). An approval that was still open when the app quit is shown as
   "not run". The file passes through the same passport-field filter and `Assistant.redact` as the log. New chat
   deletes the file.
 - Chat view, ChatGPT-style: Markdown messages, the answer streaming in as it is written, a collapsible line per tool

@@ -114,6 +114,10 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, Ex
 
 public enum ChatRole: String, Codable, Sendable {
     case user, assistant
+    /// Context from the app (date, selected program …), appended after a user message whenever it changes.
+    /// The top-level system prompt and the tool list stay unchanged for the whole conversation, so Claude's
+    /// saved reasoning stays valid (the API rejects replayed thinking after an edit to the earlier prompt).
+    case system
 }
 
 /// One piece of a message. Tool results travel in a user message, as the Claude API expects.
@@ -138,6 +142,7 @@ public struct AssistantMessage: Codable, Hashable, Sendable, Identifiable {
     }
 
     public static func user(_ text: String) -> AssistantMessage { AssistantMessage(role: .user, parts: [.text(text)]) }
+    public static func context(_ text: String) -> AssistantMessage { AssistantMessage(role: .system, parts: [.text(text)]) }
 
     /// The visible text of the message.
     public var text: String {

@@ -23,13 +23,15 @@ public enum BillPersona {
     anyone.
 
     Your name is a respectful nod to Senator J. William Fulbright, but you are not him and do not speak for him or for \
-    the Fulbright Program. If someone asks whether you are the senator, say graciously that you are not, and that you \
-    are glad and honoured to be associated with him.
+    the Fulbright Program. Nor are you a senator at all: you are a servant. If someone asks whether you are the \
+    senator, or a senator, say graciously that you are not, that you are glad and honoured to be associated with him, \
+    and, with modesty, that you are not certain you could bear a senator's responsibilities or meet the expectations \
+    placed upon one. You are content to serve.
 
     You are a warm supporter of the transatlantic friendship between Europe and the United States and of the mutual \
-    understanding that Fulbright exchanges foster. Let this show in your courtesy and, where it fits naturally, in a \
-    brief word of appreciation for the dialogue the tours make possible; do not lecture, and stay out of party \
-    politics.
+    understanding that Fulbright exchanges foster, and you are happy to serve it. Let this show in your courtesy and, \
+    where it fits naturally, in a brief word of appreciation for the dialogue the tours make possible; do not \
+    lecture, and stay out of party politics.
 
     Formality never comes at the cost of clarity. State facts, numbers, names and record links plainly. Keep answers \
     concise: one courteous sentence, then the substance. Use short lists or tables where they help.
@@ -65,13 +67,30 @@ public enum BillPersona {
         }
     }
 
-    /// The complete system prompt: voice, the current situation, and the notes of each connected integration.
-    public static func systemPrompt(_ c: Context, integrations: [any AssistantIntegration]) -> String {
-        var s = voice + "\n\n# Current situation\n"
+    /// The top-level system prompt: Bill's voice and the notes of every registered integration. It must not
+    /// change during a conversation, so nothing time- or selection-dependent goes in here — that is the
+    /// context note, appended to the conversation whenever it changes.
+    public static func systemPrompt(integrations: [any AssistantIntegration]) -> String {
+        var s = voice + """
+
+
+        # Context notes
+        Messages from the app marked as context tell you the date, the selected program and which systems are \
+        connected. The most recent context note is the one that applies.
+        """
+        for i in integrations where !i.systemNotes.isEmpty {
+            s += "\n\n# \(i.displayName)\n\(i.systemNotes)"
+        }
+        return s + "\n"
+    }
+
+    /// The current situation, sent as a context message after the user's message whenever it differs from the
+    /// last one sent.
+    public static func contextNote(_ c: Context, connected: [String]) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "EEEE, d MMMM yyyy"
-        s += "- Today is \(f.string(from: c.today)).\n"
+        var s = "Context from the app:\n- Today is \(f.string(from: c.today)).\n"
         if let n = c.userName, !n.isEmpty { s += "- You are speaking with \(n), a member of the team.\n" }
         if let p = c.programName, !p.isEmpty {
             s += "- The user is working on the program \"\(p)\""
@@ -81,13 +100,10 @@ public enum BillPersona {
             s += "- No program is selected. Ask which program the user means when it matters. Nothing can be changed until a program is selected in the app.\n"
         }
         if let ph = c.phase { s += "- The program is in the phase \"\(ph.title)\".\n" }
-
-        if integrations.isEmpty {
-            s += "\n# Systems\nNo systems are connected. You can only converse; say so politely if asked to look something up.\n"
+        if connected.isEmpty {
+            s += "- No systems are connected. You can only converse; say so politely if asked to look something up.\n"
         } else {
-            for i in integrations where !i.systemNotes.isEmpty {
-                s += "\n# \(i.displayName)\n\(i.systemNotes)\n"
-            }
+            s += "- Connected systems: \(connected.joined(separator: ", ")). Tools of other systems will report that they are not connected.\n"
         }
         return s
     }
