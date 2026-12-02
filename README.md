@@ -229,8 +229,8 @@ generated copy. Placeholders in the template:
 | `{{speakers}}` | entry slide | VIP contacts linked to the visit, one per line ("Name, Title") |
 | `{{details}}` | entry slide | Other notes of the agenda entry |
 
-**Feedback form and report.** Each tour gets its own copy of the **feedback form template** (a Google Form, set
-with `feedbackFormTemplateId`) in the tour folder: *Create feedback form* copies it, titles it "Feedback: <tour>",
+**Feedback form and report.** Each tour gets its own copy of the **feedback form template** (a Google Form, chosen
+in *Settings → Templates* from your recent forms; `feedbackFormTemplateId` in the config file is the fallback) in the tour folder: *Create feedback form* copies it, titles it "Feedback: <tour>",
 publishes it and saves the link on the program (`Feedback_Form__c`). The link for attendees can be copied from the
 card. *Load responses* reads the answers via the Google Forms API and shows the overall ratings and the quotable
 answers. *Draft report* writes an article for the association and for publications such as FRANKLY from the
@@ -238,11 +238,22 @@ agenda, the confirmed visits and speakers, the feedback figures and the attendee
 Doc ("<tour> – Report") in the tour folder and on the program (`Feedback_Report__c`); an appendix for the editors
 lists all figures and quotable answers and is removed before publishing.
 
-The **responses sheet** and the **report document** can also be linked by hand: *Choose from recent files…* on the
-feedback and report cards lists your recently used Google Sheets or Docs (searchable by name) and saves the chosen
-file's link on the program (`Feedback_Responses__c`, `Feedback_Report__c`), so the whole team finds it. Use it for
+The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
+that already exists): *Choose from recent files…* on the
+feedback and report cards lists your recently used Google Forms, Sheets or Docs (searchable by name) and saves the chosen
+file's link on the program (`Feedback_Form__c`, `Feedback_Responses__c`, `Feedback_Report__c`), so the whole team finds it. Use it for
 the sheet you linked to the form (*Responses → Link to Sheets* in Google Forms — the API cannot create it) or for a
 report written outside the app. Removing a link leaves the file itself untouched.
+
+**Campaigns for the follow-up emails** (wrap-up). Two buttons create campaigns as **children of the tour's program**,
+named after it ("Thank-you letter – 2026.09 Brussels Study Tour", "Feedback survey – 2026.09 Brussels Study Tour"),
+of type `Email` (`program.followUpTypeValue` in the mapping), for sending a campaign email:
+
+- *Thank-you letter* — everyone on the host visits: the contact roles of the program's opportunities and the
+  attendee-list recipients; declined visits are left out. The tour's members are not included.
+- *Feedback survey* — the program members with attendance status "Attending"; the description holds the form link.
+
+Clicking again adds people who were added since (existing members stay). The app never sends these emails itself.
 
 The template needs a **consent question** asking whether answers may be quoted. The app finds it by its wording
 (quote, publish, consent, zitieren, veröffentlichen … — or the words in `feedbackConsentKeywords`) and shows which
@@ -473,7 +484,8 @@ Logos and the background artwork are trademarks of their owners and are not incl
 - Every attendee list sent to a host leaves a "data shared with …" record on each member.
 - The web remote control serves no passport/ID data and no mail texts, only over HTTPS, and only to the Mac user
   who runs the app (see *Web remote control*). Turn it off in Settings if the Mac is in an untrusted network.
-- Secrets (refresh tokens, API keys, Google client secret) are stored in the Keychain (macOS / iPadOS); the shared
+- Secrets (refresh tokens, API keys, Google client secret) are stored in the Keychain (macOS / iPadOS) as one item,
+  so an ad-hoc signed build asks for the Keychain password once after a rebuild (not once per secret); the shared
   keys are handed to team members only as an encrypted team key file.
 
 ---

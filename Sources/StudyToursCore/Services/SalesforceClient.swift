@@ -43,6 +43,8 @@ enum F {
     static var feedbackReport: String { SFMap["program.feedbackReport"] }
     static var programType: String { SFMap["program.type"] }
     static var studyTourType: String { SFMap["program.studyTourTypeValue"] }
+    static var followUpType: String { SFMap["program.followUpTypeValue"] }
+    static var stageDeclined: String { SFMap["hostVisit.stageDeclined"] }
     static var phase: String { SFMap["task.phase"] }
     static var open: String { SFMap["task.openValue"] }
     static var completed: String { SFMap["task.completedValue"] }
@@ -542,6 +544,81 @@ public final class SalesforceClient: @unchecked Sendable {
         var f: [String: Any] = ["Name": String(name.prefix(80)), "IsActive": true]
         if let parentId, !parentId.isEmpty { f["ParentId"] = parentId }
         return try await create("Campaign", f)
+    }
+
+    // MARK: Follow-up campaigns (thank-you letter to hosts, survey to attendees)
+
+    /// The people of the tour's host visits: every contact role on the program's Opportunities plus the
+    /// attendee-list recipient. Declined visits are left out. Program members (Leads) are never included.
+    public func hostVisitPeople(programId: String) async throws -> [FollowUpCampaign.Person] {
+        let opps = try await query("""
+            SELECT Id, Account.Name, \(F.recipient), \(F.recipientRel).Name, \(F.recipientRel).Email \
+            FROM Opportunity WHERE CampaignId = '\(Self.esc(programId))' AND StageName != '\(Self.esc(F.stageDeclined))'
+            """)
+        guard !opps.isEmpty else { return [] }
+        var people: [FollowUpCampaign.Person] = []
+        var org: [String: String] = [:]
+        for o in opps {
+            guard let id = o["Id"] as? String else { continue }
+            org[id] = (o["Account"] as? [String: Any])?["Name"] as? String ?? ""
+            if let cid = o[F.recipient] as? String, let r = o[F.recipientRel] as? [String: Any] {
+                people.append(.init(id: cid, isLead: false, name: r["Name"] as? String ?? "",
+                                    email: r["Email"] as? String ?? "", organization: org[id] ?? ""))
+            }
+        }
+        let list = org.keys.sorted().map { "'\(Self.esc($0))'" }.joined(separator: ",")
+        for r in try await query("SELECT OpportunityId, ContactId, Contact.Name, Contact.Email FROM OpportunityContactRole WHERE OpportunityId IN (\(list)) ORDER BY Contact.LastName") {
+            guard let cid = r["ContactId"] as? String, let c = r["Contact"] as? [String: Any] else { continue }
+            people.append(.init(id: cid, isLead: false, name: c["Name"] as? String ?? "", email: c["Email"] as? String ?? "",
+                                organization: org[r["OpportunityId"] as? String ?? ""] ?? ""))
+        }
+        return FollowUpCampaign.unique(people)
+    }
+
+    /// The attendees of the program: members (Leads) whose attendance status is "Attending".
+    public func attendeePeople(programId: String) async throws -> [FollowUpCampaign.Person] {
+        let rows = try await query("SELECT LeadId, Lead.Name, Lead.Email, Lead.Company FROM CampaignMember WHERE CampaignId = '\(Self.esc(programId))' AND LeadId != null AND \(F.attendance) = '\(Self.esc(F.attending))' ORDER BY Lead.LastName")
+        return FollowUpCampaign.unique(rows.compactMap { r in
+            guard let id = r["LeadId"] as? String else { return nil }
+            let l = r["Lead"] as? [String: Any]
+            return .init(id: id, isLead: true, name: l?["Name"] as? String ?? "", email: l?["Email"] as? String ?? "",
+                         organization: l?["Company"] as? String ?? "")
+        })
+    }
+
+    /// Creates (or reuses) the follow-up campaign as a child of the program and adds its people as members.
+    /// Running it again only adds people who are not members yet.
+    public func syncFollowUpCampaign(_ kind: FollowUpCampaign.Kind, programId: String, programName: String,
+                                     detail: String = "") async throws -> FollowUpCampaign.Result {
+        guard !programId.isEmpty else { throw AppError("Select the tour's program first") }
+        let people = kind == .thankYou ? try await hostVisitPeople(programId: programId) : try await attendeePeople(programId: programId)
+        let name = FollowUpCampaign.name(kind, programName: programName)
+        let existing = try await query("SELECT Id FROM Campaign WHERE ParentId = '\(Self.esc(programId))' AND Name = '\(Self.esc(name))' LIMIT 1")
+        var result = FollowUpCampaign.Result(kind: kind, campaignId: existing.first?["Id"] as? String ?? "", name: name, people: people)
+        if result.campaignId.isEmpty {
+            var f: [String: Any] = ["Name": name, "ParentId": programId, "IsActive": true,
+                                    "Description": FollowUpCampaign.description(kind, programName: programName, programId: programId, detail: detail)]
+            if !F.followUpType.isEmpty { f[F.programType] = F.followUpType }
+            result.campaignId = try await create("Campaign", f)
+            result.created = true
+        }
+        let members = Set(try await query("SELECT ContactId, LeadId FROM CampaignMember WHERE CampaignId = '\(Self.esc(result.campaignId))'")
+            .flatMap { [$0["ContactId"] as? String, $0["LeadId"] as? String].compactMap { $0 } })
+        let toAdd = people.filter { !members.contains($0.id) }
+        for start in stride(from: 0, to: toAdd.count, by: 200) {
+            let chunk = Array(toAdd[start..<min(start + 200, toAdd.count)])
+            let records: [[String: Any]] = chunk.map {
+                ["attributes": ["type": "CampaignMember"], "CampaignId": result.campaignId, ($0.isLead ? "LeadId" : "ContactId"): $0.id]
+            }
+            let resp = try await call("POST", "/composite/sobjects", body: ["allOrNone": false, "records": records]) as? [[String: Any]] ?? []
+            for (i, r) in resp.enumerated() where i < chunk.count {
+                if r["success"] as? Bool == true { result.added += 1; continue }
+                let msg = ((r["errors"] as? [[String: Any]])?.first?["message"] as? String) ?? "failed"
+                result.failed.append("\(chunk[i].name): \(msg)")
+            }
+        }
+        result.alreadyMembers = people.count - toAdd.count
+        return result
     }
 
     public func addContactToCampaign(contactId: String, campaignId: String) async throws {

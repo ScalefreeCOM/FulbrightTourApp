@@ -28,6 +28,7 @@ public enum SFMap {
         ],
         "program": [           // object: Campaign (labelled "Program")
             "type": "Type", "studyTourTypeValue": "Study Tour",
+            "followUpTypeValue": "Email",   // type of the thank-you and survey campaigns ("" = leave empty)
             "city": "Study_Tour_City__c", "driveFolder": "Drive_Folder__c",
             "agendaDocument": "Agenda_Document__c", "knowledgeBase": "Knowledge_Base__c",
             "feedbackForm": "Feedback_Form__c",
