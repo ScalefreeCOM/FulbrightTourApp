@@ -104,7 +104,12 @@
         <editable>true</editable>
     </fieldPermissions>
     <fieldPermissions>
-        <field>Activity.Study_Tour_Phase__c</field>
+        <field>Event.Study_Tour_Phase__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Task.Study_Tour_Phase__c</field>
         <readable>true</readable>
         <editable>true</editable>
     </fieldPermissions>
