@@ -96,6 +96,10 @@ final class AppState {
     var mailContacts: MailContacts.Result?
     var mailContactsTourId: UUID?
     var mailContactsQuery = ""
+    /// Addresses never to propose again (any tour). Stored only on this Mac, not shared with the team.
+    var ignoredMailAddresses: [String] = UserDefaults.standard.stringArray(forKey: "ignoredMailAddresses") ?? [] {
+        didSet { UserDefaults.standard.set(ignoredMailAddresses, forKey: "ignoredMailAddresses") }
+    }
     var lastSavedBasics: [String: Basics] = [:]
     private var pendingProgramSave: Task<Void, Never>?
     var storageMissingFields: [String] = []

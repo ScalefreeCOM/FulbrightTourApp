@@ -35,12 +35,7 @@ struct MailContactsCard: View {
                 newPeopleSection(r)
                 Divider()
                 unlinkedSection(r)
-                if !state.tour.ignoredContactEmails.isEmpty {
-                    HStack {
-                        Text("\(state.tour.ignoredContactEmails.count) addresses dismissed for this tour.").font(.caption).foregroundStyle(.secondary)
-                        Button("Show them again") { state.resetIgnoredMailContacts(); state.scanMailContacts() }.font(.caption)
-                    }
-                }
+                IgnoredAddressesView()
             }
         }
     }
@@ -58,6 +53,11 @@ struct MailContactsCard: View {
                     .help("Addresses at gmail.com, gmx.de, … — usually members or private contacts")
             }
             let selected = rows.filter(\.selected).count
+            Button("Check all") { state.setMailContactsSelected(true, addresses: rows.map(\.address)) }
+                .disabled(rows.isEmpty).font(.caption)
+                .help("Ticks every row shown that has a last name and a company")
+            Button("Uncheck all") { state.setMailContactsSelected(false, addresses: rows.map(\.address)) }
+                .disabled(selected == 0).font(.caption)
             Button("Add selected (\(selected))") { state.addSelectedMailContacts() }
                 .disabled(selected == 0 || state.busy != nil)
                 .help("Creates a lead for every ticked row")
@@ -179,7 +179,7 @@ struct NewPersonRow: View {
                     .help("Creates a lead in Salesforce — convert it there")
                 Button("Ignore") { state.ignoreMailContact(candidate.address) }
                     .buttonStyle(.borderless).font(.caption)
-                    .help("Not a contact for this tour — hide it (also in later scans)")
+                    .help("Never propose this address again (any tour; remembered on this Mac only)")
             }
         }
         .padding(.vertical, 4)
@@ -217,5 +217,31 @@ struct UnlinkedContactRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// The addresses ignored on this Mac, with a way to propose them again.
+struct IgnoredAddressesView: View {
+    @Environment(AppState.self) private var state
+    @State private var open = false
+
+    var body: some View {
+        let ignored = state.allIgnoredMailAddresses.sorted()
+        if !ignored.isEmpty {
+            DisclosureGroup(isExpanded: $open) {
+                ForEach(ignored, id: \.self) { a in
+                    HStack {
+                        Text(a).font(.caption.monospaced())
+                        Spacer()
+                        Button("Restore") { state.unignoreMailContact(a) }.buttonStyle(.borderless).font(.caption)
+                            .help("Propose this address again from the next scan")
+                    }
+                }
+                Button("Restore all") { state.resetIgnoredMailContacts() }.font(.caption)
+            } label: {
+                Text("\(ignored.count) ignored address\(ignored.count == 1 ? "" : "es") (stored on this Mac, all tours)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }

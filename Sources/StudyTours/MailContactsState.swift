@@ -33,7 +33,7 @@ extension AppState {
             let sightings = MailContacts.collect(messages, excludeAddresses: skip, excludeDomains: skipDomains)
             let people = try await self.salesforce.people(emails: sightings.map(\.address))
             self.mailContacts = MailContacts.classify(sightings, people: people, visits: visits,
-                                                      ignored: Set(tour.ignoredContactEmails), query: query,
+                                                      ignored: self.allIgnoredMailAddresses, query: query,
                                                       scannedMails: messages.count)
             self.mailContactsTourId = tour.id
             let read = try await self.readContactDetailsWithAI(tour: tour)
@@ -139,19 +139,48 @@ extension AppState {
         }
     }
 
-    /// Hides an address for this tour (also in later scans).
-    func ignoreMailContact(_ address: String) {
-        var t = tour
-        if !t.ignoredContactEmails.contains(address) { t.ignoredContactEmails.append(address) }
-        tour = t
-        removeMailContactRow(address)
+    /// All ignored addresses: this Mac's list plus the ones dismissed per tour by earlier versions.
+    var allIgnoredMailAddresses: Set<String> {
+        Set((ignoredMailAddresses + tour.ignoredContactEmails).map { $0.lowercased() })
     }
 
-    /// Shows all dismissed addresses again (after the next scan).
+    /// Never propose this address again (in any tour). Stored locally on this Mac.
+    func ignoreMailContact(_ address: String) {
+        let a = address.lowercased()
+        if !ignoredMailAddresses.contains(a) { ignoredMailAddresses.append(a) }
+        removeMailContactRow(a)
+    }
+
+    /// Proposes an ignored address again (from the next scan).
+    func unignoreMailContact(_ address: String) {
+        let a = address.lowercased()
+        ignoredMailAddresses.removeAll { $0 == a }
+        if tour.ignoredContactEmails.contains(a) {
+            var t = tour
+            t.ignoredContactEmails.removeAll { $0 == a }
+            tour = t
+        }
+    }
+
+    /// Shows all ignored addresses again (after the next scan).
     func resetIgnoredMailContacts() {
-        var t = tour
-        t.ignoredContactEmails = []
-        tour = t
+        ignoredMailAddresses = []
+        if !tour.ignoredContactEmails.isEmpty {
+            var t = tour
+            t.ignoredContactEmails = []
+            tour = t
+        }
+    }
+
+    /// Ticks or unticks the given rows of "not in the database"; ticking skips rows without last name or company.
+    func setMailContactsSelected(_ on: Bool, addresses: [String]) {
+        guard var rows = mailContacts?.newPeople else { return }
+        let set = Set(addresses)
+        for i in rows.indices where set.contains(rows[i].address) {
+            rows[i].selected = on && !rows[i].lastName.trimmingCharacters(in: .whitespaces).isEmpty
+                && !rows[i].organization.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        mailContacts?.newPeople = rows
     }
 
     private func markLinked(_ contactId: String, visitId: String, address: String) {

@@ -295,7 +295,9 @@ the calendar guests, the tour team and Salesforce users. Two lists, each row rev
 - *In the database, not on any host visit* — existing Contacts from the mails; *Relate* adds them as contact role.
   Host visits without any contacts are listed first in the picker and named above the lists.
 
-*Ignore* hides an address for this tour, also in later scans. Run it before the thank-you campaign, which takes its
+*Check all* / *Uncheck all* tick the rows shown (only those with last name and company). *Ignore* hides an
+address in every tour and later scans; the list is stored only on this Mac (not shared with the team) and each
+address can be restored. Run it before the thank-you campaign, which takes its
 people from the contact roles.
 
 **Campaigns for the follow-up emails** (wrap-up). Two buttons create campaigns as **children of the tour's program**,
