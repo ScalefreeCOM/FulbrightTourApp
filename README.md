@@ -280,15 +280,20 @@ into form* while the form has no responses yet — it fills in the tour:
 | `{{city}}` | anywhere (form title and description, questions, answer options, grid rows/columns, section headers) | the program's *Study Tour City* (`Study_Tour_City__c`) |
 | `{{tour}}` | anywhere | the program name, e.g. "2027.09 Brussels Study Tour" |
 | `{{year}}`, `{{dates}}`, `{{start}}`, `{{end}}` | anywhere | "2027", "13–17 September 2027", "13 September 2027", "17 September 2027" |
-| `{{visits}}` | title of a **grid** question | one row per confirmed host visit ("Example Ministry – 14 September"); the marker is removed |
+| `{{visits}}` | title of a **grid** question | one row per confirmed host visit ("Wednesday: Example Ministry"); the marker is removed |
 | `{{visit}}` | title of any other question | the question is repeated once per confirmed visit, with its name in place of the marker |
 | `{{sessions}}`, `{{session}}` | as above | the public agenda entries that are not host visits (e.g. a welcome dinner) |
+| `{{agenda}}` | as the only text of an **answer option** (multiple choice, checkboxes, dropdown) | one option per confirmed visit and public session in order of time ("Wednesday: European Parliament"); other options such as "Other" stay. `{{visits}}` / `{{sessions}}` work as options too |
 
 Spacing and case inside the braces do not matter (`{{ City }}`). If no visit is confirmed yet, the list markers stay
 and are filled on the next click. Filled questions are recognised again by comparing with the template, so the
 button works from every Mac; once the form has responses it refuses, because changed questions would no longer
 match the answers.
 
+**Quotes.** Two ways are supported. (1) A **quote question** — a free-text question asking for a quote to publish
+("Do you have a quote that we can publish with your name? …"): answering it is the consent, only its answers are
+quoted, and the name comes from a name question or, if the form collects emails, from the attendee with that email in
+the database (otherwise the quote stays anonymous). (2) A **consent question** (choice) next to free-text questions:
 The template needs a **consent question** asking whether answers may be quoted. The app finds it by its wording
 (quote, publish, consent, zitieren, veröffentlichen … — or the words in `feedbackConsentKeywords`) and shows which
 question it uses. Answers are read conservatively:

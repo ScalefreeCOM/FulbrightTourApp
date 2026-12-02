@@ -760,7 +760,10 @@ struct FeedbackSummaryView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("\(summary.responseCount) responses · \(summary.consented) agreed to be quoted (\(summary.named) with their name) · \(summary.quotes.count) quotable answers")
                 .font(.callout.bold())
-            if let c = summary.roles.consent {
+            if let p = summary.roles.publishQuote {
+                Label("Quote question: “\(p.title)” — answering it is the consent; the name comes from the attendee with the collected email",
+                      systemImage: "checkmark.shield").font(.caption)
+            } else if let c = summary.roles.consent {
                 Label("Consent question: “\(c.title)”", systemImage: "checkmark.shield").font(.caption)
             } else {
                 Label("No consent question found — no quotes will be used. Check the question's wording or set feedbackConsentKeywords in the config file.",

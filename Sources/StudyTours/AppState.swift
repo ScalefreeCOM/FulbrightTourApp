@@ -749,7 +749,15 @@ final class AppState {
         let form = Feedback.parseForm(try await google.form(tour.feedbackFormId))
         let responses = Feedback.parseResponses(try await google.formResponses(tour.feedbackFormId))
         feedbackForm = form
-        feedbackSummary = Feedback.summarize(form: form, responses: responses, consentKeywords: AppConfig.current.feedbackConsentKeywords)
+        // forms that collect emails instead of asking the name: attribute quotes to the attendee with that email
+        var names: [String: String] = [:]
+        if !tour.campaignId.isEmpty, salesforce.isConnected {
+            for p in (try? await salesforce.attendeePeople(programId: tour.campaignId)) ?? [] where !p.email.isEmpty {
+                names[p.email.lowercased()] = p.name
+            }
+        }
+        feedbackSummary = Feedback.summarize(form: form, responses: responses, consentKeywords: AppConfig.current.feedbackConsentKeywords,
+                                             namesByEmail: names)
         feedbackLoadedFor = tour.feedbackFormId
     }
 

@@ -28,8 +28,9 @@ final class FormAutoFillTests: XCTestCase {
         XCTAssertEqual(v.text["city"], "Brussels")
         XCTAssertEqual(v.text["year"], "2027")
         XCTAssertEqual(v.text["dates"], "13–17 September 2027")
-        XCTAssertEqual(v.visits, ["Example Ministry – 14 September", "Example Agency"])
-        XCTAssertEqual(v.sessions, ["Welcome dinner – 13 September"])
+        XCTAssertEqual(v.visits, ["Tuesday: Example Ministry", "Example Agency"])
+        XCTAssertEqual(v.sessions, ["Monday: Welcome dinner"])
+        XCTAssertEqual(v.agenda, ["Monday: Welcome dinner", "Tuesday: Example Ministry", "Example Agency"])
     }
 
     func testTextPlaceholdersEverywhere() {
@@ -62,7 +63,7 @@ final class FormAutoFillTests: XCTestCase {
         XCTAssertEqual(item["title"] as? String, "How did you like the visits?")
         let rows = (item["questionGroupItem"] as? [String: Any])?["questions"] as? [[String: Any]] ?? []
         XCTAssertEqual(rows.compactMap { ($0["rowQuestion"] as? [String: Any])?["title"] as? String },
-                       ["Example Ministry – 14 September", "Example Agency"])
+                       ["Tuesday: Example Ministry", "Example Agency"])
         XCTAssertNil(rows.first?["questionId"])
         XCTAssertEqual(rows.first?["required"] as? Bool, true)
         XCTAssertEqual(plan.filled, ["Grid “How did you like the visits?”: 2 visits"])
@@ -78,7 +79,7 @@ final class FormAutoFillTests: XCTestCase {
         XCTAssertEqual(kinds, ["updateItem", "updateItem", "deleteItem", "createItem", "createItem"])
         let created = plan.requests.compactMap { ($0["createItem"] as? [String: Any]) }
         XCTAssertEqual(created.compactMap { ($0["item"] as? [String: Any])?["title"] as? String },
-                       ["How useful was the visit to Example Ministry – 14 September?", "How useful was the visit to Example Agency?"])
+                       ["How useful was the visit to Tuesday: Example Ministry?", "How useful was the visit to Example Agency?"])
         XCTAssertEqual(created.compactMap { ($0["location"] as? [String: Any])?["index"] as? Int }, [1, 2])
         let q = ((created.first?["item"] as? [String: Any])?["questionItem"] as? [String: Any])?["question"] as? [String: Any]
         XCTAssertNil(q?["questionId"])
@@ -103,13 +104,73 @@ final class FormAutoFillTests: XCTestCase {
         XCTAssertEqual(rows, 2)
     }
 
+    private func choice(_ id: String, _ title: String, _ options: [[String: Any]]) -> [String: Any] {
+        ["itemId": id, "title": title, "questionItem": ["question": ["questionId": "q\(id)", "required": true,
+            "choiceQuestion": ["type": "RADIO", "options": options]]]]
+    }
+
+    func testAnswerOptionsBecomeTheAgenda() throws {
+        let form: [String: Any] = ["info": ["title": "F"], "items": [
+            choice("s", "Which session or site visit was the most interesting?", [["value": "{{ Agenda }}"], ["isOther": true]]),
+        ]]
+        let plan = FormAutoFill.plan(form: form, template: nil, values: values)
+        let item = try XCTUnwrap((plan.requests.first?["updateItem"] as? [String: Any])?["item"] as? [String: Any])
+        let q = (item["questionItem"] as? [String: Any])?["question"] as? [String: Any]
+        let opts = (q?["choiceQuestion"] as? [String: Any])?["options"] as? [[String: Any]] ?? []
+        XCTAssertEqual(opts.compactMap { $0["value"] as? String }, ["Monday: Welcome dinner", "Tuesday: Example Ministry", "Example Agency"])
+        XCTAssertEqual(opts.last?["isOther"] as? Bool, true)       // "Other" stays
+        XCTAssertEqual(q?["questionId"] as? String, "qs")             // same question, answers stay comparable
+        XCTAssertEqual(plan.filled, ["Answers of “Which session or site visit was the most interesting?”: 3 visits and sessions"])
+
+        // filled before: found again through the template and refreshed
+        let copy: [String: Any] = ["info": ["title": "F"], "items": [
+            choice("s", "Which session or site visit was the most interesting?", [["value": "Old visit"], ["isOther": true]]),
+        ]]
+        let again = FormAutoFill.plan(form: copy, template: form, values: values)
+        let opts2 = ((((again.requests.first?["updateItem"] as? [String: Any])?["item"] as? [String: Any])?["questionItem"] as? [String: Any])?["question"] as? [String: Any])
+        XCTAssertEqual(((opts2?["choiceQuestion"] as? [String: Any])?["options"] as? [[String: Any]])?.count, 4)
+    }
+
     func testWaitsWhenThereAreNoVisitsYet() {
         var v = values; v.visits = []
         let form: [String: Any] = ["info": ["title": "F"], "items": [grid("Visits in {{city}} {{visits}}")]]
         let plan = FormAutoFill.plan(form: form, template: nil, values: v)
-        XCTAssertEqual(plan.waiting, ["“Visits in {{city}}” — no visits yet"])
+        XCTAssertEqual(plan.waiting, ["“Visits in Brussels” — no visits yet"])
         // the city is filled in, the marker stays for later
         let item = (plan.requests.first?["updateItem"] as? [String: Any])?["item"] as? [String: Any]
         XCTAssertEqual(item?["title"] as? String, "Visits in Brussels {{visits}}")
+    }
+}
+
+final class PublishQuoteTests: XCTestCase {
+    func testQuoteQuestionIsTheConsentAndNamesComeFromTheEmail() {
+        let form = Feedback.Form(title: "F", responderURL: "", questions: [
+            .init(id: "sat", title: "Overall, how satisfied were you with the Brussels Study Tour?", kind: .scale(low: 1, high: 5)),
+            .init(id: "why", title: "Why was this session the most interesting of the program?", kind: .paragraph),
+            .init(id: "q", title: "Do you have a quote that we can publish with your name? If so, please type here, otherwise leave empty.", kind: .paragraph),
+        ])
+        let roles = Feedback.roles(form)
+        XCTAssertEqual(roles.publishQuote?.id, "q")
+        XCTAssertNil(roles.consent)
+        XCTAssertEqual(roles.quoteSources.map(\.id), ["q"])        // other free texts are not quoted
+        let responses: [[String: [String]]] = [
+            ["sat": ["5"], "why": ["A long answer about the visit that would be quotable otherwise."], "q": ["A tour I will never forget!"],
+             Feedback.respondentEmailKey: ["Jane.Doe@example.com"]],
+            ["sat": ["4"], "q": ["No"], Feedback.respondentEmailKey: ["john@example.com"]],
+            ["sat": ["3"], "q": ["Great people, great places."], Feedback.respondentEmailKey: ["unknown@example.com"]],
+        ]
+        let s = Feedback.summarize(form: form, responses: responses, namesByEmail: ["jane.doe@example.com": "Jane Doe"])
+        XCTAssertEqual(s.quotes.map(\.text), ["A tour I will never forget!", "Great people, great places."])
+        XCTAssertEqual(s.quotes.map(\.attribution), ["Jane Doe", nil])
+        XCTAssertEqual(s.consented, 2)
+        XCTAssertEqual(s.named, 1)
+        XCTAssertEqual(s.ratings.first?.count, 3)
+    }
+
+    func testRespondentEmailIsParsed() {
+        let parsed = Feedback.parseResponses([["respondentEmail": "jane@example.com",
+                                               "answers": ["q": ["textAnswers": ["answers": [["value": "Hi"]]]]]]])
+        XCTAssertEqual(parsed.first?[Feedback.respondentEmailKey], ["jane@example.com"])
+        XCTAssertEqual(parsed.first?["q"], ["Hi"])
     }
 }

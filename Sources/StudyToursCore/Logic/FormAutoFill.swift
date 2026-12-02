@@ -10,6 +10,9 @@ import Foundation
 ///   the public agenda sessions (other than visits). The marker is removed from the title.
 /// - `{{visit}}` / `{{session}}` in the title of any other question — the question is repeated once per visit /
 ///   session, with the name in place of the marker.
+/// - `{{agenda}}`, `{{visits}}` or `{{sessions}}` as an **answer option** of a multiple-choice, checkbox or dropdown
+///   question — the option becomes one option per entry ("Wednesday: Example Ministry"); `{{agenda}}` = confirmed
+///   visits and public sessions in order of time. Other options (e.g. "Other") stay.
 ///
 /// Lists can be refreshed while the form has no responses: generated questions are found again by comparing with
 /// the template, so it works from every Mac.
@@ -19,8 +22,10 @@ public enum FormAutoFill {
         public var text: [String: String]
         public var visits: [String]
         public var sessions: [String]
-        public init(text: [String: String], visits: [String], sessions: [String]) {
-            self.text = text; self.visits = visits; self.sessions = sessions
+        /// Visits and sessions together, in order of time.
+        public var agenda: [String]
+        public init(text: [String: String], visits: [String], sessions: [String], agenda: [String]? = nil) {
+            self.text = text; self.visits = visits; self.sessions = sessions; self.agenda = agenda ?? (visits + sessions)
         }
     }
 
@@ -34,11 +39,27 @@ public enum FormAutoFill {
     }
 
     enum ListToken: String, CaseIterable {
-        case visits, sessions, visit, session
-        var isGrid: Bool { self == .visits || self == .sessions }
-        func entries(_ v: Values) -> [String] { (self == .visits || self == .visit) ? v.visits : v.sessions }
-        var noun: String { (self == .visits || self == .visit) ? "visits" : "sessions" }
+        case visits, sessions, agenda, visit, session
+        /// Plural markers fill grid rows and answer options; singular ones repeat a question.
+        var isList: Bool { self == .visits || self == .sessions || self == .agenda }
+        func entries(_ v: Values) -> [String] {
+            switch self {
+            case .visits, .visit: return v.visits
+            case .sessions, .session: return v.sessions
+            case .agenda: return v.agenda
+            }
+        }
+        var noun: String {
+            switch self {
+            case .visits, .visit: return "visits"
+            case .sessions, .session: return "sessions"
+            case .agenda: return "visits and sessions"
+            }
+        }
     }
+
+    /// How a list is put into an item.
+    enum Mode { case grid, repeated, options }
 
     // MARK: Values from a tour
 
@@ -55,9 +76,13 @@ public enum FormAutoFill {
             : "\(day.string(from: start)) – \(full.string(from: end))"
         let text = ["city": city, "tour": tourName, "year": String(cal.component(.year, from: start)),
                     "dates": dates, "start": full.string(from: start), "end": full.string(from: end)]
-        return Values(text: text,
-                      visits: visits.map { v in v.date.map { "\(v.name) – \(day.string(from: $0))" } ?? v.name },
-                      sessions: sessions.map { "\($0.title) – \(day.string(from: $0.date))" })
+        // "Wednesday: European Parliament" — the style of the template's agenda options
+        let weekday = DateFormatter(); weekday.locale = Locale(identifier: "en_GB"); weekday.dateFormat = "EEEE"
+        func label(_ name: String, _ date: Date?) -> String { date.map { "\(weekday.string(from: $0)): \(name)" } ?? name }
+        let all = (visits.map { (label($0.name, $0.date), $0.date ?? .distantFuture) }
+                   + sessions.map { (label($0.title, $0.date), $0.date) }).sorted { $0.1 < $1.1 }.map(\.0)
+        return Values(text: text, visits: visits.map { label($0.name, $0.date) }, sessions: sessions.map { label($0.title, $0.date) },
+                      agenda: all)
     }
 
     // MARK: Planning the Forms API requests
@@ -76,21 +101,21 @@ public enum FormAutoFill {
         }
 
         // groups of items to replace, found by marker or by comparing with the template
-        struct Op { var first: Int; var last: Int; var token: ListToken; var base: [String: Any] }
+        struct Op { var first: Int; var last: Int; var token: ListToken; var mode: Mode; var base: [String: Any] }
         var ops: [Op] = []
         var i = 0
         let known = templateLists(template, values)
         while i < items.count {
             let item = items[i]
-            if let t = token(in: item) {
-                ops.append(Op(first: i, last: i, token: t, base: item)); i += 1; continue
+            if let (t, mode) = marker(in: item) {
+                ops.append(Op(first: i, last: i, token: t, mode: mode, base: item)); i += 1; continue
             }
             if let k = known.first(where: { $0.matches(item) }) {
                 var last = i
-                if !k.token.isGrid {
+                if k.mode == .repeated {
                     while last + 1 < items.count, k.matches(items[last + 1]) { last += 1 }
                 }
-                ops.append(Op(first: i, last: last, token: k.token, base: k.token.isGrid ? item : k.item))
+                ops.append(Op(first: i, last: last, token: k.token, mode: k.mode, base: k.item))
                 i = last + 1; continue
             }
             i += 1
@@ -102,7 +127,7 @@ public enum FormAutoFill {
         for op in ops.sorted(by: { $0.first > $1.first }) {
             (op.first...op.last).forEach { covered.insert($0) }
             let entries = op.token.entries(values)
-            let label = clean(stripToken(title(op.base), op.token))
+            let label = clean(stripToken(fillText(title(op.base), values), op.token))
             guard !entries.isEmpty else {
                 plan.waiting.append("“\(label)” — no \(op.token.noun) yet")
                 // still fill the text placeholders of a marked item
@@ -111,7 +136,23 @@ public enum FormAutoFill {
                 }
                 continue
             }
-            if op.token.isGrid {
+            if op.mode == .options {
+                var item = fillItem(items[op.first], values)
+                item["title"] = clean(item["title"] as? String ?? "")
+                let source = fillItem(op.base, values)   // template options (with the marker), filled
+                if var qi = item["questionItem"] as? [String: Any], var q = qi["question"] as? [String: Any],
+                   var choice = q["choiceQuestion"] as? [String: Any] {
+                    let templateOptions = (((source["questionItem"] as? [String: Any])?["question"] as? [String: Any])?["choiceQuestion"]
+                                           as? [String: Any])?["options"] as? [[String: Any]] ?? []
+                    choice["options"] = templateOptions.flatMap { o -> [[String: Any]] in
+                        guard let v = o["value"] as? String, normalize(v).trimmingCharacters(in: .whitespaces) == marker(op.token) else { return [o] }
+                        return entries.map { ["value": $0] }
+                    }
+                    q["choiceQuestion"] = choice; qi["question"] = q; item["questionItem"] = qi
+                }
+                requests.append(update(item, at: op.first))
+                plan.filled.append("Answers of “\(label)”: \(entries.count) \(op.token.noun)")
+            } else if op.mode == .grid {
                 var item = fillItem(items[op.first], values)
                 item["title"] = clean(stripToken(item["title"] as? String ?? "", op.token))
                 if var group = item["questionGroupItem"] as? [String: Any] {
@@ -152,28 +193,32 @@ public enum FormAutoFill {
     /// A list item of the template, described so the filled copy can be recognized.
     struct KnownList {
         let token: ListToken
+        let mode: Mode
         let item: [String: Any]
-        let isGrid: Bool
-        let title: String          // grid: expected title after filling
+        let title: String          // grid / options: expected title after filling
         let regex: Regex<AnyRegexOutput>?   // repeated question: title with ".+" for the name
 
         func matches(_ other: [String: Any]) -> Bool {
             let t = other["title"] as? String ?? ""
-            if isGrid { return FormAutoFill.isGrid(other) && clean(t) == title }
-            guard !FormAutoFill.isGrid(other), let regex else { return false }
-            return (try? regex.wholeMatch(in: t)) != nil
+            switch mode {
+            case .grid: return FormAutoFill.isGrid(other) && clean(t) == title
+            case .options: return FormAutoFill.isChoice(other) && clean(t) == title
+            case .repeated:
+                guard !FormAutoFill.isGrid(other), let regex else { return false }
+                return (try? regex.wholeMatch(in: t)) != nil
+            }
         }
     }
 
     static func templateLists(_ template: [String: Any]?, _ values: Values) -> [KnownList] {
         guard let template else { return [] }
         return (template["items"] as? [[String: Any]] ?? []).compactMap { item in
-            guard let t = token(in: item) else { return nil }
+            guard let (t, mode) = marker(in: item) else { return nil }
             let filledTitle = fillText(item["title"] as? String ?? "", values)
-            if t.isGrid { return KnownList(token: t, item: item, isGrid: true, title: clean(stripToken(filledTitle, t)), regex: nil) }
+            if mode != .repeated { return KnownList(token: t, mode: mode, item: item, title: clean(stripToken(filledTitle, t)), regex: nil) }
             let parts = filledTitle.components(separatedBy: marker(t))
             let pattern = parts.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: ".+")
-            return KnownList(token: t, item: item, isGrid: false, title: "", regex: try? Regex(pattern))
+            return KnownList(token: t, mode: mode, item: item, title: "", regex: try? Regex(pattern))
         }
     }
 
@@ -187,12 +232,23 @@ public enum FormAutoFill {
 
     static func title(_ item: [String: Any]) -> String { item["title"] as? String ?? "" }
 
-    /// The list marker of an item: grids take {{visits}}/{{sessions}}, other questions {{visit}}/{{session}}.
-    static func token(in item: [String: Any]) -> ListToken? {
+    static func isChoice(_ item: [String: Any]) -> Bool {
+        (((item["questionItem"] as? [String: Any])?["question"] as? [String: Any])?["choiceQuestion"]) != nil
+    }
+
+    /// The list marker of an item: grid titles take {{visits}}/{{sessions}}/{{agenda}}, answer options of choice
+    /// questions the same, other question titles {{visit}}/{{session}}.
+    static func marker(in item: [String: Any]) -> (ListToken, Mode)? {
         let text = normalize((item["title"] as? String ?? "") + " " + (item["description"] as? String ?? ""))
-        if isGrid(item) { return [ListToken.visits, .sessions].first { text.contains(marker($0)) } }
-        guard item["questionItem"] != nil else { return nil }
-        return [ListToken.visit, .session].first { text.contains(marker($0)) }
+        let lists: [ListToken] = [.visits, .sessions, .agenda]
+        if isGrid(item) { return lists.first { text.contains(marker($0)) }.map { ($0, .grid) } }
+        guard let qi = item["questionItem"] as? [String: Any] else { return nil }
+        if isChoice(item) {
+            let options = (((qi["question"] as? [String: Any])?["choiceQuestion"] as? [String: Any])?["options"] as? [[String: Any]] ?? [])
+                .compactMap { ($0["value"] as? String).map { normalize($0).trimmingCharacters(in: .whitespaces) } }
+            if let t = lists.first(where: { options.contains(marker($0)) }) { return (t, .options) }
+        }
+        return [ListToken.visit, .session].first { text.contains(marker($0)) }.map { ($0, .repeated) }
     }
 
     static func stripToken(_ s: String, _ t: ListToken) -> String { normalize(s).replacingOccurrences(of: marker(t), with: "") }
