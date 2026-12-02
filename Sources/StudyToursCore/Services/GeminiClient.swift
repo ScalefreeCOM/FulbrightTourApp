@@ -12,17 +12,29 @@ public final class GeminiClient: @unchecked Sendable {
     public var isConfigured: Bool { !(Keychain.get(Keychain.Key.geminiKey) ?? "").isEmpty }
 
     private func request(_ path: String, method: String = "GET", body: Any? = nil) async throws -> Any {
+        try HTTP.json(try await HTTP.send(try urlRequest(path, method: method, body: body), service: "Gemini"))
+    }
+
+    /// An authenticated request to the Gemini API (key from the Keychain, sent as a header, never logged).
+    func urlRequest(_ path: String, method: String = "GET", body: Any? = nil, timeout: TimeInterval = 300) throws -> URLRequest {
         guard let key = Keychain.get(Keychain.Key.geminiKey), !key.isEmpty else {
             throw AppError("Enter a Gemini API key in Settings.")
         }
         var req = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/\(path)")!)
         req.httpMethod = method
+        req.timeoutInterval = timeout
         req.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        return try HTTP.json(try await HTTP.send(req, service: "Gemini"))
+        return req
+    }
+
+    /// Switches to the successor of a retired model (see `successorModel`).
+    func adoptModel(_ next: String) {
+        settings.model = next
+        onModelChanged?(next)
     }
 
     public func generate(system: String, prompt: String, json: Bool, temperature: Double = 0.2) async throws -> String {

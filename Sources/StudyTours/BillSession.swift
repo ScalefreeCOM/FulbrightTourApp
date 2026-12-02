@@ -33,7 +33,9 @@ final class BillSession {
     @ObservationIgnored private let permission = ChangePermission()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var approval: CheckedContinuation<ApprovalDecision, Never>?
-    @ObservationIgnored private var provider: ClaudeChatProvider
+    /// One instance per provider and conversation (the Claude provider remembers per conversation whether to
+    /// drop saved reasoning). Which one is used follows the provider chosen in Settings.
+    @ObservationIgnored private var providers: [AIProvider: any ChatProvider] = [:]
     @ObservationIgnored private let log = AssistantLog()
     @ObservationIgnored private let base: [any AssistantIntegration]
     @ObservationIgnored private let optional: [any AssistantIntegration]
@@ -59,7 +61,21 @@ final class BillSession {
         conversation = c
         registry = ToolRegistry(base, optional: optional, enabled: c.optionalIntegrations ?? [])
         systemPrompt = BillPersona.systemPrompt(integrations: registry.integrations)
-        provider = ClaudeChatProvider(client: app.claude)
+    }
+
+    /// The AI provider chosen in Settings (Claude or Gemini) — the same for all of the app's AI features.
+    var aiProvider: AIProvider { app.settings.aiProvider }
+    var providerName: String { aiProvider.rawValue }
+
+    private func currentProvider() -> any ChatProvider {
+        if let p = providers[aiProvider] { return p }
+        let p: any ChatProvider
+        switch aiProvider {
+        case .claude: p = ClaudeChatProvider(client: app.claude)
+        case .gemini: p = GeminiChatProvider(client: app.gemini)
+        }
+        providers[aiProvider] = p
+        return p
     }
 
     /// Optional integrations that are set up on this Mac; a new chat includes exactly these.
@@ -72,7 +88,12 @@ final class BillSession {
 
     // MARK: Situation
 
-    var isConfigured: Bool { app.claude.isConfigured }
+    var isConfigured: Bool {
+        switch aiProvider {
+        case .claude: return app.claude.isConfigured
+        case .gemini: return app.gemini.isConfigured
+        }
+    }
 
     var scope: ProgramScope? {
         let t = app.tour
@@ -99,14 +120,14 @@ final class BillSession {
     func send(_ text: String? = nil) {
         let message = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !isRunning else { return }
-        guard isConfigured else { error = "Enter a Claude API key in Settings first."; return }
+        guard isConfigured else { error = "Enter a \(providerName) API key in Settings first."; return }
         if text == nil { draft = "" }
         error = nil
         conversation.addUserMessage(message, context: contextNote)
         save()
 
         let (events, sink) = AsyncStream<ChatEvent>.makeStream()
-        let engine = ChatEngine(provider: provider, registry: registry, scope: scope, log: log, chatId: conversation.id,
+        let engine = ChatEngine(provider: currentProvider(), registry: registry, scope: scope, log: log, chatId: conversation.id,
                                 allowsChanges: { [permission] in permission.allowsChanges },
                                 approve: { [weak self] tool, plan in
                                     guard let self else { return .rejected }
@@ -147,7 +168,7 @@ final class BillSession {
         task = nil
         switch outcome.end {
         case .completed, .cancelled: break
-        case .refused: error = "Claude declined to answer this (safety filter). Please rephrase the request."
+        case .refused: error = "\(providerName) declined to answer this (safety filter). Please rephrase the request."
         case .truncated: error = "The answer was cut off because it became too long. Ask for a shorter answer or a narrower request."
         case .roundLimit: error = "Bill stopped after many steps without finishing. Ask him to continue, or narrow the request."
         case .failed(let m): error = m
@@ -185,7 +206,7 @@ final class BillSession {
         conversation = BillConversation(optionalIntegrations: Self.available(app))
         registry = ToolRegistry(base, optional: optional, enabled: conversation.optionalIntegrations ?? [])
         systemPrompt = BillPersona.systemPrompt(integrations: registry.integrations)
-        provider = ClaudeChatProvider(client: app.claude)
+        providers = [:]
         streaming = ""; error = nil; draft = ""
         BillConversation.delete()
     }

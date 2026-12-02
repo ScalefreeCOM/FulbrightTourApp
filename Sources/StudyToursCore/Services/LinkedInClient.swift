@@ -55,24 +55,53 @@ public final class LinkedInClient: @unchecked Sendable {
                      refreshExpires: refreshIn.map { now.addingTimeInterval($0) })
     }
 
-    private var redirectURI: String { "http://localhost:\(settings.callbackPort)/linkedin" }
+    /// LinkedIn's own redirect page (the one registered for the app). LinkedIn sends the browser there with the
+    /// authorization code in the address, so the app cannot receive it itself: the user pastes that address.
+    public static let redirectURI = "https://www.linkedin.com/developers/tools/oauth/redirect"
+
+    private let stateLock = NSLock()
+    private var pendingState: String?
 
     // MARK: Sign-in
 
-    /// Opens LinkedIn's consent page; the member signs in and agrees to share their data.
-    public func connect(openURL: @escaping (URL) -> Void) async throws {
+    /// Step 1: the consent page to open in the browser. Remembers the `state` that step 2 checks.
+    public func authorizationURL() throws -> URL {
         guard isConfigured else { throw AppError("Enter the LinkedIn client ID and secret in Settings first.") }
         let state = UUID().uuidString
+        stateLock.withLock { pendingState = state }
         var c = URLComponents(string: "https://www.linkedin.com/oauth/v2/authorization")!
         c.queryItems = [.init(name: "response_type", value: "code"), .init(name: "client_id", value: settings.clientId),
-                        .init(name: "redirect_uri", value: redirectURI), .init(name: "state", value: state),
+                        .init(name: "redirect_uri", value: Self.redirectURI), .init(name: "state", value: state),
                         .init(name: "scope", value: Self.scope)]
-        let url = c.url!
-        let q = try await LoopbackReceiver(port: settings.callbackPort).waitForCode { openURL(url) }
-        if let e = q["error"] { throw AppError("LinkedIn sign-in was not completed: \(q["error_description"] ?? e)") }
-        guard q["state"] == state else { throw AppError("The LinkedIn sign-in could not be verified. Please try again.") }
-        guard let code = q["code"] else { throw AppError("No authorization code received from LinkedIn.") }
-        try await requestToken(["grant_type": "authorization_code", "code": code, "redirect_uri": redirectURI])
+        return c.url!
+    }
+
+    /// Step 2: the address LinkedIn's redirect page shows (or just the code from it). Exchanges the code.
+    public func completeSignIn(pasted: String) async throws {
+        let expected = stateLock.withLock { pendingState }
+        let code = try Self.code(from: pasted, expectedState: expected)
+        try await requestToken(["grant_type": "authorization_code", "code": code, "redirect_uri": Self.redirectURI])
+        stateLock.withLock { pendingState = nil }
+    }
+
+    /// The authorization code in a pasted redirect address. If the address carries a `state`, it must be the one
+    /// of the sign-in that was started (protects against pasting someone else's link).
+    static func code(from pasted: String, expectedState: String?) throws -> String {
+        let text = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw AppError("Paste the address of the LinkedIn page you were sent to.") }
+        guard text.contains("?") || text.contains("="),
+              let items = URLComponents(string: text.contains("?") ? text : "?" + text)?.queryItems else {
+            return text   // just the code
+        }
+        let q = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        if let e = q["error"] {
+            throw AppError("LinkedIn sign-in was not completed: \(q["error_description"] ?? e)")
+        }
+        if let s = q["state"], s != expectedState {
+            throw AppError("This address belongs to another sign-in. Click Connect again and paste the new address.")
+        }
+        guard let code = q["code"], !code.isEmpty else { throw AppError("The address contains no authorization code.") }
+        return code
     }
 
     public func disconnect() { Self.store(nil) }

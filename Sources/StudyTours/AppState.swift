@@ -144,6 +144,8 @@ final class AppState {
     var toast: String?
     /// Sign-in waiting for the browser: shown as a sheet so the user can pick the browser/profile.
     var signIn: SignInPrompt?
+    /// Open LinkedIn sign-in (consent link), shown as a sheet in Settings.
+    var linkedInSignIn: URL?
     /// Inbox item whose "new record" proposal is open in the review pop-up.
     var reviewingProposal: String?
     /// Mail selected in the Inbox (also set from "At a Glance").
@@ -332,7 +334,8 @@ final class AppState {
     func createMissingFields() {
         let todo = schemaReport.fixable
         guard !todo.isEmpty else { return }
-        run("Creating \(todo.count) field\(todo.count == 1 ? "" : "s") in Salesforce…") {
+        let summary = schemaReport.fixSummary
+        run((summary.isEmpty ? "Updating Salesforce fields" : summary.replacingOccurrences(of: "Create", with: "Creating").replacingOccurrences(of: "Grant", with: "Granting").replacingOccurrences(of: " grant ", with: " granting ")) + "…") {
             let r = try await self.salesforce.createFields(todo, knowledgeBaseURL: KnowledgeBase.defaultURL)
             await self.checkSchema()
             if !self.tour.campaignId.isEmpty { await self.refreshProgram() }
@@ -340,8 +343,11 @@ final class AppState {
                 self.lastError = "\(r.failed.count) field\(r.failed.count == 1 ? "" : "s") could not be set up: "
                     + r.failed.prefix(3).map { "\($0.field): \($0.message)" }.joined(separator: " | ")
             } else {
-                var msg = "Created \(r.created.count) field\(r.created.count == 1 ? "" : "s")"
-                if r.granted.count > r.created.count { msg += ", granted access to \(r.granted.count - r.created.count)" }
+                let grantedOnly = r.granted.count - r.created.count
+                var parts: [String] = []
+                if !r.created.isEmpty { parts.append("Created \(r.created.count) field\(r.created.count == 1 ? "" : "s")") }
+                if grantedOnly > 0 { parts.append((parts.isEmpty ? "Granted" : "granted") + " access to \(grantedOnly) field\(grantedOnly == 1 ? "" : "s")") }
+                var msg = parts.isEmpty ? "Salesforce fields updated" : parts.joined(separator: ", ")
                 if r.assignedToMe { msg += "; permission set \(SalesforceClient.permissionSetName) assigned to you" }
                 self.flash(msg)
             }
@@ -384,11 +390,18 @@ final class AppState {
     func disconnectSalesforce() { salesforce.disconnect(); refreshConnectionState() }
     func disconnectGoogle() { google.disconnect(); refreshConnectionState() }
 
+    /// LinkedIn sign-in, step 1: shows the sheet with the consent link (LinkedIn redirects to its own page, so
+    /// the user pastes that page's address in step 2).
     func connectLinkedIn() {
-        let port = settings.linkedIn.callbackPort
+        lastError = nil
+        do { linkedInSignIn = try linkedIn.authorizationURL() } catch { lastError = error.localizedDescription }
+    }
+
+    /// Step 2: the pasted address of LinkedIn's redirect page.
+    func completeLinkedIn(pasted: String) {
         run("Connecting to LinkedIn…") {
-            defer { self.endSignIn() }
-            try await self.linkedIn.connect(openURL: self.showSignIn("LinkedIn", port: port))
+            try await self.linkedIn.completeSignIn(pasted: pasted)
+            self.linkedInSignIn = nil
             try? await self.linkedIn.enableChangelog()   // start recording activity; harmless if already on
             self.refreshConnectionState()
             self.flash("LinkedIn connected")

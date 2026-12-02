@@ -29,6 +29,8 @@ public final class ClaudeClient: @unchecked Sendable {
         req.setValue(key, forHTTPHeaderField: "x-api-key")
         req.setValue(Self.apiVersion, forHTTPHeaderField: "anthropic-version")
         if let beta { req.setValue(beta, forHTTPHeaderField: "anthropic-beta") }
+        let workspace = settings.workspaceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !workspace.isEmpty { req.setValue(workspace, forHTTPHeaderField: "anthropic-workspace-id") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)

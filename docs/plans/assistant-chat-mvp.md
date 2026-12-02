@@ -1,14 +1,14 @@
 # Bill — assistant chat MVP plan
 
-**Bill** (a nod to Senator J. William Fulbright) is a ChatGPT-style assistant in its own window: one conversation where a team member asks Claude to look
-things up and change records. The first release uses Claude only and covers Salesforce (open access), Google Docs/Drive, Gmail, PandaDoc and Stripe.
+**Bill** (a nod to Senator J. William Fulbright) is a ChatGPT-style assistant in its own window: one conversation where a team member asks Claude or Gemini to look
+things up and change records. The first release covers Salesforce (open access), Google Docs/Drive, Gmail, PandaDoc and Stripe.
 It is built so that further services can be added as integrations without changing the chat.
 
 ## Scope of the first release
 
 **In**
 
-- Claude as the only provider (the Settings model and API key already in use).
+- Claude or Gemini: the provider chosen globally in Settings (model and API key already in use).
 - **Open Salesforce access:** the assistant can describe objects, run any SOQL query, and create, update or delete
   records of any object. Every change is shown first and needs Approve.
 - Google: list a Drive folder, read a Doc, create a Doc in the program's Drive folder.
@@ -28,7 +28,6 @@ It is built so that further services can be added as integrations without changi
 
 **Out (later)**
 
-- Gemini.
 - Multiple chats or tabs, a list of older chats, voice input.
 - Editing the last message, regenerating an answer, file attachments.
 - Access through the web remote.
@@ -87,7 +86,25 @@ an error result goes back instead of running the tool). Thinking blocks, redacte
 markers are kept as `opaque` parts and replayed exactly as received; after a mid-answer fallback, only the text of
 the declined part is kept. Requests use adaptive thinking, the effort from Settings, `max_tokens` 64000, automatic
 prompt caching, and `fallbacks: "default"` on the models that accept it. Rate limits and overloads before any output
-are retried twice. The protocol is the extension point for Gemini later; nothing else depends on Claude.
+are retried twice.
+
+`GeminiChatProvider` (`Services/GeminiChat.swift`) maps the same types to `streamGenerateContent?alt=sse` with
+function calling: tools are declared with `parametersJsonSchema` (the tool schemas unchanged), context notes become
+user text in `<app_context>` (Gemini has no system role inside the conversation), and tool results go back as
+`functionResponse` parts (id and name) grouped in one user content. Gemini 3+ attaches **thought signatures** to
+reply parts and rejects a request when the first function call of a step comes back without its signature, so each
+reply is kept twice: neutral parts for the engine and window, and the raw Gemini parts in an opaque `gemini_parts`
+block that is replayed unchanged (the Claude provider skips it). Calls without an id get one, written into the raw
+part as well. History from another model gets the documented skip value `skip_thought_signature_validator` on its
+first call. Finish reasons: `STOP` → done or tool calls, `MAX_TOKENS` → truncated, `SAFETY`/`PROHIBITED_CONTENT`/…
+and a blocked prompt → refused, malformed tool calls → an error asking to retry. No thinking level is sent (model
+default). A retired model is switched to the successor Google names, as in `GeminiClient.generate`.
+
+**Choosing the provider.** The provider is global: the one chosen in Settings (Claude or Gemini) is used for every
+message, as for the app's other AI features; the window header shows it. If it is switched during a chat, the same
+history goes to the other model: Gemini gets Claude's turns without Claude's reasoning (and the skip signature on
+their tool calls), Claude skips Gemini's raw parts; if Claude then rejects its own earlier reasoning, the provider
+drops it once as described above.
 
 **Keeping the prompt prefix unchanged.** Current Claude models check that the system prompt, the tool list and all
 earlier messages are unchanged whenever saved reasoning (thinking blocks) is sent back; an edit makes the request
@@ -315,8 +332,11 @@ LinkedIn (`linkedin`, `LinkedInIntegration.swift`, `LinkedInClient.swift`) — *
 - Uses the Member Data Portability API (3rd party), scope `r_dma_portability_3rd_party`, header
   `Linkedin-Version: 202312`. Needs a LinkedIn developer app approved for that product; only EEA members can consent.
 - Settings: client ID (in the settings file), client secret (Keychain `linkedin.clientSecret`, team key file),
-  Connect / Disconnect. Sign-in is OAuth with a `state` check via the loopback receiver on port 8767
-  (`/linkedin`); the member's token is in the Keychain (`linkedin.token`). After sign-in the app enables changelog
+  Connect / Disconnect. Sign-in is OAuth with LinkedIn's own redirect URL
+  `https://www.linkedin.com/developers/tools/oauth/redirect` (registered in the LinkedIn app): the app opens the
+  consent page, LinkedIn sends the browser to that page with the code in its address, and the user pastes the address
+  into the sign-in sheet. The app checks the `state`, exchanges the code and keeps the member's token in the Keychain
+  (`linkedin.token`). After sign-in the app enables changelog
   recording (`POST memberAuthorizations`).
 - **Optional integrations:** `ToolRegistry(base, optional:, enabled:)`. A new chat records which optional
   integrations are set up (`BillConversation.optionalIntegrations`) and keeps that set, so its tool list and system
@@ -397,6 +417,5 @@ About **10 working days**. After step 1, steps 2, 3+4, 5 and 6 can be done in pa
 
 ## Later
 
-- **Gemini:** a `GeminiChatProvider` behind the same protocol, chosen in Settings.
 - Logging mail Bill sends as Salesforce activities, Gmail drafts, creating PandaDoc documents from templates, and an
   audit trail in Salesforce if the team wants one shared log.

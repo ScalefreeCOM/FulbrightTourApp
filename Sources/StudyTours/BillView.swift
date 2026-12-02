@@ -61,6 +61,7 @@ struct BillView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Bill").font(.headline)
                 Text(bill.programName ?? "No program selected").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text("Uses \(bill.providerName) (Settings)").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
             }
             Spacer()
             Toggle(isOn: Binding(get: { bill.allowsChanges }, set: { bill.allowsChanges = $0 })) {
@@ -137,7 +138,7 @@ struct BillView: View {
         VStack(alignment: .leading, spacing: 6) {
             if !bill.isConfigured {
                 HStack {
-                    Text("Bill needs a Claude API key.").foregroundStyle(.secondary)
+                    Text("Bill needs a \(bill.providerName) API key.").foregroundStyle(.secondary)
                     SettingsLink { Text("Open Settings") }
                 }
                 .font(.callout)

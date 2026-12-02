@@ -82,6 +82,7 @@ enum ClaudeChatRequest {
                                         "input": args.object.map { JSONValue.object($0).any } ?? [String: Any]()])
                     case .opaque(let block):
                         let type = block["type"]?.string
+                        if type == GeminiChatRequest.rawKey { continue }   // another provider's raw reply
                         if stripThinking && (type == "thinking" || type == "redacted_thinking") { continue }
                         content.append(block.any as? [String: Any] ?? [:])
                     case .toolResult: break

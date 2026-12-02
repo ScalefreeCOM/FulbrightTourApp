@@ -54,6 +54,48 @@ struct SignInSheet: View {
     }
 }
 
+private struct LinkedInSignIn: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// LinkedIn sign-in: LinkedIn sends the browser to its own redirect page, so the user copies that page's address
+/// back into the app.
+struct LinkedInSignInSheet: View {
+    @Environment(AppState.self) private var state
+    let url: URL
+    @State private var pasted = ""
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Sign in to LinkedIn").font(.title2.bold())
+            Text("1. Open the LinkedIn page in the browser where you are signed in to your own LinkedIn account and agree to share your data.")
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Open LinkedIn") { AppState.open(url) }
+                Button(copied ? "Link copied" : "Copy link") { Platform.copy(url.absoluteString); copied = true }
+            }
+            Text("2. LinkedIn then shows a developer page. Copy the full address from the browser's address bar (it contains “code=”) and paste it here.")
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("https://www.linkedin.com/developers/tools/oauth/redirect?code=…", text: $pasted, axis: .vertical)
+                .lineLimit(2...4)
+            if let e = state.lastError {
+                Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Cancel", role: .cancel) { state.linkedInSignIn = nil }
+                Spacer()
+                Button("Connect") { state.completeLinkedIn(pasted: pasted) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(24)
+        .frame(width: 520)
+    }
+}
+
 struct SecretField: View {
     @Environment(AppState.self) private var appState
     let title: String
@@ -126,7 +168,7 @@ struct ConnectionsSettings: View {
             Section("LinkedIn (optional, used by Bill)") {
                 MaskedField(title: "Client ID", text: $state.settings.linkedIn.clientId)
                 SecretField(title: "Client secret", key: Keychain.Key.linkedInSecret)
-                Text("Optional. Needs a LinkedIn developer app that LinkedIn has approved for the product “Member Data Portability API (3rd Party)”; only members in the EEA can connect. Redirect URL to register: http://localhost:\(state.settings.linkedIn.callbackPort)/linkedin · scope r_dma_portability_3rd_party. Without it, Bill has no LinkedIn functions. Bill reads only the connected member's professional data (no messages or contacts). New chats include LinkedIn once it is set up.")
+                Text("Optional. Needs a LinkedIn developer app that LinkedIn has approved for the product “Member Data Portability API (3rd Party)”; only members in the EEA can connect. Redirect URL to register: \(LinkedInClient.redirectURI) · scope r_dma_portability_3rd_party. Without it, Bill has no LinkedIn functions. Bill reads only the connected member's professional data (no messages or contacts). New chats include LinkedIn once it is set up.")
                     .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 if state.linkedInConfigured {
                     status(state.linkedInConnected, state.linkedIn.connectedUntil.map { "until \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "") {
@@ -135,6 +177,9 @@ struct ConnectionsSettings: View {
                 }
             }
             .onChange(of: state.settings.linkedIn.clientId) { state.refreshConnectionState() }
+            .sheet(item: Binding(get: { state.linkedInSignIn.map(LinkedInSignIn.init) }, set: { if $0 == nil { state.linkedInSignIn = nil } })) {
+                LinkedInSignInSheet(url: $0.url)
+            }
             Section("Team chat (Google Chat)") {
                 ChatSpaceSettings()
             }
@@ -163,6 +208,7 @@ struct ConnectionsSettings: View {
                     }
                 } else {
                     SecretField(title: "Claude API key", key: Keychain.Key.claudeKey)
+                    TextField("Workspace ID (only for organization-wide keys)", text: $state.settings.claude.workspaceId, prompt: Text("wrkspc_… — leave empty for a workspace key"))
                     HStack {
                         TextField("Model", text: $state.settings.claude.model)
                         Button("List models") { state.run("Loading models…") { models = try await state.ai.listModels() } }
@@ -173,7 +219,7 @@ struct ConnectionsSettings: View {
                     Picker("Thinking effort", selection: $state.settings.claude.effort) {
                         ForEach(["low", "medium", "high", "xhigh", "max"], id: \.self) { Text($0).tag($0) }
                     }
-                    Text("Claude keys come from console.anthropic.com. Higher effort gives more careful drafts but is slower and uses more tokens.")
+                    Text("Claude keys come from console.anthropic.com. A key created inside a workspace needs no workspace ID; a key valid for all workspaces needs the ID of the workspace to use (Console → Settings → Workspaces). Higher effort gives more careful drafts but is slower and uses more tokens.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle("Redact ID/passport/phone-like numbers before sending mail text to the AI", isOn: $state.settings.gemini.redactNumbers)

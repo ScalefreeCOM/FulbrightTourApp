@@ -104,7 +104,7 @@ check (✅ / ❌ + a note); for every ❌ copy the last lines of the log (Bill w
 
 | # | Do | Expected | Result |
 |---|---|---|---|
-| J1 | Settings → LinkedIn: client ID + secret, Connect… | Sign-in sheet, LinkedIn consent, "Connected until …" | |
+| J1 | Settings → LinkedIn: client ID + secret, Connect… → Open LinkedIn, agree, paste the address of the page LinkedIn shows | "Connected until …" | |
 | J2 | New chat, "What does my LinkedIn profile say?" | Profile data, no birth date or address | |
 | J3 | "Show my LinkedIn messages" | Not available | |
 | J4 | Without LinkedIn set up, new chat | Bill has no LinkedIn tools and says so if asked | |

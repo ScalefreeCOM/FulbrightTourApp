@@ -471,7 +471,20 @@ public struct ClaudeSettings: Codable, Hashable, Sendable {
     public var model: String = "claude-opus-5-5"
     /// Thinking depth: low / medium / high / xhigh / max (more = slower and more tokens).
     public var effort: String = "medium"
+    /// Only for API keys valid for all workspaces of the organization: the workspace (wrkspc_…) the requests
+    /// belong to, sent as `anthropic-workspace-id`. Empty for keys created inside a workspace.
+    public var workspaceId: String = ""
     public init() {}
+
+    enum CodingKeys: String, CodingKey { case model, effort, workspaceId }
+
+    /// Tolerates settings saved by older versions (missing keys keep their defaults).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        model = try c.decodeIfPresent(String.self, forKey: .model) ?? model
+        effort = try c.decodeIfPresent(String.self, forKey: .effort) ?? effort
+        workspaceId = try c.decodeIfPresent(String.self, forKey: .workspaceId) ?? ""
+    }
 }
 
 public struct AppSettings: Codable, Hashable, Sendable {
@@ -509,8 +522,14 @@ public struct AppSettings: Codable, Hashable, Sendable {
 /// approved for the product; the client secret is in the Keychain.
 public struct LinkedInSettings: Codable, Hashable, Sendable {
     public var clientId: String = ""
-    public var callbackPort: Int = 8767
     public init() {}
+
+    enum CodingKeys: String, CodingKey { case clientId }
+    /// Tolerates older settings (which also had a callback port).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clientId = try c.decodeIfPresent(String.self, forKey: .clientId) ?? ""
+    }
 }
 
 /// Web remote control (Mac only): HTTPS page in the browser, signed in with the Mac user's password.

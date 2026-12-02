@@ -91,6 +91,21 @@ final class LinkedInToolTests: XCTestCase {
         XCTAssertNil(BillConversation.load(from: url)?.optionalIntegrations)
     }
 
+    func testCodeFromPastedRedirectAddress() throws {
+        let url = "https://www.linkedin.com/developers/tools/oauth/redirect?code=AQT-example_code&state=S1"
+        XCTAssertEqual(try LinkedInClient.code(from: "  \(url)\n", expectedState: "S1"), "AQT-example_code")
+        XCTAssertEqual(try LinkedInClient.code(from: "AQT-example_code", expectedState: "S1"), "AQT-example_code")
+        XCTAssertThrowsError(try LinkedInClient.code(from: url, expectedState: "S2"))        // another sign-in
+        XCTAssertThrowsError(try LinkedInClient.code(from: url, expectedState: nil))         // none started
+        XCTAssertThrowsError(try LinkedInClient.code(from: "https://www.linkedin.com/developers/tools/oauth/redirect?error=user_cancelled_authorize&state=S1", expectedState: "S1"))
+        XCTAssertThrowsError(try LinkedInClient.code(from: " ", expectedState: "S1"))
+    }
+
+    func testOldLinkedInSettingsKeepTheClientId() throws {
+        let s = try JSONDecoder().decode(LinkedInSettings.self, from: Data(#"{"clientId":"example-client","callbackPort":8767}"#.utf8))
+        XCTAssertEqual(s.clientId, "example-client")
+    }
+
     func testTokenParsing() throws {
         let t0 = Date(timeIntervalSince1970: 1_000)
         let t = try LinkedInClient.token(from: ["access_token": "token-placeholder", "expires_in": 5_184_000,
@@ -99,5 +114,25 @@ final class LinkedInToolTests: XCTestCase {
         XCTAssertEqual(t.refreshExpires, t0.addingTimeInterval(31_536_000))
         XCTAssertThrowsError(try LinkedInClient.token(from: [:]))
         XCTAssertTrue(LinkedInClient.isNoData(APIError(service: "LinkedIn", status: 400, body: #"{"message":"No data found for this memberId"}"#)))
+    }
+}
+
+final class ClaudeWorkspaceTests: XCTestCase {
+    func testOldClaudeSettingsKeepModelAndEffort() throws {
+        let s = try JSONDecoder().decode(ClaudeSettings.self, from: Data(#"{"model":"claude-sonnet-5-5","effort":"high"}"#.utf8))
+        XCTAssertEqual(s.model, "claude-sonnet-5-5")
+        XCTAssertEqual(s.effort, "high")
+        XCTAssertEqual(s.workspaceId, "")
+    }
+}
+
+final class SchemaFixSummaryTests: XCTestCase {
+    func testSummarySaysWhatTheFixDoes() {
+        let fields = SFFieldCatalog.fields.filter(\.isCustom)
+        let grant = SFSchemaReport(missing: fields.prefix(10).map { .init(field: $0, problem: .noAccess) })
+        XCTAssertEqual(grant.fixSummary, "Grant access to 10 fields")
+        let both = SFSchemaReport(missing: [.init(field: fields[0], problem: .notCreated)] + fields.dropFirst().prefix(3).map { .init(field: $0, problem: .noAccess) })
+        XCTAssertEqual(both.fixSummary, "Create 1 field and grant access to 3")
+        XCTAssertEqual(SFSchemaReport(missing: [.init(field: fields[0], problem: .notCreated)]).fixSummary, "Create 1 field")
     }
 }
