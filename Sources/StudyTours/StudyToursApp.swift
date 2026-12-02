@@ -667,8 +667,12 @@ struct CopyProgramSheet: View {
                         }
                         Label("Not copied: attendees, files\(p.files > 0 ? " (\(p.files) on the visits)" : ""), Drive folder, agenda, feedback form, responses, report, checklist, follow-up campaigns",
                               systemImage: "xmark.circle").foregroundStyle(.secondary)
-                        Label("Knowledge base: the shared default document. A new Drive folder and the default checklist are created.", systemImage: "info.circle")
+                        Label("Knowledge base: the shared default document. A new tour folder (in the shared study-tour folder, linked on the program) and the default checklist are created.", systemImage: "info.circle")
                             .foregroundStyle(.secondary)
+                        if !state.googleConnected {
+                            Label("Google is not connected: the new tour folder cannot be created now — connect Google first, or create it later in the Setup phase.",
+                                  systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        }
                     } else {
                         Text("Choose the program to copy.").foregroundStyle(.secondary)
                     }
