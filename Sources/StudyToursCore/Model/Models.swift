@@ -64,7 +64,7 @@ public enum PhaseID: Int, Codable, CaseIterable, Identifiable, Hashable, Sendabl
         case .registration: return "Registrations come in as members of the tour program. Cleanse data and validate passports continuously."
         case .submissions: return "Fill each host's attendee form (attached to the Opportunity) and send it to the visit's recipient; restaurants, city tour, final briefing."
         case .tour: return "Attendance and emergency lists; urgent-only inbox."
-        case .wrapup: return "Attendee feedback, the report for the association (e.g. FRANKLY), thank-you emails to officials (own program), and deletion of passport data with an audit log."
+        case .wrapup: return "Attendee feedback, the report for the association (e.g. FRANKLY), campaigns for the thank-you letter to the hosts and the feedback survey, and deletion of passport data with an audit log."
         }
     }
 
@@ -265,7 +265,7 @@ public struct SalesforceFile: Identifiable, Hashable, Sendable {
 public struct LinkedProgram: Codable, Identifiable, Hashable, Sendable {
     public var id: String          // Campaign Id
     public var name: String
-    public var purpose: String     // e.g. "Thank-you officials"
+    public var purpose: String     // e.g. "Thank-you letter"
     public init(id: String, name: String, purpose: String) { self.id = id; self.name = name; self.purpose = purpose }
 }
 
@@ -563,7 +563,7 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     public var endDate: Date
     public var campaignId: String = ""
     public var campaignName: String = ""
-    /// Additional programs (child Campaigns), e.g. for the thank-you mailing to officials.
+    /// Additional programs (child Campaigns), e.g. the thank-you letter and feedback survey campaigns.
     public var programs: [LinkedProgram] = []
     public var driveFolderId: String = ""
     public var team: [TeamMember] = []

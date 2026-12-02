@@ -560,7 +560,6 @@ struct WrapUpTools: View {
         FeedbackFormCard()
         ReportCard()
         FollowUpCampaignsCard()
-        ThankYouTools()
         if state.isSalesforceAdmin { OrgWideScrub() }
         Card(title: "Scrub passport data — this program") {
             Text("Clears the personal data below on every member of this tour's program (\(state.tour.campaignName)) in the database — whatever their attendance status, including cancelled — and deletes every exported list (on this Mac and in Google Drive). Each step is written to the audit log below.")
@@ -627,43 +626,6 @@ struct FollowUpCampaignsCard: View {
             Button(state.followUpCampaign(kind) == nil ? "Create campaign" : "Update members") { state.createFollowUpCampaign(kind) }
                 .disabled(!state.salesforceConnected || state.tour.campaignId.isEmpty || state.busy != nil)
                 .fixedSize()
-        }
-    }
-}
-
-struct ThankYouTools: View {
-    @Environment(AppState.self) private var state
-    @State private var drafts: [String: String] = [:]
-    @State private var subject = "Thank you for hosting the Fulbright study tour"
-
-    var body: some View {
-        Card(title: "Thank-you emails to officials") {
-            TextField("Subject", text: $subject)
-            // confirmed visits (Opportunities) → their attendee-list recipient; logged on the Opportunity
-            ForEach(state.hostVisits.filter { $0.isConfirmed && !$0.recipientEmail.isEmpty }.map { v -> (Host, HostContact) in
-                var h = Host(name: v.organization.isEmpty ? v.name : v.organization, accountId: v.id)
-                h.visitDate = v.visitStart
-                return (h, HostContact(id: v.recipientId ?? "", name: v.recipientName, email: v.recipientEmail, title: ""))
-            }, id: \.1.email) { h, c in
-                do {
-                    VStack(alignment: .leading) {
-                        HStack {
-                            Text("\(c.name) — \(h.name)").bold()
-                            Spacer()
-                            Button("Draft with Gemini") {
-                                state.run("Drafting…") { drafts[c.id] = try await state.draftThankYou(host: h, contact: c) }
-                            }.disabled(!state.ai.isConfigured)
-                            Button("Send via Gmail") { state.sendThankYou(host: h, contact: c, subject: subject, body: drafts[c.id] ?? "") }
-                                .disabled((drafts[c.id] ?? "").isEmpty)
-                        }
-                        if drafts[c.id] != nil {
-                            TextEditor(text: Binding(get: { drafts[c.id] ?? "" }, set: { drafts[c.id] = $0 })).frame(height: 110)
-                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
-                        }
-                    }
-                }
-            }
-            Text("Officials are never emailed automatically — each thank-you is reviewed and sent individually.").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

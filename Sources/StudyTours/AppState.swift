@@ -1345,27 +1345,6 @@ final class AppState {
         }
     }
 
-    func draftThankYou(host: Host, contact: HostContact) async throws -> String {
-        let df = DateFormatter(); df.dateStyle = .long
-        let visit = host.visitDate.map { df.string(from: $0) } ?? "our visit"
-        let p = """
-        Write a short, warm thank-you email (body only, no subject, no signature) from the organisers of the \
-        Fulbright study tour "\(tour.name)" to \(contact.name)\(contact.title.isEmpty ? "" : " (\(contact.title))") of \(host.name) \
-        for hosting the group on \(visit). Formal register. Same language as the institution's country would expect \
-        (German for German institutions, otherwise English). Max 120 words. Notes from the team: \(host.notes)
-        """
-        return try await ai.generate(system: "You write formal correspondence for a non-profit alumni association.", prompt: p, json: false, temperature: 0.4)
-    }
-
-    func sendThankYou(host: Host, contact: HostContact, subject: String, body: String) {
-        run("Sending thank-you to \(contact.name)…") {
-            let full = self.ensureSignOff(body, to: .official)   // thank-you mails go to officials
-            let how = try await self.sendViaGmail(to: contact.email, subject: subject, body: full,
-                                                  whoId: contact.id, whatId: host.accountId)
-            self.flash(how)
-        }
-    }
-
     // MARK: Attendee lists for host organizations
 
     func loadHostVisits() {

@@ -48,7 +48,7 @@ public enum PhasePlan {
 
             // 6 Wrap-up (relative to tour end)
             t(.wrapup, "Send the feedback form link to attendees", "Coordination", 1),
-            t(.wrapup, "Thank-you emails to officials (own program)", "Letter", 5),
+            t(.wrapup, "Thank-you letter campaign to hosts and organizers", "Letter", 5),
             t(.wrapup, "Reminder: feedback form", "Coordination", 7),
             t(.wrapup, "Report for the association with feedback quotes (e.g. FRANKLY)", "Media", 12),
             t(.wrapup, "Publish report and photos", "Media", 14),
