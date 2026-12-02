@@ -461,6 +461,7 @@ final class AppState {
                 }
             }
             self.hostVisits = (try? await self.salesforce.hostVisits(programId: r.programId)) ?? []
+            await self.syncVisitsIntoAgenda()
             var summary = "Program “\(name)” created: \(r.visits) host visits with \(r.contactRoles) contacts copied"
             if !self.tour.driveFolderId.isEmpty { summary += ", tour folder" + (self.tour.feedbackFormId.isEmpty ? "" : " and feedback form") + " created" }
             if problems.isEmpty { self.flash(summary) }
@@ -495,6 +496,7 @@ final class AppState {
             if let i = data.tours.firstIndex(where: { $0.campaignId == cid }) { data.tours[i] = t }
             try? Store.save(data)
             hostVisits = (try? await salesforce.hostVisits(programId: cid)) ?? hostVisits
+            await syncVisitsIntoAgenda()
             syncStatus = "Up to date \(Date().formatted(date: .omitted, time: .shortened))"
             await refreshMetrics()
         } catch {
@@ -1029,67 +1031,118 @@ final class AppState {
 
     // MARK: Agenda / calendar
 
-    /// Puts the confirmed host visits on the agenda with time, address and speakers. An entry for the same
-    /// organization on the same day is updated (keeps its calendar links), otherwise a new one is added.
+    /// Puts the host visits on the agenda (button): see `syncVisitsIntoAgenda`.
     func addVisitsToAgenda() {
-        var t = tour
-        var added = 0, updated = 0
-        for v in hostVisits where v.isConfirmed {
-            guard let item = v.agendaItem() else { continue }
-            if let i = t.agenda.firstIndex(where: { $0.kind == .visit && $0.title == item.title
-                                                   && Calendar.current.isDate($0.start, inSameDayAs: item.start) }) {
-                let old = t.agenda[i]
-                t.agenda[i].start = item.start; t.agenda[i].end = item.end
-                t.agenda[i].location = item.location; t.agenda[i].details = item.details
-                if t.agenda[i] != old { t.agenda[i].modified = Date(); updated += 1 }
-            } else {
-                t.agenda.append(item); added += 1
-            }
+        Task { await self.syncVisitsIntoAgenda(announce: true) }
+    }
+
+    /// Keeps the agenda in step with the host visits: every visit with a time that is not declined is an entry
+    /// (unconfirmed = tentative); declined, deleted or time-less visits are removed with their calendar events.
+    /// Then the calendars are updated.
+    func syncVisitsIntoAgenda(announce: Bool = false) async {
+        guard !tour.campaignId.isEmpty else { return }
+        let r = AgendaFromVisits.merge(tour.agenda, visits: hostVisits, city: tour.city)
+        if r.added + r.updated + r.removed.count > 0 { tour.agenda = r.agenda }
+        for item in r.removed { await removeCalendarEvents(item) }
+        if announce {
+            let noTime = hostVisits.filter { !$0.isDeclined && $0.visitStart == nil }.count
+            flash("Agenda: \(r.added) added, \(r.updated) updated, \(r.removed.count) removed"
+                  + (noTime > 0 ? " · \(noTime) visits have no time yet" : ""))
         }
-        t.agenda.sort { $0.start < $1.start }
-        tour = t
-        let noTime = hostVisits.filter { $0.isConfirmed && $0.visitStart == nil }.count
-        flash("Agenda: \(added) added, \(updated) updated" + (noTime > 0 ? " · \(noTime) confirmed visits have no time yet" : "")
-              + " — use Sync on the Agenda screen to update the calendars")
+        scheduleCalendarSync()
+    }
+
+    private func removeCalendarEvents(_ item: AgendaItem) async {
+        do {
+            if let id = item.salesforceEventId, salesforce.isConnected { try await salesforce.deleteEvent(id) }
+            if let id = item.googleEventId, google.isConnected { try await google.deleteEvent(calendarId: tour.googleCalendarId, eventId: id) }
+        } catch { lastError = "Could not remove the calendar entry “\(item.title)”: \(error.localizedDescription)" }
     }
 
     func touchAgenda(_ item: AgendaItem) {
         var i = item
         i.modified = Date()
+        // an entry of a host visit: the new time and place go to the Opportunity too (else the next refresh resets them)
+        if let opp = item.opportunityId, let old = tour.agenda.first(where: { $0.id == item.id }),
+           old.start != item.start || old.end != item.end || old.location != item.location, salesforce.isConnected {
+            Task {
+                do {
+                    try await self.salesforce.updateVisitTime(opp, start: item.start, end: item.end, location: item.location)
+                    if let v = self.hostVisits.firstIndex(where: { $0.id == opp }) {
+                        self.hostVisits[v].visitStart = item.start; self.hostVisits[v].visitEnd = item.end; self.hostVisits[v].location = item.location
+                    }
+                } catch { self.lastError = "The visit in the database was not updated: \(error.localizedDescription)" }
+            }
+        }
         var t = tour
         if let idx = t.agenda.firstIndex(where: { $0.id == item.id }) { t.agenda[idx] = i } else { t.agenda.append(i) }
         t.agenda.sort { $0.start < $1.start }
         tour = t
+        scheduleCalendarSync()
     }
 
     func deleteAgenda(_ item: AgendaItem) {
         tour.agenda.removeAll { $0.id == item.id }
-        run("Removing calendar entries…") {
-            if let id = item.salesforceEventId { try await self.salesforce.deleteEvent(id) }
-            if let id = item.googleEventId { try await self.google.deleteEvent(calendarId: self.tour.googleCalendarId, eventId: id) }
+        Task { await self.removeCalendarEvents(item) }
+    }
+
+    private var calendarSyncTask: Task<Void, Never>?
+
+    /// Updates the calendars a moment after the last change (edits come in bursts while typing).
+    func scheduleCalendarSync() {
+        calendarSyncTask?.cancel()
+        calendarSyncTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            await self.pushCalendar()
         }
     }
 
+    /// Button: update the calendars now.
     func syncAgenda() {
-        run("Syncing calendar…") {
-            var t = self.tour
-            let tz = TimeZone.current.identifier
-            for idx in t.agenda.indices where t.agenda[idx].needsSync {
-                let item = t.agenda[idx]
-                let whatId = item.hostId.flatMap { hid in t.hosts.first { $0.id == hid }?.accountId }
-                    ?? (t.campaignId.isEmpty ? nil : t.campaignId)
-                if self.salesforce.isConnected {
-                    t.agenda[idx].salesforceEventId = try await self.salesforce.upsertEvent(item, whatId: whatId, tourName: t.name)
+        calendarSyncTask?.cancel()
+        Task { await self.pushCalendar(announce: true) }
+    }
+
+    /// The calendar the app writes to (id = the account's email for the primary calendar), checked on first use.
+    var calendarInUse: String?
+
+    /// Writes changed agenda entries to Salesforce (Event on the visit or the program) and to Google Calendar
+    /// (inviting the calendar guests). Runs automatically after changes.
+    func pushCalendar(announce: Bool = false) async {
+        let tourId = tour.id
+        let pending = tour.agenda.filter(\.needsSync)
+        guard !pending.isEmpty || announce else { return }
+        guard salesforce.isConnected || google.isConnected else { return }
+        let tz = TimeZone.current.identifier
+        let guests = settings.google.calendarGuests
+        var done = 0
+        do {
+            if google.isConnected, let c = try? await google.calendarInfo(tour.googleCalendarId).id { calendarInUse = c }
+            for item in pending {
+                guard tour.id == tourId else { return }       // another tour was opened meanwhile
+                var synced = item
+                let whatId = item.opportunityId ?? item.hostId.flatMap { hid in tour.hosts.first { $0.id == hid }?.accountId }
+                    ?? (tour.campaignId.isEmpty ? nil : tour.campaignId)
+                if salesforce.isConnected {
+                    synced.salesforceEventId = try await salesforce.upsertEvent(item, whatId: whatId, tourName: tour.name)
                 }
-                if self.google.isConnected {
-                    t.agenda[idx].googleEventId = try await self.google.upsertEvent(calendarId: t.googleCalendarId, item: item,
-                                                                                   tourName: t.name, attendees: [], timeZone: tz)
+                if google.isConnected {
+                    synced.googleEventId = try await google.upsertEvent(calendarId: tour.googleCalendarId, item: item, tourName: tour.name,
+                                                                        attendees: guests, timeZone: tz)
                 }
-                t.agenda[idx].lastSynced = Date()
-                self.tour = t
+                synced.lastSynced = Date()
+                // keep edits made while syncing: only the links and the sync time are written back
+                if let i = tour.agenda.firstIndex(where: { $0.id == item.id }) {
+                    tour.agenda[i].salesforceEventId = synced.salesforceEventId
+                    tour.agenda[i].googleEventId = synced.googleEventId
+                    if tour.agenda[i].modified == item.modified { tour.agenda[i].lastSynced = synced.lastSynced }
+                }
+                done += 1
             }
-            // The agenda presentation (copied from the template) is updated from the Opportunities — see README.
-            self.flash("Calendar updated")
+            if announce { flash("Calendar updated (\(done) entries)" + (calendarInUse.map { " · \($0)" } ?? "")) }
+        } catch {
+            lastError = "Calendar not updated: \(error.localizedDescription)"
         }
     }
 
@@ -1494,6 +1547,7 @@ final class AppState {
         guard !tour.campaignId.isEmpty else { return }
         run("Loading host visits (Opportunities)…") {
             self.hostVisits = try await self.salesforce.hostVisits(programId: self.tour.campaignId)
+            await self.syncVisitsIntoAgenda()
         }
     }
 

@@ -415,6 +415,8 @@ public struct GoogleSettings: Codable, Hashable, Sendable {
     /// Google Form copied for each tour's feedback form, chosen in Settings. Empty = config file value.
     public var feedbackFormTemplateId: String = ""
     public var feedbackFormTemplateName: String = ""
+    /// Invited to every calendar entry of the tours (Google Calendar guests).
+    public var calendarGuests: [String] = []
     public init() {}
 
     /// Tolerant: settings saved by older versions lack newer keys.
@@ -429,6 +431,7 @@ public struct GoogleSettings: Codable, Hashable, Sendable {
         chatSpace = try c.decodeIfPresent(String.self, forKey: .chatSpace) ?? d.chatSpace
         feedbackFormTemplateId = try c.decodeIfPresent(String.self, forKey: .feedbackFormTemplateId) ?? d.feedbackFormTemplateId
         feedbackFormTemplateName = try c.decodeIfPresent(String.self, forKey: .feedbackFormTemplateName) ?? d.feedbackFormTemplateName
+        calendarGuests = try c.decodeIfPresent([String].self, forKey: .calendarGuests) ?? d.calendarGuests
         chatSpaceTitle = try c.decodeIfPresent(String.self, forKey: .chatSpaceTitle) ?? d.chatSpaceTitle
     }
 
@@ -533,6 +536,10 @@ public struct AgendaItem: Codable, Identifiable, Hashable, Sendable {
     public var googleEventId: String?
     public var lastSynced: Date?
     public var modified: Date = Date()
+    /// The host visit (Opportunity) this entry comes from — kept in step with it.
+    public var opportunityId: String?
+    /// Not confirmed yet (shown as tentative in Google Calendar).
+    public var tentative: Bool?
 
     public init(title: String, kind: AgendaKind, start: Date, end: Date) {
         self.title = title; self.kind = kind; self.start = start; self.end = end

@@ -189,6 +189,15 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
 | 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
+**Agenda and calendars.** Every host visit with a time that is not declined is on the agenda — confirmed ones as
+fixed, the others as *tentative* — linked to its Opportunity: a new time, a rename, a decline or a deletion in the
+database is taken over when the program is loaded, and time and place edited on the Agenda screen are written back to
+the visit. A few seconds after any change the app updates the Salesforce Event (on the visit, or on the program for
+own entries) and the Google Calendar entry of the signed-in account (shown on the Agenda screen). The **guests** chosen
+there (team mates; the visits' officials are never invited) are invited to every Google entry. Events carry a key, so
+a lost link or a second Mac updates the existing event instead of creating a duplicate. Copied tours are treated the
+same way.
+
 **Copying a tour** (*Copy…* in the sidebar, or *File → Copy Study Tour…*). A tour that repeats — the same city next
 year — starts from the earlier one. You choose the program to copy, the new dates (default: one year later) and the
 name (default: "2026.09 Brussels Study Tour" → "2027.09 Brussels Study Tour"); the dialog shows what will be copied.

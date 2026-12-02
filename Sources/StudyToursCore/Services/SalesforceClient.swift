@@ -832,6 +832,14 @@ public final class SalesforceClient: @unchecked Sendable {
 
     // MARK: Host visits (Opportunities on the program)
 
+    /// Writes an agenda change back to the host visit (time and meeting address), so the database stays the truth.
+    public func updateVisitTime(_ opportunityId: String, start: Date, end: Date, location: String) async throws {
+        let iso = ISO8601DateFormatter()
+        var f: [String: Any] = [F.visitStart: iso.string(from: start), F.visitEnd: iso.string(from: end)]
+        if try await fieldNames(of: "Opportunity").contains(F.visitLocation) { f[F.visitLocation] = location.isEmpty ? NSNull() : location }
+        try await call("PATCH", "/sobjects/Opportunity/\(opportunityId)", body: f)
+    }
+
     public func hostVisits(programId: String) async throws -> [HostVisit] {
         let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let isoPlain = ISO8601DateFormatter()
@@ -1082,7 +1090,13 @@ public final class SalesforceClient: @unchecked Sendable {
             "Description": item.details,
         ]
         if let whatId { fields["WhatId"] = whatId }
-        if let id = item.salesforceEventId {
+        var existing = item.salesforceEventId
+        // an event this app made for the visit already exists (lost link, other Mac) → update it instead of a duplicate
+        if existing == nil, let opp = item.opportunityId {
+            existing = try await query("SELECT Id FROM Event WHERE WhatId = '\(Self.esc(opp))' AND Subject LIKE '\(Self.esc(tourName)):%' ORDER BY CreatedDate LIMIT 1")
+                .first?["Id"] as? String
+        }
+        if let id = existing {
             do {
                 try await call("PATCH", "/sobjects/Event/\(id)", body: fields)
                 return id
