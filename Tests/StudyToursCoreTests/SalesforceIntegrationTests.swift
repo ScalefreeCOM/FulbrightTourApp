@@ -397,7 +397,7 @@ final class SalesforceWriteToolTests: XCTestCase {
             ChatTurn(parts: [.text("Done, with one exception.")], stop: .done),
         ])
         let approvals = Box()
-        let e = ChatEngine(provider: p, registry: ToolRegistry([integration(fake)]), scope: scopeB,
+        let e = ChatEngine(provider: p, registry: ToolRegistry([integration(fake)]), scope: scopeB, allowsChanges: { true },
                            approve: { _, _ in approvals.increment(); return .approved })
         let out = await e.respond(system: "", history: [.user("Copy last year's visits.")])
         XCTAssertEqual(out.end, .completed)

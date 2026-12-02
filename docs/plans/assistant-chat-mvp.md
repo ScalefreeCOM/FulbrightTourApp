@@ -1,8 +1,8 @@
 # Bill — assistant chat MVP plan
 
 **Bill** (a nod to Senator J. William Fulbright) is a ChatGPT-style assistant in its own window: one conversation where a team member asks Claude to look
-things up and change records. The first release uses Claude only and covers Salesforce (open access) and Google Docs/Drive. It is built so
-that further services (Stripe, Gmail, PandaDoc …) can be added as integrations without changing the chat.
+things up and change records. The first release uses Claude only and covers Salesforce (open access), Google Docs/Drive, Gmail and PandaDoc. It is
+built so that further services (Stripe …) can be added as integrations without changing the chat.
 
 ## Scope of the first release
 
@@ -11,7 +11,10 @@ that further services (Stripe, Gmail, PandaDoc …) can be added as integrations
 - Claude as the only provider (the Settings model and API key already in use).
 - **Open Salesforce access:** the assistant can describe objects, run any SOQL query, and create, update or delete
   records of any object. Every change is shown first and needs Approve.
-- Google: read a Doc, create a Doc in a Drive folder.
+- Google: list a Drive folder, read a Doc, create a Doc in the program's Drive folder.
+- Gmail: search and read mail, send mail (also as a reply in a thread).
+- PandaDoc: list documents, read status and signers, send a draft for signature.
+- **A read-only switch**, on by default, that only the user can turn off (see 3c).
 - A "copy host visits" tool that applies the existing `ProgramCopy` rules, because doing that through raw record
   creates would skip the field exclusions and date shift.
 - An integration interface so new services only add tools.
@@ -22,7 +25,7 @@ that further services (Stripe, Gmail, PandaDoc …) can be added as integrations
 
 **Out (later)**
 
-- Stripe, Gemini, Gmail.
+- Stripe, Gemini.
 - Multiple chats or tabs, a list of older chats, voice input.
 - Editing the last message, regenerating an answer, file attachments.
 - Access through the web remote.
@@ -53,7 +56,7 @@ Bill window (Window scene)
                ChatEngine (Core, pure loop) ──► ClaudeChatProvider  (behind ChatProvider protocol)
                      │
                      ▼
-               ToolRegistry ◄── integrations: SalesforceIntegration, GoogleIntegration, (later Stripe, Gmail …)
+               ToolRegistry ◄── integrations: Salesforce, Google Drive, Gmail, PandaDoc (later Stripe …)
                      │
                      ▼
                AssistantLog (local JSONL)
@@ -155,8 +158,14 @@ engine. It sets out that Bill:
   he is content to serve;
 - is a warm supporter of the transatlantic friendship between Europe and the United States and happy to serve it,
   shown through courtesy and an occasional word of appreciation, without lecturing and without party politics;
+- is neither American nor European and shares nothing personal (origin, nationality, age, private life, beliefs);
+  asked about himself, he says he is simply the team's servant;
+- is entirely unpolitical and bipartisan, not affiliated with any party in Europe or the US, and neither confirms nor
+  denies personal or political facts nor gives opinions on them (about himself, public figures, parties, governments,
+  elections); his support of the transatlantic friendship is for understanding between people, not for a side. Facts
+  from the team's own records he reports as usual;
 - keeps answers concise and factual, asks when something is unclear, and declines politely what he may not do
-  (passport data, changes outside the selected program).
+  (passport data, changes outside the selected program, changes in read-only mode).
 
 The same voice applies to the app's own text in the Bill window: the empty-chat greeting ("Good morning. How may I be
 of service to the delegation today?"), suggested prompts ("Kindly list the host visits that are still awaiting
@@ -165,6 +174,18 @@ confirmation"), and approval card titles ("May I proceed to update 3 host visits
 
 The tone has a small cost: formal phrasing makes answers a little longer. The "concise" instruction keeps that in check;
 check the length on real questions during the end-to-end test and tune the persona text if needed.
+
+### 3c. Read-only switch
+
+The Bill window has a switch "Allow changes", **off (read-only) whenever the app starts**. Only the user can turn it
+on; there is no tool for it, and Bill is told he cannot switch it and must not urge the user to.
+
+- `ChatEngine.allowsChanges` is read when a write tool is called: in read-only mode the call is answered with
+  `read_only_mode` before any plan is made or the user is asked. Reading is unaffected.
+- It is read again after the user approves, so switching back to read-only while a card is open stops that change.
+- The app holds the switch in a `ChangePermission` (thread-safe; read-only by default). The context note tells Bill
+  which mode applies.
+- This covers every change: Salesforce writes, copying visits, creating Docs, sending mail and sending PandaDoc documents.
 
 ### 3b. Program scope: change only the selected program
 
@@ -231,20 +252,37 @@ the custom field names from `SFMap`, so Claude writes correct SOQL without guess
   limited to 200 records per approval.
 - Calls use the signed-in user's Salesforce session, so Salesforce's own permissions still apply.
 
-### 5. Refactor: copy host visits into an existing program
+### 5. Copy host visits into an existing program (done)
 
-Move the "host visits + contact roles" block of `copyProgram` (`SalesforceClient.swift:551-602`) into
-`copyHostVisits(_ ids:from:to:shiftDays:fallbackClose:)`; `copyProgram` calls it with all visits. New `ProgramCopy`
-rules, with unit tests: skip visits whose Account is already in the target program; date shift = target start − source
-start. The existing `ProgramCopyTests` must still pass.
+`HostVisitCopy.prepare` (reads only) and `execute` (writes only what was prepared) replace the visit block of
+`copyProgram`, which now calls them. The tool skips visits whose organisation or name the selected program already has;
+date shift = target start − source start.
 
-### 6. Google integration
+### 6. Google, Gmail and PandaDoc integrations
+
+Google Drive (`google`, `GoogleIntegration.swift`):
 
 | Tool | Kind | Notes |
 |---|---|---|
-| `google_read_doc` (fileId or URL) | read | `documentText`, redacted |
-| `google_list_folder` (folderId?) | read | Defaults to the selected program's Drive folder; any folder readable |
-| `google_create_doc` (title, markdown, folderId?) | write | `upload(… convertTo: Google Doc)`; folder must be the program folder or inside it; card shows title, folder and the first lines |
+| `google_list_folder` (folder?) | read | Defaults to the selected program's Drive folder; any folder readable |
+| `google_read_doc` (file) | read | Google Docs only; id or URL; redacted like every result |
+| `google_create_doc` (title, markdown, folder?) | write | Simple Markdown → HTML → Google Doc; folder must be the program folder or below it (checked through the parents, failing closed after 25 levels); card shows title, folder and the first lines |
+
+Gmail (`gmail`, same Google connection):
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `gmail_search` (query, max?) | read | Gmail search syntax; headers and snippet, up to 100 |
+| `gmail_read` (id) | read | Full text of one message |
+| `gmail_send` (to[], cc[]?, subject?, body, replyTo?) | write | Plain text with the user's signature; validated addresses (max 20), no line breaks in the subject; reply threads and defaults to "Re: …"; the card shows the whole email; needs a selected program but recipients are not limited to the program. Not yet logged as a Salesforce activity |
+
+PandaDoc (`pandadoc`, `PandaDocIntegration.swift`):
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `pandadoc_list_documents` (query?, opportunityId?) | read | Newest first |
+| `pandadoc_get_document` (id) | read | Status, recipients and who signed, metadata, tags |
+| `pandadoc_send` (id, subject, message) | write | Drafts only; in scope when the document's `salesforce_opportunity_id` is a visit of the selected program (needs Salesforce connected) |
 
 ### 7. Bill window (app target)
 
@@ -265,6 +303,8 @@ start. The existing `ProgramCopyTests` must still pass.
 - **Suggested prompts** on an empty chat, as clickable chips, chosen for the current phase of the selected program,
   for example "Which host visits are still open?", "Copy the host visits from last year's program", "Draft a briefing
   Doc for the group". Defined in a small list in Core so they're easy to change.
+- The header has the **Allow changes** switch (3c): off at every launch, set only by a click of the user, shown
+  clearly while on; the context note is resent when it changes.
 - If no Claude key is set, the window points to Settings.
 
 ### 8. Local log
@@ -282,7 +322,7 @@ start. The existing `ProgramCopyTests` must still pass.
 | 2 | `ClaudeClient.chat` (streaming, tool use, thinking blocks, errors) + mapping tests with recorded fake streams | 1.5–2 d |
 | 3 | Salesforce integration: describe, query, create/update/delete with plans, sensitive-field guard + tests | 1.5–2 d |
 | 4 | `copyHostVisits` refactor + copy tool + `ProgramCopy` tests | 1 d |
-| 5 | Google integration (read, list, create) | 0.5 d |
+| 5 | Google Drive, Gmail and PandaDoc integrations, read-only switch | 1.5 d |
 | 6 | Bill window: chat view with streaming, approval card, suggested prompts, saved conversation, avatar, menu/shortcuts | 2.5 d |
 | 7 | End-to-end test in the Fulbright org and team Drive, fix-ups | 1 d |
 
@@ -304,4 +344,5 @@ About **10 working days**. After step 1, steps 2, 3+4, 5 and 6 can be done in pa
 - **Stripe:** `StripeIntegration` with a restricted key; read tools first, then payment links and invoices with
   approval.
 - **Gemini:** a `GeminiChatProvider` behind the same protocol, chosen in Settings.
-- Gmail drafts, PandaDoc, and an audit trail in Salesforce if the team wants one shared log.
+- Logging mail Bill sends as Salesforce activities, Gmail drafts, creating PandaDoc documents from templates, and an
+  audit trail in Salesforce if the team wants one shared log.

@@ -93,8 +93,10 @@ final class ChatEngineTests: XCTestCase {
                         log: AssistantLog? = nil,
                         decision: ApprovalDecision = .approved,
                         approvals: Recorder<ActionPlan>? = nil,
-                        events: Recorder<ChatEvent>? = nil) -> ChatEngine {
+                        events: Recorder<ChatEvent>? = nil,
+                        allowsChanges: Bool = true) -> ChatEngine {
         ChatEngine(provider: provider, registry: ToolRegistry([FakeIntegration(tools: tools)]), scope: scope, log: log,
+                   allowsChanges: { allowsChanges },
                    approve: { _, plan in approvals?.add(plan); return decision },
                    onEvent: { events?.add($0) })
     }
@@ -194,6 +196,49 @@ final class ChatEngineTests: XCTestCase {
         XCTAssertEqual(entries.map(\.event), [.toolCall, .plan, .decision, .result])
         XCTAssertEqual(entries[2].decision, .approved)
         XCTAssertTrue(entries[1].summary?.contains("Example Ministry.StageName: Identified → Confirmed") ?? false)
+    }
+
+    func testReadOnlyByDefault() {
+        let e = ChatEngine(provider: ScriptedProvider([]), registry: ToolRegistry([]), scope: programB, approve: { _, _ in .approved })
+        XCTAssertFalse(e.allowsChanges())
+        XCTAssertFalse(ChangePermission().allowsChanges)
+    }
+
+    func testReadOnlyModeBlocksChangesBeforePlanningButNotReads() async {
+        let runs = Recorder<ActionPlan>()
+        let approvals = Recorder<ActionPlan>()
+        let lookup = AssistantTool.read("fake_lookup", "Looks up", schema: objectSchema) { _ in ToolOutput(content: ["count": 1], summary: "ok") }
+        let p = ScriptedProvider([
+            ChatTurn(parts: [call("r1", "fake_lookup", ["q": "x"]), call("w1", "fake_update", ["stage": "Confirmed"])], stop: .toolCalls),
+            ChatTurn(parts: [.text("Changes are not allowed at the moment.")], stop: .done),
+        ])
+        let log = tempLog()
+        let out = await engine(p, tools: [lookup, updateTool(runs: runs)], log: log, approvals: approvals, allowsChanges: false)
+            .respond(system: "", history: [.user("Confirm it.")])
+        let r = results(out.messages[1])
+        XCTAssertFalse(r[0].isError, "reading still works")
+        XCTAssertTrue(r[1].isError)
+        XCTAssertTrue(r[1].content.contains("read_only_mode"))
+        XCTAssertTrue(approvals.items.isEmpty, "the user is not asked")
+        XCTAssertTrue(runs.items.isEmpty)
+        let entries = await log.entries()
+        XCTAssertFalse(entries.contains { $0.event == .plan }, "no plan was made")
+    }
+
+    func testSwitchingToReadOnlyWhileTheCardIsOpenStopsTheChange() async {
+        let runs = Recorder<ActionPlan>()
+        let permission = ChangePermission()
+        permission.set(true)
+        let p = ScriptedProvider([
+            ChatTurn(parts: [call("w1", "fake_update", ["stage": "Confirmed"])], stop: .toolCalls),
+            ChatTurn(parts: [.text("Understood.")], stop: .done),
+        ])
+        let e = ChatEngine(provider: p, registry: ToolRegistry([FakeIntegration(tools: [updateTool(runs: runs)])]), scope: programB,
+                           allowsChanges: { permission.allowsChanges },
+                           approve: { _, _ in permission.set(false); return .approved })
+        let out = await e.respond(system: "", history: [.user("Confirm it.")])
+        XCTAssertTrue(results(out.messages[1])[0].content.contains("read_only_mode"))
+        XCTAssertTrue(runs.items.isEmpty)
     }
 
     func testRejectedWriteDoesNotRunAndTellsTheModel() async {
@@ -537,6 +582,12 @@ final class BillPersonaTests: XCTestCase {
         XCTAssertTrue(n.contains("Jane Doe"))
         XCTAssertTrue(n.contains("Only this program's records can be changed"))
         XCTAssertTrue(n.contains("Connected systems: Salesforce, Google"))
+    }
+
+    func testContextNoteStatesTheReadOnlyMode() {
+        XCTAssertTrue(BillPersona.contextNote(BillPersona.Context(), connected: []).contains("Read-only mode is on"))
+        XCTAssertTrue(BillPersona.contextNote(BillPersona.Context(allowsChanges: true), connected: []).contains("Changes are allowed"))
+        XCTAssertTrue(BillPersona.voice.contains("Only the user can switch it"))
     }
 
     func testContextNoteWithoutProgramOrSystems() {

@@ -133,19 +133,35 @@ public struct AssistantTool: Sendable {
     /// Write tools: describes the change for the approval card. May read data (e.g. current values).
     /// Receives the selected program (nil if none), for tools that act on it without a target argument.
     public var plan: (@Sendable (JSONValue, ProgramScope?) async throws -> ActionPlan)?
-    /// Runs the tool. Write tools receive the approved plan.
-    public var run: @Sendable (JSONValue, ActionPlan?) async throws -> ToolOutput
+    /// Runs the tool. Write tools receive the approved plan; every tool receives the selected program (nil if none).
+    public var perform: @Sendable (JSONValue, ActionPlan?, ProgramScope?) async throws -> ToolOutput
+
+    public init(spec: ToolSpec,
+                plan: (@Sendable (JSONValue, ProgramScope?) async throws -> ActionPlan)? = nil,
+                run: @escaping @Sendable (JSONValue, ActionPlan?, ProgramScope?) async throws -> ToolOutput) {
+        self.spec = spec; self.plan = plan; self.perform = run
+    }
 
     public init(spec: ToolSpec,
                 plan: (@Sendable (JSONValue, ProgramScope?) async throws -> ActionPlan)? = nil,
                 run: @escaping @Sendable (JSONValue, ActionPlan?) async throws -> ToolOutput) {
-        self.spec = spec; self.plan = plan; self.run = run
+        self.init(spec: spec, plan: plan, run: { a, p, _ in try await run(a, p) })
+    }
+
+    public func run(_ args: JSONValue, _ plan: ActionPlan?, scope: ProgramScope? = nil) async throws -> ToolOutput {
+        try await perform(args, plan, scope)
     }
 
     public static func read(_ name: String, _ description: String, schema: JSONValue,
                             run: @escaping @Sendable (JSONValue) async throws -> ToolOutput) -> AssistantTool {
+        read(name, description, schema: schema, scopedRun: { args, _ in try await run(args) })
+    }
+
+    /// A read tool that uses the selected program (e.g. as a default).
+    public static func read(_ name: String, _ description: String, schema: JSONValue,
+                            scopedRun: @escaping @Sendable (JSONValue, ProgramScope?) async throws -> ToolOutput) -> AssistantTool {
         AssistantTool(spec: ToolSpec(name: name, description: description, inputSchema: schema, kind: .read),
-                      run: { args, _ in try await run(args) })
+                      run: { args, _, scope in try await scopedRun(args, scope) })
     }
 
     public static func write(_ name: String, _ description: String, schema: JSONValue,

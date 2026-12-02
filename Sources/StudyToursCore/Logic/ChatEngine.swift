@@ -10,6 +10,16 @@ public enum ChatEvent: Sendable {
     case toolFinished(id: String, name: String, summary: String, links: [ToolLink], isError: Bool)
 }
 
+/// The read-only switch as the app holds it: read-only until the user switches it in the Bill window. Thread-safe,
+/// so the engine can read it while the user flips it. Only the app's UI should call `set`.
+public final class ChangePermission: @unchecked Sendable {
+    private let lock = NSLock()
+    private var allowed = false
+    public init() {}
+    public var allowsChanges: Bool { lock.withLock { allowed } }
+    public func set(_ allowsChanges: Bool) { lock.withLock { allowed = allowsChanges } }
+}
+
 /// How a reply ended.
 public enum ChatEnd: Equatable, Sendable {
     case completed
@@ -45,17 +55,27 @@ public struct ChatEngine: Sendable {
     public var maxResultCharacters = 30_000
     /// Applied to every tool result and logged argument (masks passport-like numbers).
     public var sanitize: @Sendable (String) -> String = Assistant.redact
+    /// The read-only switch. Read at the moment a change would be planned and again right before it runs, so
+    /// switching back to read-only stops changes that are still waiting. Only the user sets it (in the Bill
+    /// window); no tool can. Read-only unless the app says otherwise.
+    public var allowsChanges: @Sendable () -> Bool
     /// Asks the user. Return `.rejected` if the chat is stopped while waiting.
     public var approve: @Sendable (_ tool: String, _ plan: ActionPlan) async -> ApprovalDecision
     public var onEvent: @Sendable (ChatEvent) -> Void
 
     public init(provider: any ChatProvider, registry: ToolRegistry, scope: ProgramScope?, log: AssistantLog? = nil,
                 chatId: UUID = UUID(),
+                allowsChanges: @escaping @Sendable () -> Bool = { false },
                 approve: @escaping @Sendable (_ tool: String, _ plan: ActionPlan) async -> ApprovalDecision,
                 onEvent: @escaping @Sendable (ChatEvent) -> Void = { _ in }) {
         self.provider = provider; self.registry = registry; self.scope = scope; self.log = log; self.chatId = chatId
-        self.approve = approve; self.onEvent = onEvent
+        self.allowsChanges = allowsChanges; self.approve = approve; self.onEvent = onEvent
     }
+
+    static let readOnlyResult: JSONValue = [
+        "error": "read_only_mode",
+        "note": "Bill is in read-only mode, so nothing was changed. Only the user can allow changes, with the switch in the Bill window; you cannot switch it. If the change is wanted, describe it and ask the user to allow changes, then try again.",
+    ]
 
     /// Answers the last user message of `history`.
     public func respond(system: String, history: [AssistantMessage]) async -> ChatOutcome {
@@ -143,6 +163,9 @@ public struct ChatEngine: Sendable {
         do {
             var approved: ActionPlan?
             if tool.spec.kind == .write {
+                guard allowsChanges() else {
+                    return await finish(Self.readOnlyResult, summary: "Not changed: read-only mode", isError: true)
+                }
                 guard let makePlan = tool.plan else { throw AppError("This tool cannot describe its change.") }
                 let plan = try await makePlan(arguments, scope)
                 await log?.record(chatId: chatId, .plan, tool: name, summary: sanitize(Self.describe(plan)))
@@ -163,9 +186,12 @@ public struct ChatEngine: Sendable {
                                          "note": "The user declined this change. Do not retry it unless asked."],
                                         summary: "Declined: \(plan.title)", isError: false)
                 }
+                guard allowsChanges() else {   // switched to read-only while the card was open
+                    return await finish(Self.readOnlyResult, summary: "Not changed: read-only mode", isError: true)
+                }
                 approved = plan
             }
-            let out = try await tool.run(arguments, approved)
+            let out = try await tool.run(arguments, approved, scope: scope)
             return await finish(out.content, summary: out.summary, links: out.links, isError: false)
         } catch is CancellationError {
             return await finish(["error": "Stopped by the user."], summary: "Stopped", isError: true)
