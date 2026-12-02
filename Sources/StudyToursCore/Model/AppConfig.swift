@@ -29,6 +29,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Words identifying the form's question that asks for permission to quote the answers
     /// (case-insensitive, any word matches). Empty = built-in list (quote, publish, consent, zitieren …).
     public var feedbackConsentKeywords: [String] = []
+    /// Google Doc copied for each invitation letter. Optional; can be chosen in Settings.
+    public var invitationLetterTemplateId: String = ""
+    /// Default signers of invitation letters: names, first names or emails of Salesforce users (two). Optional.
+    public var invitationLetterSigners: [String] = []
 
     public static let empty = AppConfig(salesforceURL: "", salesforceConsumerKey: "", googleClientId: "",
                                         driveParentFolderId: "", agendaTemplateId: "", knowledgeBaseURL: "")
@@ -52,6 +56,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         geminiSponsorKeySuffix = try s(.geminiSponsorKeySuffix)
         feedbackFormTemplateId = try s(.feedbackFormTemplateId)
         feedbackConsentKeywords = try c.decodeIfPresent([String].self, forKey: .feedbackConsentKeywords) ?? []
+        invitationLetterTemplateId = try s(.invitationLetterTemplateId)
+        invitationLetterSigners = try c.decodeIfPresent([String].self, forKey: .invitationLetterSigners) ?? []
     }
 
     /// True if the saved Gemini key is the sponsored one (see `geminiSponsorKeySuffix`).

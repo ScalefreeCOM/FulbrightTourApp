@@ -8,5 +8,7 @@
   "googleChatSpace": "URL of the team's Google Chat space (optional; can also be picked in Settings)",
   "geminiSponsorKeySuffix": "last characters of a sponsored Gemini key (optional; shows 'Gemini AI is sponsored by' in the footer)",
   "feedbackFormTemplateId": "ID of the Google Form used as feedback form template (optional; copied into each tour folder)",
-  "feedbackConsentKeywords": ["quote", "publish"]
+  "feedbackConsentKeywords": ["quote", "publish"],
+  "invitationLetterTemplateId": "ID of the Google Doc used as invitation letter template (optional; can also be chosen in Settings)",
+  "invitationLetterSigners": ["Jane Doe", "john.doe@example.com"]
 }

@@ -483,9 +483,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var assistant = AssistantSettings()
     public var cleansing = CleansingSettings()
     public var webRemote = WebRemoteSettings()
+    public var letters = InvitationLetterSettings()
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing, webRemote }
+    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing, webRemote, letters }
 
     /// Tolerates settings saved by older versions (missing keys keep their defaults).
     public init(from decoder: Decoder) throws {
@@ -498,6 +499,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         assistant = try c.decodeIfPresent(AssistantSettings.self, forKey: .assistant) ?? AssistantSettings()
         cleansing = try c.decodeIfPresent(CleansingSettings.self, forKey: .cleansing) ?? CleansingSettings()
         webRemote = (try? c.decodeIfPresent(WebRemoteSettings.self, forKey: .webRemote)) ?? WebRemoteSettings()
+        letters = (try? c.decodeIfPresent(InvitationLetterSettings.self, forKey: .letters)) ?? InvitationLetterSettings()
     }
 }
 

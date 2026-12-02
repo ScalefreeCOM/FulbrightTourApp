@@ -18,6 +18,7 @@ public enum TeamKeys {
         (Keychain.Key.geminiKey, "Gemini API key"),
         (Keychain.Key.claudeKey, "Claude API key"),
         (Keychain.Key.googleSecret, "Google OAuth client secret"),
+        (Keychain.Key.pandaDocKey, "PandaDoc API key"),
     ]
 
     struct Envelope: Codable {

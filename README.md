@@ -182,12 +182,47 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | # | Phase | What the app does |
 |---|---|---|
 | 0 | Setup | Creates the program (Campaign) in Salesforce, the tour folder in the shared Google Drive and a copy of the agenda template; creates the checklist as Salesforce Tasks |
-| 1 | Host outreach | Shows the host visits (Opportunities on the program) with their stage, visit time, meeting address (Visit Location or the organization's address), speakers (VIP contacts linked as contact roles) and attached documents such as the host's own agenda; confirmed visits are put on the agenda with time, address and speakers |
+| 1 | Host outreach | Shows the host visits (Opportunities on the program) with their stage, visit time, meeting address (Visit Location or the organization's address), speakers (VIP contacts linked as contact roles) and attached documents such as the host's own agenda; confirmed visits are put on the agenda with time, address and speakers. Prepares the **invitation letter** for each visit (see below) |
 | 2 | Program & promotion | Links to the agenda and the shared knowledge base used by the email assistant |
 | 3 | Registration & data quality | Loads the attending members, cleans names, emails, dates and countries, converts phone numbers to international format (ITU-T E.164), checks ID documents (all details present, valid until one week after the last day of the program), finds duplicates — corrections are written back after review. Members with incomplete or invalid ID details can be asked by email to update them via a form; all attendees can be reminded to bring the document on record. These emails contain no document data and are logged on the member |
 | 4 | Host submissions & logistics | Fills each host's **own Excel registration form** (attached to the Opportunity) with the attending members, respecting the form's dropdowns, country codes and date formats; review, then send via Gmail to the host's contact. Creates the tour's **feedback form** from the template |
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
 | 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; finds the **contacts from the tour's emails** that are missing in Salesforce; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
+
+**Invitation letters.** For each host visit the app prepares the letter in which the host institution invites the
+group, addressed to the visit's VIP and signed by two team members. It is semi-automated: every step is a button
+on the *Invitation letters* card (Host outreach), and the state is stored on the visit, so the whole team sees it.
+
+1. **Check the addressee.** The app proposes the VIP linked to the visit as contact role (the primary one first) and
+   flags what needs a second look: a title like *former*, *ehemalig*, *a. D.*, *retired* or *acting*, a contact not
+   updated for a year, a contact of another organization, a missing title or greeting, several VIPs. *Ask Gemini/Claude*
+   checks from the AI's knowledge whether the person still holds the office (may be outdated), and a link searches
+   the web. Nothing is created until a team member confirms *I checked: currently in office*; the person and the
+   date are saved on the visit.
+2. **Signers.** Two team members (Salesforce users) sign all letters of a program; they are saved on the program
+   (`Invitation_Letter_Signer_1__c`, `Invitation_Letter_Signer_2__c`) and chosen at the top of the card. Until then the
+   app proposes the ones chosen in Settings, else `invitationLetterSigners` from the config file. Their **role** and
+   **sponsoring organization** come from two fields on the user record (`Signature_Role__c`, `Sponsoring_Organization__c`);
+   they can be changed on the card or saved on the user record.
+3. **Create the letter.** The template (a Google Doc, chosen in Settings → Templates) is copied into the tour folder's
+   sub-folder **Invitation letters** (name configurable) and filled in: `{{date}}`, `{{recipient_name}}`,
+   `{{recipient_title}}`, `{{greeting}}`, `{{organization}}`, `{{address}}` (the organization's billing address),
+   `{{visit_date}}`, `{{visit_time}}`, `{{tour}}`, `{{city}}`, `{{dates}}`, `{{signer1_name}}`, `{{signer1_role}}`,
+   `{{signer1_organization}}` (and the same for signer 2). The **sample text** from Settings goes where the template has
+   `{{body}}`; the AI adapts it to the visit (institution, addressee, date, team notes) without inventing facts.
+   `{{signature1}}` and `{{signature2}}` mark where the signatures go; without them a signature block is added at the end.
+4. **Review in Google Docs.** *Ask team to review* sets the status to *In review* and puts the request with the link
+   into the team chat box (you press Send). The team comments and suggests in the Doc; *Check comments* lists the open
+   ones. *Accept* when it is final, or go *Back to draft*.
+5. **Signature via PandaDoc.** *Send for signature* exports the accepted Doc as PDF and sends it to both signers in
+   order. The signature fields come from invisible (white) field tags in the letter — keep the signature area when
+   editing. *Check signature status* (also run when the card loads) asks PandaDoc; once both have signed, the **signed
+   PDF is saved next to the Doc** in Drive and **attached to the visit** in Salesforce. After sending it to the host,
+   *Mark as letter sent* moves the visit to the "letter sent" stage.
+
+Status per letter: *Draft → In review → Accepted → Sent for signature → Signed*. The PandaDoc API key (PandaDoc →
+Settings → API and Integrations; a sandbox key works for testing) is entered in Settings → Connections, kept in the
+Keychain and can be passed on with the team key file.
 
 **Agenda and calendars.** Every host visit with a time that is not declined is on the agenda — confirmed ones as
 fixed, the others as *tentative* — linked to its Opportunity: a new time, a rename, a decline or a deletion in the
@@ -450,6 +485,8 @@ cp config/studytours.config.example.json config/studytours.config.json
 | `agendaTemplateId` | Google Slides template copied into each tour folder |
 | `feedbackFormTemplateId` | Optional: Google Form copied into each tour folder as the attendees' feedback form |
 | `feedbackConsentKeywords` | Optional: words identifying the form's consent question (default: quote, publish, consent, zitieren, veröffentlichen …) |
+| `invitationLetterTemplateId` | Optional: Google Doc used as invitation letter template (can also be chosen in Settings) |
+| `invitationLetterSigners` | Optional: the two default signers of invitation letters — names, first names or emails of Salesforce users |
 | `knowledgeBaseURL` | Default knowledge base (Google Doc) for the email assistant |
 | `googleChatSpace` | Optional: link to the team's Google Chat space (can also be picked in the app's Settings) |
 | `geminiSponsorKeySuffix` | Optional: last characters of a sponsored Gemini API key. With that key the footer says "… AI tokens sponsored by" the maintainer; any other key shows "Custom Gemini AI key applied · … tokens used". The token count is the lifetime total on that Mac |

@@ -94,8 +94,8 @@ public final class GoogleClient: @unchecked Sendable {
     }
 
     @discardableResult
-    private func call(_ method: String, _ url: String, json: Any? = nil, body: Data? = nil,
-                      contentType: String? = nil, retry: Bool = true, attempt: Int = 0) async throws -> Any {
+    func call(_ method: String, _ url: String, json: Any? = nil, body: Data? = nil,
+              contentType: String? = nil, retry: Bool = true, attempt: Int = 0) async throws -> Any {
         if accessToken == nil { try await refresh() }
         var req = URLRequest(url: URL(string: url)!)
         req.httpMethod = method
@@ -122,6 +122,19 @@ public final class GoogleClient: @unchecked Sendable {
     /// Google's per-minute quota errors (429, or 403 "Quota exceeded" / "rateLimitExceeded").
     static func isRateLimit(_ e: APIError) -> Bool {
         e.status == 429 || (e.status == 403 && ["Quota exceeded", "rateLimitExceeded", "userRateLimitExceeded"].contains { e.body.contains($0) })
+    }
+
+    /// GET that returns the raw bytes (file exports, e.g. a Doc as PDF).
+    func data(_ url: String, retry: Bool = true) async throws -> Data {
+        if accessToken == nil { try await refresh() }
+        var req = URLRequest(url: URL(string: url)!)
+        req.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
+        do {
+            return try await HTTP.send(req, service: "Google")
+        } catch let e as APIError where e.status == 401 && retry {
+            try await refresh()
+            return try await data(url, retry: false)
+        }
     }
 
     private static func q(_ s: String) -> String {

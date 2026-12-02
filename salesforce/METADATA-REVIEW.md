@@ -32,7 +32,7 @@ Access to the study tour fields used by the Fulbright Study Tours app. Assign to
 
 | Field | Read | Edit |
 |---|---|---|
-| `Activity.Study_Tour_Phase__c` | ✓ | ✓ |
+| `Task.Study_Tour_Phase__c`, `Event.Study_Tour_Phase__c` | ✓ | ✓ |
 | `Campaign.Agenda_Document__c` | ✓ | ✓ |
 | `Campaign.Drive_Folder__c` | ✓ | ✓ |
 | `Campaign.Feedback_Form__c` | ✓ | ✓ |

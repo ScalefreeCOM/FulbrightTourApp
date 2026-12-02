@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Invitation_Letter_Checked__c</fullName>
+    <label>Invitation Letter Addressee Checked</label>
+    <description>When a team member confirmed that the addressee currently holds the office.</description>
+    <inlineHelpText>Date the addressee was confirmed to be currently in office.</inlineHelpText>
+    <type>DateTime</type>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+</CustomField>

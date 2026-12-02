@@ -246,6 +246,7 @@ struct HostsTools: View {
             }
         }
         .task(id: state.tour.campaignId) { if state.hostVisits.isEmpty && state.salesforceConnected { state.loadHostVisits() } }
+        InvitationLettersCard()
     }
 }
 

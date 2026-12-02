@@ -9,6 +9,51 @@
         <editable>true</editable>
     </fieldPermissions>
     <fieldPermissions>
+        <field>Opportunity.Invitation_Letter_Addressee__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Opportunity.Invitation_Letter_Checked__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Campaign.Invitation_Letter_Signer_1__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Campaign.Invitation_Letter_Signer_2__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Opportunity.Invitation_Letter_Signing_Id__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Opportunity.Invitation_Letter_Status__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Opportunity.Invitation_Letter__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>User.Signature_Role__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>User.Sponsoring_Organization__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
         <field>Lead.Dietary_Needs__c</field>
         <readable>true</readable>
         <editable>true</editable>
@@ -64,7 +109,12 @@
         <editable>true</editable>
     </fieldPermissions>
     <fieldPermissions>
-        <field>Activity.Study_Tour_Phase__c</field>
+        <field>Event.Study_Tour_Phase__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Task.Study_Tour_Phase__c</field>
         <readable>true</readable>
         <editable>true</editable>
     </fieldPermissions>

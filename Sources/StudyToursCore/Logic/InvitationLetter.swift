@@ -1,0 +1,471 @@
+import Foundation
+
+/// Invitation letters: per host visit (Opportunity) a letter in which the host institution invites the study tour.
+///
+/// Workflow: check the addressee (a VIP of the visit, currently in office) → create the Google Doc from the template
+/// in the tour folder's letters sub-folder (placeholders filled, sample text adapted) → team review in Google Docs →
+/// accept → PandaDoc for the two signers → signed PDF next to the Doc in Drive and attached to the Opportunity.
+/// The state lives on the Opportunity (fields `hostVisit.letter*`), so the whole team sees it.
+public enum InvitationLetter {
+
+    // MARK: Status
+
+    public enum Status: String, CaseIterable, Sendable, Codable {
+        case none, draft, inReview, accepted, sentForSignature, signed
+
+        /// Picklist value on the Opportunity ("" = no letter yet).
+        public var salesforceValue: String {
+            switch self {
+            case .none: return ""
+            case .draft: return "Draft"
+            case .inReview: return "In review"
+            case .accepted: return "Accepted"
+            case .sentForSignature: return "Sent for signature"
+            case .signed: return "Signed"
+            }
+        }
+
+        public static let picklistValues = allCases.filter { $0 != .none }.map(\.salesforceValue)
+
+        public init(salesforceValue v: String?) {
+            let t = (v ?? "").trimmingCharacters(in: .whitespaces)
+            self = Self.allCases.first { $0 != .none && $0.salesforceValue.caseInsensitiveCompare(t) == .orderedSame } ?? .none
+        }
+
+        public var label: String { self == .none ? "No letter yet" : salesforceValue }
+
+        /// Steps shown on the card, in order.
+        public static let steps: [Status] = [.draft, .inReview, .accepted, .sentForSignature, .signed]
+        public var stepIndex: Int { Self.steps.firstIndex(of: self) ?? -1 }
+    }
+
+    // MARK: People
+
+    /// A VIP contact of the visit who could receive the letter.
+    public struct Addressee: Identifiable, Hashable, Sendable {
+        public var id: String            // Contact Id
+        public var name: String
+        public var firstName: String = ""
+        public var lastName: String = ""
+        public var salutation: String = ""
+        public var title: String = ""
+        public var greeting: String = ""
+        public var email: String = ""
+        public var accountId: String?
+        public var accountName: String = ""
+        public var lastModified: Date?
+        public var isPrimary = false
+
+        public init(id: String, name: String) { self.id = id; self.name = name }
+    }
+
+    /// A teammate who signs: role (e.g. "Executive Director") and sponsoring organization come from the User record.
+    public struct Signer: Identifiable, Hashable, Sendable {
+        public var id: String            // User Id
+        public var name: String
+        public var email: String
+        public var role: String = ""
+        public var organization: String = ""
+
+        public init(id: String, name: String, email: String, role: String = "", organization: String = "") {
+            self.id = id; self.name = name; self.email = email; self.role = role; self.organization = organization
+        }
+
+        public var firstName: String { name.split(separator: " ").dropLast().joined(separator: " ").nilIfEmpty ?? name }
+        public var lastName: String { name.split(separator: " ").count > 1 ? String(name.split(separator: " ").last!) : "" }
+    }
+
+    /// Letter state stored on the Opportunity.
+    public struct Record: Hashable, Sendable {
+        public var status: Status = .none
+        public var documentURL: String = ""
+        public var addresseeId: String?
+        public var signingId: String = ""
+        public var addresseeCheckedAt: Date?
+        public init() {}
+
+        public var documentId: String? { DriveStructure.id(from: documentURL) }
+    }
+
+    // MARK: Addressee check
+
+    /// Words that suggest the person no longer holds the office (English and German).
+    static let formerPatterns = [
+        #"\bformer\b"#, #"\bex[- ]"#, #"\bretired\b"#, #"\bemerit"#, #"\bpast\b"#, #"\buntil\b"#, #"\bthen\b"#,
+        #"\behemalig"#, #"\bfrüher"#, #"\bvormalig"#, #"\ba\.\s?d\."#, #"\bi\.\s?r\."#, #"\bbis\s+\d{4}"#, #"\bausgeschieden"#,
+    ]
+    /// Words that suggest a temporary or not yet official role.
+    static let provisionalPatterns = [#"\bacting\b"#, #"\binterim\b"#, #"\bdesignate\b"#, #"\bkommissarisch"#, #"\bdesigniert"#, #"\bdesignated\b"#]
+
+    public enum Concern: Hashable, Sendable {
+        case noAddressee, severalVIPs(Int), formerTitle(String), provisionalTitle(String), noTitle, noGreeting
+        case otherOrganization(String), stale(Date)
+
+        /// Blocks creating the letter until resolved (others only need the user's confirmation).
+        public var isBlocking: Bool {
+            switch self { case .noAddressee: return true; default: return false }
+        }
+
+        public var message: String {
+            switch self {
+            case .noAddressee: return "No VIP contact is linked to this visit — add the official as contact role with VIP ticked."
+            case .severalVIPs(let n): return "\(n) VIP contacts on this visit — make sure you picked the person who should receive the letter."
+            case .formerTitle(let t): return "The title “\(t)” suggests a former office holder — the letter must go to the person currently in office."
+            case .provisionalTitle(let t): return "The title “\(t)” is acting/interim — check whether the letter should go to this person."
+            case .noTitle: return "No title on the contact — the letter needs the official's current position."
+            case .noGreeting: return "No greeting (salutation) on the contact."
+            case .otherOrganization(let o): return "The contact belongs to “\(o)”, not to the visited organization."
+            case .stale(let d): return "Contact not updated since \(d.formatted(date: .abbreviated, time: .omitted)) — positions change; check that it is still current."
+            }
+        }
+    }
+
+    /// Things to double-check before the letter goes to this person (e.g. a former ambassador still marked VIP).
+    public static func concerns(for a: Addressee?, vipCount: Int, visitAccountId: String?, now: Date = Date(),
+                                staleAfterDays: Int = 365) -> [Concern] {
+        guard let a else { return [.noAddressee] }
+        var out: [Concern] = []
+        if vipCount > 1 { out.append(.severalVIPs(vipCount)) }
+        let title = a.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let haystack = "\(title) \(a.salutation)".lowercased()
+        if title.isEmpty { out.append(.noTitle) }
+        if formerPatterns.contains(where: { haystack.range(of: $0, options: .regularExpression) != nil }) {
+            out.append(.formerTitle(title.isEmpty ? a.salutation : title))
+        } else if provisionalPatterns.contains(where: { haystack.range(of: $0, options: .regularExpression) != nil }) {
+            out.append(.provisionalTitle(title))
+        }
+        if a.greeting.trimmingCharacters(in: .whitespaces).isEmpty { out.append(.noGreeting) }
+        if let v = visitAccountId, let c = a.accountId, !v.isEmpty, !c.isEmpty, v.prefix(15) != c.prefix(15) {
+            out.append(.otherOrganization(a.accountName))
+        }
+        if let m = a.lastModified, let limit = Calendar.current.date(byAdding: .day, value: -staleAfterDays, to: now), m < limit {
+            out.append(.stale(m))
+        }
+        return out
+    }
+
+    /// The addressee proposed for a visit: the one saved on the Opportunity, else the primary VIP, else the first.
+    public static func proposedAddressee(_ vips: [Addressee], saved: String?) -> Addressee? {
+        if let saved, let a = vips.first(where: { $0.id.prefix(15) == saved.prefix(15) }) { return a }
+        return vips.first(where: \.isPrimary) ?? vips.first
+    }
+
+    /// The default signers: the ones chosen in Settings, else users whose name or email matches the config file's
+    /// default signers (in that order), else nobody.
+    public static func defaultSigners(users: [Signer], preferredIds: [String], names: [String]) -> [Signer] {
+        var out: [Signer] = []
+        for id in preferredIds where !id.isEmpty {
+            if let u = users.first(where: { $0.id.prefix(15) == id.prefix(15) }), !out.contains(u) { out.append(u) }
+        }
+        if out.count < 2 {
+            for n in names {
+                let key = fold(n)
+                guard !key.isEmpty, let u = users.first(where: { u in
+                    fold(u.email) == key || fold(u.name) == key || fold(u.name).hasPrefix(key + " ")
+                }), !out.contains(u) else { continue }
+                out.append(u)
+                if out.count == 2 { break }
+            }
+        }
+        return Array(out.prefix(2))
+    }
+
+    /// Lower-cased, without diacritics ("György" = "gyorgy").
+    static func fold(_ s: String) -> String {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: AI prompts
+
+    public struct AICheck: Decodable, Hashable, Sendable {
+        /// "current", "former" or "unclear".
+        public var status: String
+        public var explanation: String
+        public var currentHolder: String?
+        enum CodingKeys: String, CodingKey { case status, explanation, currentHolder = "current_holder" }
+        public var isCurrent: Bool { status.lowercased() == "current" }
+    }
+
+    /// Asks the AI whether the addressee still holds the office (from its knowledge — it may be outdated).
+    public static func checkPrompt(_ a: Addressee, organization: String, today: Date = Date()) -> (system: String, prompt: String) {
+        let system = """
+        You help a study tour team address official invitation letters correctly. Answer only from what you know; \
+        say "unclear" if you are not sure. Never guess a name. Reply with JSON only: \
+        {"status": "current" | "former" | "unclear", "explanation": "one or two sentences", "current_holder": "name or empty"}
+        """
+        let prompt = """
+        Today is \(isoDay(today)). Does this person currently hold this position?
+        Name: \(a.name)
+        Position: \(a.title.isEmpty ? "(unknown)" : a.title)
+        Organization: \(organization.isEmpty ? a.accountName : organization)
+        If someone else holds the position now (e.g. a new ambassador or minister), say "former" and name the current holder.
+        """
+        return (system, prompt)
+    }
+
+    public static func parseCheck(_ text: String) -> AICheck? { Assistant.decode(AICheck.self, from: text) }
+
+    struct AdaptedBody: Decodable { var body: String }
+
+    /// Adapts the sample text to one visit. Placeholders ({{…}}) are kept so they are filled afterwards.
+    public static func bodyPrompt(sample: String, values: [String: String], notes: String = "") -> (system: String, prompt: String) {
+        let system = """
+        You adapt the sample text of an official invitation letter. A host institution invites a study tour group; \
+        the letter is signed by two representatives of the sponsoring organizations. Keep the language, register, \
+        structure and length of the sample. Only change what must fit this visit: the institution, the addressee, \
+        the date and the purpose. Do not invent facts, names, numbers or promises that are not given. Keep every \
+        placeholder in double curly braces (e.g. {{organization}}) exactly as written. No greeting line and no \
+        signature (the template has them). Reply with JSON only: {"body": "the adapted text"} — paragraphs separated by \\n\\n.
+        """
+        let facts = values.filter { !$0.value.isEmpty && !$0.key.hasPrefix("signature") && $0.key != "body" }
+            .sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+        var prompt = "FACTS ABOUT THIS VISIT:\n\(facts)\n\nSAMPLE TEXT:\n\(sample.prefix(8000))"
+        if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { prompt += "\n\nNOTES FROM THE TEAM:\n\(notes.prefix(2000))" }
+        return (system, prompt)
+    }
+
+    public static func parseBody(_ text: String) -> String? {
+        Assistant.decode(AdaptedBody.self, from: text)?.body.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    }
+
+    // MARK: Placeholders
+
+    public struct Context: Sendable {
+        public var tourName: String
+        public var city: String
+        public var tourStart: Date
+        public var tourEnd: Date
+        public var visit: HostVisit
+        public var addressee: Addressee
+        public var address: String
+        public var signers: [Signer]
+        public var body: String
+        public var date: Date
+
+        public init(tourName: String, city: String, tourStart: Date, tourEnd: Date, visit: HostVisit, addressee: Addressee,
+                    address: String, signers: [Signer], body: String, date: Date = Date()) {
+            self.tourName = tourName; self.city = city; self.tourStart = tourStart; self.tourEnd = tourEnd; self.visit = visit
+            self.addressee = addressee; self.address = address; self.signers = signers; self.body = body; self.date = date
+        }
+    }
+
+    /// PandaDoc recipient roles (no underscores allowed when the file uses field tags).
+    public static let signerRoles = ["signer1", "signer2"]
+
+    /// PandaDoc field tag for a signature: PandaDoc puts the signature box where this text is in the PDF.
+    public static func signatureTag(_ index: Int) -> String { "[signature:\(signerRoles[index])________________________]" }
+
+    /// Placeholder → value. Keys without braces.
+    public static func values(_ c: Context) -> [String: String] {
+        let en = formatter("en_GB", "d MMMM yyyy"), de = formatter("de_DE", "d. MMMM yyyy")
+        let time = formatter("de_DE", "HH:mm")
+        var v: [String: String] = [
+            "date": en.string(from: c.date), "date_de": de.string(from: c.date),
+            "tour": c.tourName, "city": c.city, "dates": dateRange(c.tourStart, c.tourEnd),
+            "organization": c.visit.organization.isEmpty ? c.addressee.accountName : c.visit.organization,
+            "address": c.address,
+            "recipient_name": c.addressee.name, "recipient_first_name": c.addressee.firstName,
+            "recipient_last_name": c.addressee.lastName, "recipient_salutation": c.addressee.salutation,
+            "recipient_title": c.addressee.title, "greeting": c.addressee.greeting,
+            "visit_date": c.visit.visitStart.map(en.string(from:)) ?? "",
+            "visit_date_de": c.visit.visitStart.map(de.string(from:)) ?? "",
+            "visit_time": c.visit.visitStart.map { s in time.string(from: s) + (c.visit.visitEnd.map { "–" + time.string(from: $0) } ?? "") } ?? "",
+            "visit_location": c.visit.location,
+            "body": c.body,
+        ]
+        for i in 0..<2 {
+            let s = i < c.signers.count ? c.signers[i] : nil
+            v["signer\(i + 1)_name"] = s?.name ?? ""
+            v["signer\(i + 1)_role"] = s?.role ?? ""
+            v["signer\(i + 1)_organization"] = s?.organization ?? ""
+            v["signature\(i + 1)"] = signatureTag(i)
+        }
+        return v
+    }
+
+    /// Placeholders still in the text after filling (e.g. typos in the template).
+    public static func unfilledPlaceholders(in text: String) -> [String] {
+        let r = try! Regex(#"\{\{\s*[A-Za-z0-9_]+\s*\}\}"#)
+        var seen = Set<String>()
+        return text.matches(of: r).map { String(text[$0.range]) }.filter { seen.insert($0).inserted }
+    }
+
+    /// Signature block appended when the template has no {{signature1}} placeholder.
+    public static func signatureBlock(_ signers: [Signer]) -> String {
+        var s = "\n\n"
+        for i in 0..<2 {
+            s += "{{signature\(i + 1)}}\n{{signer\(i + 1)_name}}\n{{signer\(i + 1)_role}}\n{{signer\(i + 1)_organization}}\n\n"
+        }
+        return s
+    }
+
+    /// Google Docs batchUpdate requests: optional signature block, then {{body}} first (it may contain
+    /// placeholders itself), then every other placeholder.
+    public static func fillRequests(values: [String: String], documentText: String) -> [[String: Any]] {
+        var r: [[String: Any]] = []
+        if !documentText.contains("{{signature1}}") {
+            r.append(["insertText": ["endOfSegmentLocation": [String: Any](), "text": signatureBlock([])]])
+        }
+        func replace(_ key: String, _ value: String) -> [String: Any] {
+            ["replaceAllText": ["containsText": ["text": "{{\(key)}}", "matchCase": true], "replaceText": value]]
+        }
+        if let b = values["body"] { r.append(replace("body", b)) }
+        for (k, v) in values.sorted(by: { $0.key < $1.key }) where k != "body" { r.append(replace(k, v)) }
+        return r
+    }
+
+    /// Text runs of a Google Doc (body, tables) with their start index — Docs indexes count UTF-16 code units.
+    static func textRuns(_ document: [String: Any]) -> [(start: Int, text: String)] {
+        var out: [(Int, String)] = []
+        func walk(_ content: [[String: Any]]) {
+            for el in content {
+                if let p = el["paragraph"] as? [String: Any] {
+                    for e in p["elements"] as? [[String: Any]] ?? [] {
+                        if let tr = e["textRun"] as? [String: Any], let t = tr["content"] as? String, let s = e["startIndex"] as? Int {
+                            out.append((s, t))
+                        }
+                    }
+                }
+                if let t = el["table"] as? [String: Any] {
+                    for row in t["tableRows"] as? [[String: Any]] ?? [] {
+                        for cell in row["tableCells"] as? [[String: Any]] ?? [] { walk(cell["content"] as? [[String: Any]] ?? []) }
+                    }
+                }
+            }
+        }
+        let body = (document["body"] as? [String: Any])
+            ?? (((document["tabs"] as? [[String: Any]])?.first?["documentTab"] as? [String: Any])?["body"] as? [String: Any])
+        walk(body?["content"] as? [[String: Any]] ?? [])
+        return out
+    }
+
+    /// Plain text of a Doc (from its runs).
+    public static func plainText(_ document: [String: Any]) -> String { textRuns(document).map(\.text).joined() }
+
+    /// Makes the PandaDoc signature tags white, so they are invisible in the Doc and the PDF but still read by PandaDoc.
+    public static func hideTagRequests(_ document: [String: Any]) -> [[String: Any]] {
+        let tag = try! Regex(#"\[signature:[a-z0-9]+_*\]"#)
+        var out: [[String: Any]] = []
+        for run in textRuns(document) {
+            for m in run.text.matches(of: tag) {
+                let start = run.start + run.text[..<m.range.lowerBound].utf16.count
+                let end = start + run.text[m.range].utf16.count
+                out.append(["updateTextStyle": [
+                    "range": ["startIndex": start, "endIndex": end],
+                    "textStyle": ["foregroundColor": ["color": ["rgbColor": ["red": 1, "green": 1, "blue": 1]]]],
+                    "fields": "foregroundColor",
+                ] as [String: Any]])
+            }
+        }
+        return out
+    }
+
+    /// Roles whose signature tag is missing in the text (someone deleted it during review).
+    public static func missingSignatureTags(in text: String) -> [String] {
+        signerRoles.filter { !text.contains("[signature:\($0)") }
+    }
+
+    // MARK: Names
+
+    public static func documentName(program: String, organization: String) -> String {
+        "\(program) – Invitation letter – \(organization)"
+    }
+    public static func signedFileName(documentName: String) -> String { "\(documentName) (signed).pdf" }
+
+    // MARK: PandaDoc
+
+    /// `data` part of the PandaDoc "create document from file upload" request.
+    public static func pandaDocCreateData(name: String, signers: [Signer], opportunityId: String) -> [String: Any] {
+        [
+            "name": name,
+            "parse_form_fields": false,
+            "recipients": signers.prefix(2).enumerated().map { i, s in
+                ["email": s.email, "first_name": s.firstName, "last_name": s.lastName,
+                 "role": signerRoles[i], "signing_order": i + 1] as [String: Any]
+            },
+            "metadata": ["salesforce_opportunity_id": opportunityId],
+            "tags": ["invitation-letter"],
+        ]
+    }
+
+    /// Our status for a PandaDoc document status ("document.completed" …); nil = no change.
+    public static func status(fromPandaDoc s: String) -> Status? {
+        switch s {
+        case "document.completed": return .signed
+        case "document.sent", "document.viewed", "document.waiting_approval", "document.approved": return .sentForSignature
+        default: return nil
+        }
+    }
+
+    /// PandaDoc states that end the signing without a signed document.
+    public static func isStopped(pandaDoc s: String) -> Bool {
+        ["document.voided", "document.declined", "document.rejected", "document.error"].contains(s)
+    }
+
+    // MARK: Helpers
+
+    static func formatter(_ locale: String, _ format: String) -> DateFormatter {
+        let f = DateFormatter(); f.locale = Locale(identifier: locale); f.dateFormat = format
+        return f
+    }
+
+    static func isoDay(_ d: Date) -> String { formatter("en_US_POSIX", "yyyy-MM-dd").string(from: d) }
+
+    /// "12–15 May 2027" / "30 April – 3 May 2027".
+    public static func dateRange(_ a: Date, _ b: Date) -> String {
+        let cal = Calendar.current
+        let y = cal.component(.year, from: a) == cal.component(.year, from: b)
+        let m = y && cal.component(.month, from: a) == cal.component(.month, from: b)
+        if cal.isDate(a, inSameDayAs: b) { return formatter("en_GB", "d MMMM yyyy").string(from: a) }
+        if m { return formatter("en_GB", "d").string(from: a) + "–" + formatter("en_GB", "d MMMM yyyy").string(from: b) }
+        if y { return formatter("en_GB", "d MMMM").string(from: a) + " – " + formatter("en_GB", "d MMMM yyyy").string(from: b) }
+        return formatter("en_GB", "d MMMM yyyy").string(from: a) + " – " + formatter("en_GB", "d MMMM yyyy").string(from: b)
+    }
+
+    /// Multi-line postal address from Account billing fields.
+    public static func postalAddress(street: String, postalCode: String, city: String, country: String) -> String {
+        let cityLine = [postalCode, city].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+        return [street.trimmingCharacters(in: .whitespacesAndNewlines), cityLine, country.trimmingCharacters(in: .whitespaces)]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+/// Settings of the invitation letters (this Mac). Template and default signers fall back to the config file.
+public struct InvitationLetterSettings: Codable, Hashable, Sendable {
+    /// Google Doc copied for each letter (placeholders such as {{recipient_name}}, {{body}}, {{signature1}}).
+    public var templateId: String = ""
+    public var templateName: String = ""
+    /// Sample letter text, adapted per visit by the AI and put where the template has {{body}}.
+    public var sampleText: String = ""
+    /// Sub-folder of the tour folder for the letters and the signed PDFs.
+    public var folderName: String = "Invitation letters"
+    /// User Ids of the default signers (in order).
+    public var defaultSignerIds: [String] = []
+    /// Let the AI adapt the sample text to the visit (otherwise the sample is used as it is).
+    public var adaptWithAI = true
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = InvitationLetterSettings()
+        templateId = try c.decodeIfPresent(String.self, forKey: .templateId) ?? d.templateId
+        templateName = try c.decodeIfPresent(String.self, forKey: .templateName) ?? d.templateName
+        sampleText = try c.decodeIfPresent(String.self, forKey: .sampleText) ?? d.sampleText
+        folderName = try c.decodeIfPresent(String.self, forKey: .folderName) ?? d.folderName
+        defaultSignerIds = try c.decodeIfPresent([String].self, forKey: .defaultSignerIds) ?? d.defaultSignerIds
+        adaptWithAI = try c.decodeIfPresent(Bool.self, forKey: .adaptWithAI) ?? d.adaptWithAI
+    }
+
+    /// The template in use: chosen in Settings, else the config file.
+    public var effectiveTemplateId: String {
+        templateId.isEmpty ? AppConfig.current.invitationLetterTemplateId : templateId
+    }
+    public var effectiveFolderName: String {
+        let f = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return f.isEmpty ? "Invitation letters" : f
+    }
+}

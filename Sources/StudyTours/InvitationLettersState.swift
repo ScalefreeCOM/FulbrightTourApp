@@ -1,0 +1,330 @@
+import SwiftUI
+import StudyToursCore
+
+/// Invitation letters of the selected tour (in memory; the state itself is stored on the Opportunities).
+struct LetterState {
+    /// Program the data below belongs to.
+    var loadedFor = ""
+    var records: [String: InvitationLetter.Record] = [:]
+    /// VIP contacts per Opportunity.
+    var addressees: [String: [InvitationLetter.Addressee]] = [:]
+    /// Addressee picked on the card (Contact Id), per Opportunity.
+    var chosenAddressee: [String: String] = [:]
+    /// Users who can sign.
+    var users: [InvitationLetter.Signer] = []
+    /// The program's two signers (User Ids on the Campaign; empty = not chosen yet). Same for every letter of the program.
+    var programSignerIds: [String] = []
+    /// Role / organization typed on the card for the program's signers (not saved on the user record), per User Id.
+    var signerEdits: [String: InvitationLetter.Signer] = [:]
+    /// AI answer per Contact Id.
+    var aiChecks: [String: InvitationLetter.AICheck] = [:]
+    /// Last PandaDoc status per Opportunity.
+    var pandaStatus: [String: String] = [:]
+    /// Open review comments per Opportunity (shown before accepting).
+    var openComments: [String: [String]] = [:]
+    /// Team notes for the AI when adapting the text, per Opportunity.
+    var notes: [String: String] = [:]
+    /// Letter fields missing on Opportunity (state cannot be saved until created).
+    var missingFields: [String] = []
+
+    func record(_ id: String) -> InvitationLetter.Record { records[id] ?? .init() }
+
+    func addressee(for visitId: String) -> InvitationLetter.Addressee? {
+        let vips = addressees[visitId] ?? []
+        if let c = chosenAddressee[visitId], let a = vips.first(where: { $0.id == c }) { return a }
+        return InvitationLetter.proposedAddressee(vips, saved: records[visitId]?.addresseeId)
+    }
+
+    /// The addressee was confirmed for exactly the person currently picked.
+    func addresseeConfirmed(_ visitId: String) -> Bool {
+        let r = record(visitId)
+        guard r.addresseeCheckedAt != nil, let saved = r.addresseeId, let a = addressee(for: visitId) else { return false }
+        return saved.prefix(15) == a.id.prefix(15)
+    }
+}
+
+extension AppState {
+
+    var letterTemplateId: String { settings.letters.effectiveTemplateId }
+
+    /// The program's signers are saved on the program (otherwise the defaults are only proposed).
+    var programSignersSaved: Bool { letters.programSignerIds.filter { !$0.isEmpty }.count == 2 }
+
+    /// Signers of all letters of the program: the two on the program, else the defaults (Settings, config file).
+    /// Role and organization typed on the card replace the user record's values.
+    var letterSigners: [InvitationLetter.Signer] {
+        let saved = letters.programSignerIds.compactMap { id in letters.users.first { $0.id.prefix(15) == id.prefix(15) } }
+        let base = saved.count == 2 ? saved
+            : InvitationLetter.defaultSigners(users: letters.users, preferredIds: settings.letters.defaultSignerIds,
+                                              names: AppConfig.current.invitationLetterSigners)
+        return base.map { letters.signerEdits[$0.id] ?? $0 }
+    }
+
+    /// Picks a signer of the program and saves both on the program (Campaign).
+    func setProgramSigner(index: Int, userId: String) {
+        var ids = letterSigners.map(\.id)
+        while ids.count <= index { ids.append("") }
+        ids[index] = userId
+        saveProgramSigners(ids)
+    }
+
+    /// Saves the proposed signers on the program.
+    func saveProgramSigners(_ ids: [String]? = nil) {
+        let ids = ids ?? letterSigners.map(\.id)
+        let cid = tour.campaignId
+        run("Saving the program's signers…") {
+            try await self.salesforce.setProgramLetterSigners(programId: cid, userIds: ids)
+            self.letters.programSignerIds = ids
+        }
+    }
+
+    func editLetterSigner(index: Int, role: String? = nil, organization: String? = nil) {
+        let s = letterSigners
+        guard index < s.count else { return }
+        var e = s[index]
+        if let role { e.role = role }
+        if let organization { e.organization = organization }
+        letters.signerEdits[e.id] = e
+    }
+
+    // MARK: Loading
+
+    func loadLetters(force: Bool = false) {
+        guard salesforceConnected, !tour.campaignId.isEmpty else { return }
+        if !force && letters.loadedFor == tour.campaignId { return }
+        let cid = tour.campaignId
+        run("Loading invitation letters…") {
+            if self.hostVisits.isEmpty { self.hostVisits = try await self.salesforce.hostVisits(programId: cid) }
+            let ids = self.hostVisits.map(\.id)
+            var l = LetterState()
+            l.loadedFor = cid
+            l.missingFields = (try? await self.salesforce.missingLetterFields()) ?? []
+            l.records = try await self.salesforce.invitationLetters(opportunityIds: ids)
+            l.addressees = try await self.salesforce.letterAddressees(opportunityIds: ids)
+            l.users = try await self.salesforce.letterSigners()
+            l.programSignerIds = (try? await self.salesforce.programLetterSigners(programId: cid)) ?? []
+            // keep what was picked/typed on the cards
+            l.chosenAddressee = self.letters.chosenAddressee; l.signerEdits = self.letters.signerEdits
+            l.aiChecks = self.letters.aiChecks; l.notes = self.letters.notes; l.pandaStatus = self.letters.pandaStatus
+            self.letters = l
+            // letters out for signature: ask PandaDoc whether they are signed
+            if self.pandaDoc.isConfigured {
+                for v in self.hostVisits where l.records[v.id]?.status == .sentForSignature {
+                    try? await self.checkSignature(v)
+                }
+            }
+        }
+    }
+
+    private func reloadLetter(_ visitId: String) async throws {
+        if let r = try await salesforce.invitationLetters(opportunityIds: [visitId])[visitId] { letters.records[visitId] = r }
+    }
+
+    // MARK: 1 Addressee check
+
+    /// Asks the AI whether the addressee still holds the office (knowledge only; may be outdated).
+    func aiCheckAddressee(_ visit: HostVisit) {
+        guard let a = letters.addressee(for: visit.id) else { return }
+        run("Checking \(a.name) with \(ai.name)…") {
+            guard self.ai.isConfigured else { throw AppError("No AI key — add one in Settings → AI assistant.") }
+            let p = InvitationLetter.checkPrompt(a, organization: visit.organization)
+            let text = try await self.ai.generate(system: p.system, prompt: p.prompt, json: true, temperature: 0)
+            guard let c = InvitationLetter.parseCheck(text) else { throw AppError("\(self.ai.name) gave no usable answer — check the person yourself.") }
+            self.letters.aiChecks[a.id] = c
+        }
+    }
+
+    /// The user confirmed that the picked VIP currently holds the office → saved on the Opportunity.
+    func confirmAddressee(_ visit: HostVisit) {
+        guard let a = letters.addressee(for: visit.id) else { return }
+        run("Saving the addressee…") {
+            try await self.salesforce.updateLetter(opportunityId: visit.id, [
+                "letterAddressee": a.id, "letterAddresseeChecked": ISO8601DateFormatter().string(from: Date()),
+            ])
+            try await self.reloadLetter(visit.id)
+            self.flash("\(a.name) confirmed as addressee")
+        }
+    }
+
+    // MARK: 2 Create the Google Doc
+
+    func createLetter(_ visit: HostVisit) {
+        run("Creating the invitation letter for \(visit.organization)…") { try await self.makeLetter(visit) }
+    }
+
+    private func makeLetter(_ visit: HostVisit) async throws {
+        guard letters.missingFields.isEmpty else {
+            throw AppError("Create the invitation-letter fields first (Settings → Salesforce → missing fields).")
+        }
+        guard letters.addresseeConfirmed(visit.id), let addressee = letters.addressee(for: visit.id) else {
+            throw AppError("Confirm the addressee first — it must be the person currently in office.")
+        }
+        let template = letterTemplateId
+        guard !template.isEmpty else { throw AppError("No letter template chosen — choose the Google Doc in Settings → Templates.") }
+        guard !tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
+        let signers = letterSigners
+        guard signers.count == 2, signers[0].id != signers[1].id else { throw AppError("Choose the program's two signers (different people).") }
+        if !programSignersSaved {
+            try await salesforce.setProgramLetterSigners(programId: tour.campaignId, userIds: signers.map(\.id))
+            letters.programSignerIds = signers.map(\.id)
+        }
+
+        let sample = settings.letters.sampleText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let templateText = InvitationLetter.plainText(try await google.document(template))
+        if !sample.isEmpty && !templateText.contains("{{body}}") {
+            throw AppError("The template has no {{body}} placeholder — add it where the letter text goes (or clear the sample text in Settings).")
+        }
+        var address = ""
+        if let acc = visit.accountId, !acc.isEmpty { address = try await salesforce.postalAddress(accountId: acc) }
+        var ctx = InvitationLetter.Context(tourName: tour.name, city: tour.city, tourStart: tour.startDate, tourEnd: tour.endDate,
+                                           visit: visit, addressee: addressee, address: address, signers: signers, body: sample)
+        if !sample.isEmpty, settings.letters.adaptWithAI, ai.isConfigured {
+            busy = "Adapting the letter text with \(ai.name)…"
+            let p = InvitationLetter.bodyPrompt(sample: sample, values: InvitationLetter.values(ctx), notes: letters.notes[visit.id] ?? "")
+            if let text = try? await ai.generate(system: p.system, prompt: p.prompt, json: true, temperature: 0.3),
+               let body = InvitationLetter.parseBody(text) {
+                ctx.body = body
+            } else {
+                flash("\(ai.name) could not adapt the text — the sample text is used; adjust it in Google Docs")
+            }
+        }
+        busy = "Creating the Google Doc…"
+        let folder = try await google.subfolder(named: settings.letters.effectiveFolderName, in: tour.driveFolderId)
+        let name = InvitationLetter.documentName(program: tour.name, organization: visit.organization.isEmpty ? visit.name : visit.organization)
+        let doc = try await google.copyFile(template, name: name, parent: folder)
+        try await google.updateDocument(doc, requests: InvitationLetter.fillRequests(values: InvitationLetter.values(ctx), documentText: templateText))
+        let filled = try await google.document(doc)
+        try await google.updateDocument(doc, requests: InvitationLetter.hideTagRequests(filled))
+        try await salesforce.updateLetter(opportunityId: visit.id, [
+            "letterStatus": InvitationLetter.Status.draft.salesforceValue, "letterDocument": DriveStructure.docURL(doc),
+            "letterSigningId": nil,
+        ])
+        try await reloadLetter(visit.id)
+        let open = InvitationLetter.unfilledPlaceholders(in: InvitationLetter.plainText(filled))
+        flash(open.isEmpty ? "Letter created — review it in Google Docs" : "Letter created; not filled: \(open.joined(separator: ", "))")
+        if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
+    }
+
+    // MARK: 3 Review and accept
+
+    private func setLetterStatus(_ visit: HostVisit, _ s: InvitationLetter.Status, extra: [String: Any?] = [:]) async throws {
+        var v = extra
+        v["letterStatus"] = s.salesforceValue
+        try await salesforce.updateLetter(opportunityId: visit.id, v)
+        try await reloadLetter(visit.id)
+    }
+
+    /// Marks the letter "in review" and puts a review request into the team chat composer (sent by the user).
+    func requestLetterReview(_ visit: HostVisit) {
+        let url = letters.record(visit.id).documentURL
+        run("Setting the letter to review…") {
+            try await self.setLetterStatus(visit, .inReview)
+            self.shareToTeam("Please review the invitation letter to \(visit.organization) (\(self.tour.name)) — comments and suggestions directly in the Doc: \(url)")
+            self.flash("In review — the request is in the team chat box, press Send there")
+        }
+    }
+
+    /// Loads the open comments of the letter (shown before accepting).
+    func loadLetterComments(_ visit: HostVisit) {
+        guard let doc = letters.record(visit.id).documentId else { return }
+        run("Checking review comments…") { self.letters.openComments[visit.id] = try await self.google.openComments(doc) }
+    }
+
+    func acceptLetter(_ visit: HostVisit) {
+        run("Accepting the letter…") {
+            try await self.setLetterStatus(visit, .accepted)
+            self.flash("Letter accepted — ready to send for signature")
+        }
+    }
+
+    /// Back to draft (e.g. after a change was requested, or a signing was declined in PandaDoc).
+    func reopenLetter(_ visit: HostVisit) {
+        run("Reopening the letter…") {
+            try await self.setLetterStatus(visit, .draft, extra: ["letterSigningId": nil])
+            self.letters.pandaStatus[visit.id] = nil
+        }
+    }
+
+    // MARK: 4 PandaDoc
+
+    func sendLetterForSignature(_ visit: HostVisit) {
+        run("Sending the letter to PandaDoc…") {
+            let rec = self.letters.record(visit.id)
+            guard rec.status == .accepted else { throw AppError("Accept the letter first.") }
+            guard let doc = rec.documentId else { throw AppError("The letter's Google Doc is not linked on the visit.") }
+            let signers = self.letterSigners
+            guard signers.count == 2, signers.allSatisfy({ !$0.email.isEmpty }) else { throw AppError("Both signers need an email address.") }
+            let text = InvitationLetter.plainText(try await self.google.document(doc))
+            let missing = InvitationLetter.missingSignatureTags(in: text)
+            if !missing.isEmpty {
+                throw AppError("The signature field for \(missing.joined(separator: " and ")) was removed from the Doc. Put \(missing.map { "{{signature\($0.last!)}}" }.joined(separator: " / ")) back where the signature goes and create the letter again, or add the tag \(InvitationLetter.signatureTag(0)) by hand.")
+            }
+            let open = InvitationLetter.unfilledPlaceholders(in: text)
+            if !open.isEmpty { throw AppError("The letter still has placeholders: \(open.joined(separator: ", ")) — fill them in the Doc first.") }
+            // an earlier attempt uploaded the PDF but failed before sending: send that document
+            var id = rec.signingId
+            if !id.isEmpty, let s = try? await self.pandaDoc.status(id), ["document.uploaded", "document.draft"].contains(s) {
+            } else {
+                let pdf = try await self.google.export(doc, mimeType: "application/pdf")
+                let name = InvitationLetter.documentName(program: self.tour.name, organization: visit.organization.isEmpty ? visit.name : visit.organization)
+                id = try await self.pandaDoc.createDocument(pdf: pdf, fileName: "\(name).pdf",
+                                                            data: InvitationLetter.pandaDocCreateData(name: name, signers: signers, opportunityId: visit.id))
+                // save the id right away, so a failure while sending can be retried without a second upload
+                try await self.salesforce.updateLetter(opportunityId: visit.id, ["letterSigningId": id])
+            }
+            self.busy = "Waiting for PandaDoc to process the PDF…"
+            try await self.pandaDoc.waitUntilDraft(id)
+            try await self.pandaDoc.send(id, subject: "Please sign: invitation letter \(visit.organization)",
+                                         message: "Please sign the invitation letter to \(visit.organization) for \(self.tour.name). \(signers[1].name) signs after \(signers[0].name).")
+            try await self.setLetterStatus(visit, .sentForSignature)
+            self.letters.pandaStatus[visit.id] = "document.sent"
+            self.flash("Sent to \(signers.map(\.name).joined(separator: " and ")) for signature")
+        }
+    }
+
+    func refreshSignature(_ visit: HostVisit) {
+        run("Checking the signature status…") { try await self.checkSignature(visit) }
+    }
+
+    /// Asks PandaDoc for the status; when signed: signed PDF next to the Doc in Drive and on the Opportunity.
+    private func checkSignature(_ visit: HostVisit) async throws {
+        let rec = letters.record(visit.id)
+        guard rec.status == .sentForSignature, !rec.signingId.isEmpty else { return }
+        let s = try await pandaDoc.status(rec.signingId)
+        letters.pandaStatus[visit.id] = s
+        guard InvitationLetter.status(fromPandaDoc: s) == .signed else { return }
+        let pdf = try await pandaDoc.download(rec.signingId)
+        let name = InvitationLetter.documentName(program: tour.name, organization: visit.organization.isEmpty ? visit.name : visit.organization)
+        let file = InvitationLetter.signedFileName(documentName: name)
+        var folder: String? = nil
+        if let doc = rec.documentId { folder = try? await google.parentFolder(of: doc) }
+        if folder == nil, !tour.driveFolderId.isEmpty {
+            folder = try await google.subfolder(named: settings.letters.effectiveFolderName, in: tour.driveFolderId)
+        }
+        _ = try await google.upload(name: file, data: pdf, mimeType: "application/pdf", parent: folder)
+        try await salesforce.attachFile(to: visit.id, title: "\(name) (signed)", fileName: file, data: pdf)
+        try await setLetterStatus(visit, .signed)
+        hostVisits = (try? await salesforce.hostVisits(programId: tour.campaignId)) ?? hostVisits
+        flash("Signed letter for \(visit.organization) saved in Drive and on the visit")
+    }
+
+    /// After the signed letter went out: the visit's stage becomes "letter sent".
+    func markLetterSent(_ visit: HostVisit) {
+        run("Updating the stage…") {
+            try await self.salesforce.setStage(opportunityId: visit.id, stage: SFMap["hostVisit.stageLetterSent"])
+            self.hostVisits = try await self.salesforce.hostVisits(programId: self.tour.campaignId)
+        }
+    }
+
+    // MARK: Signers
+
+    /// Saves role and sponsoring organization on the user record (used as default for all letters).
+    func saveSignerDefaults(_ s: InvitationLetter.Signer) {
+        run("Saving \(s.name)'s role…") {
+            try await self.salesforce.saveSignerDefaults(userId: s.id, role: s.role, organization: s.organization)
+            if let i = self.letters.users.firstIndex(where: { $0.id == s.id }) { self.letters.users[i] = s }
+            self.letters.signerEdits[s.id] = nil
+            self.flash("Saved on \(s.name)'s user record")
+        }
+    }
+}

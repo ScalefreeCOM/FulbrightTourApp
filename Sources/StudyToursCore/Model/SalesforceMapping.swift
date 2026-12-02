@@ -35,6 +35,8 @@ public enum SFMap {
             "feedbackForm": "Feedback_Form__c",
             "feedbackResponses": "Feedback_Responses__c",   // Google Sheet with the form's responses
             "feedbackReport": "Feedback_Report__c",         // report document for the association
+            // the two teammates who sign the invitation letters of all host visits of the program
+            "letterSigner1": "Invitation_Letter_Signer_1__c", "letterSigner2": "Invitation_Letter_Signer_2__c",
         ],
         "task": [              // object: Task (checklist items)
             "phase": "Study_Tour_Phase__c",
@@ -49,10 +51,18 @@ public enum SFMap {
             "stageIdentified": "Qualification", "stageLetterSent": "Needs Analysis",
             "stagesInDiscussion": ["Proposal", "Negotiation"],
             "stageConfirmed": "Closed Won", "stageDeclined": "Closed Lost",
+            // invitation letter (the host invites the tour; signed by two teammates via PandaDoc)
+            "letterStatus": "Invitation_Letter_Status__c", "letterDocument": "Invitation_Letter__c",
+            "letterAddressee": "Invitation_Letter_Addressee__c", "letterAddresseeChecked": "Invitation_Letter_Checked__c",
+            "letterSigningId": "Invitation_Letter_Signing_Id__c",
         ],
         "contact": [           // object: Contact (officials and assistants)
             "greeting": "Greeting__c",
             "vip": "VIP__c",           // checkbox: official role or the person visited (not assistants)
+        ],
+        "user": [              // object: User (teammates who sign invitation letters)
+            "signatureRole": "Signature_Role__c",                     // e.g. "Executive Director"
+            "sponsoringOrganization": "Sponsoring_Organization__c",   // sponsoring organization the signer represents
         ],
     ]
 
@@ -118,7 +128,7 @@ public enum SFMap {
     /// Custom fields the app relies on ("Object.Field"), derived from the mapping.
     public static var customFields: [(object: String, field: String)] {
         let objects = ["member": "Lead", "programMember": "CampaignMember", "program": "Campaign",
-                       "task": "Task", "hostVisit": "Opportunity", "contact": "Contact"]
+                       "task": "Task", "hostVisit": "Opportunity", "contact": "Contact", "user": "User"]
         return values.compactMap { key, v -> (String, String)? in
             guard let s = v as? String, s.hasSuffix("__c"), let g = key.split(separator: ".").first,
                   let obj = objects[String(g)] else { return nil }
