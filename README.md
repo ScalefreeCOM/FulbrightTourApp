@@ -199,10 +199,11 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    checks from the AI's knowledge whether the person still holds the office (may be outdated), and a link searches
    the web. Nothing is created until a team member confirms *I checked: currently in office*; the person and the
    date are saved on the visit.
-2. **Signers.** Two team members (Salesforce users) sign — by default the ones chosen in Settings, else
-   `invitationLetterSigners` from the config file. Their **role** and **sponsoring organization** come from two fields on
-   the user record (`Signature_Role__c`, `Sponsoring_Organization__c`); they can be changed for one letter or saved as
-   the person's default.
+2. **Signers.** Two team members (Salesforce users) sign all letters of a program; they are saved on the program
+   (`Invitation_Letter_Signer_1__c`, `Invitation_Letter_Signer_2__c`) and chosen at the top of the card. Until then the
+   app proposes the ones chosen in Settings, else `invitationLetterSigners` from the config file. Their **role** and
+   **sponsoring organization** come from two fields on the user record (`Signature_Role__c`, `Sponsoring_Organization__c`);
+   they can be changed on the card or saved on the user record.
 3. **Create the letter.** The template (a Google Doc, chosen in Settings → Templates) is copied into the tour folder's
    sub-folder **Invitation letters** (name configurable) and filled in: `{{date}}`, `{{recipient_name}}`,
    `{{recipient_title}}`, `{{greeting}}`, `{{organization}}`, `{{address}}` (the organization's billing address),

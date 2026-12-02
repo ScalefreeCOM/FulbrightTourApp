@@ -8,8 +8,6 @@
     "letterAddressee" : "Invitation_Letter_Addressee__c",
     "letterAddresseeChecked" : "Invitation_Letter_Checked__c",
     "letterDocument" : "Invitation_Letter__c",
-    "letterSigner1" : "Invitation_Letter_Signer_1__c",
-    "letterSigner2" : "Invitation_Letter_Signer_2__c",
     "letterSigningId" : "Invitation_Letter_Signing_Id__c",
     "letterStatus" : "Invitation_Letter_Status__c",
     "listDeadline" : "List_Deadline__c",
@@ -57,6 +55,8 @@
     "feedbackResponses" : "Feedback_Responses__c",
     "followUpTypeValue" : "Email",
     "knowledgeBase" : "Knowledge_Base__c",
+    "letterSigner1" : "Invitation_Letter_Signer_1__c",
+    "letterSigner2" : "Invitation_Letter_Signer_2__c",
     "studyTourTypeValue" : "Study Tour",
     "type" : "Type"
   },

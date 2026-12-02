@@ -34,6 +34,8 @@ public enum SFMap {
             "feedbackForm": "Feedback_Form__c",
             "feedbackResponses": "Feedback_Responses__c",   // Google Sheet with the form's responses
             "feedbackReport": "Feedback_Report__c",         // report document for the association
+            // the two teammates who sign the invitation letters of all host visits of the program
+            "letterSigner1": "Invitation_Letter_Signer_1__c", "letterSigner2": "Invitation_Letter_Signer_2__c",
         ],
         "task": [              // object: Task (checklist items)
             "phase": "Study_Tour_Phase__c",
@@ -51,7 +53,6 @@ public enum SFMap {
             // invitation letter (the host invites the tour; signed by two teammates via PandaDoc)
             "letterStatus": "Invitation_Letter_Status__c", "letterDocument": "Invitation_Letter__c",
             "letterAddressee": "Invitation_Letter_Addressee__c", "letterAddresseeChecked": "Invitation_Letter_Checked__c",
-            "letterSigner1": "Invitation_Letter_Signer_1__c", "letterSigner2": "Invitation_Letter_Signer_2__c",
             "letterSigningId": "Invitation_Letter_Signing_Id__c",
         ],
         "contact": [           // object: Contact (officials and assistants)

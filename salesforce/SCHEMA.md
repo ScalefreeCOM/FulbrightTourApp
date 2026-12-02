@@ -31,6 +31,7 @@ the last column. Names in *italics* are labels used in the Fulbright org (e.g. C
 | `Feedback_Form__c` | URL | Package | The tour's copy of the feedback form template (edit link); responses feed the report | `program.feedbackForm` |
 | `Feedback_Responses__c` | URL | Package | Google Sheet with the feedback form's responses (chosen in the app from recent sheets) | `program.feedbackResponses` |
 | `Feedback_Report__c` | URL | Package | The tour report for the association (set when the app drafts it, or chosen from recent docs) | `program.feedbackReport` |
+| `Invitation_Letter_Signer_1__c`, `Invitation_Letter_Signer_2__c` | Lookup (User) | Package | The two teammates who sign the invitation letters of all host visits of the program | `program.letterSigner1`, `program.letterSigner2` |
 
 ## CampaignMember — *Program Member* (participants of a tour)
 
@@ -82,7 +83,6 @@ The app always writes the English **API values** of the country picklists (e.g. 
 | `Invitation_Letter__c` | URL | Package | Google Doc of the letter (tour folder → "Invitation letters") | `hostVisit.letterDocument` |
 | `Invitation_Letter_Addressee__c` | Lookup (Contact) | Package | VIP the letter is addressed to | `hostVisit.letterAddressee` |
 | `Invitation_Letter_Checked__c` | Date/Time | Package | When a teammate confirmed the addressee is currently in office | `hostVisit.letterAddresseeChecked` |
-| `Invitation_Letter_Signer_1__c`, `Invitation_Letter_Signer_2__c` | Lookup (User) | Package | The two teammates who sign | `hostVisit.letterSigner1`, `hostVisit.letterSigner2` |
 | `Invitation_Letter_Signing_Id__c` | Text (64) | Package | PandaDoc document id while the letter is out for signature | `hostVisit.letterSigningId` |
 | Signed letter | File (ContentVersion) | Standard | The signed PDF from PandaDoc, attached to the visit | — |
 

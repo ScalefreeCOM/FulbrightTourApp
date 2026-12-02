@@ -214,7 +214,8 @@ final class InvitationLetterTests: XCTestCase {
 
     func testLetterFieldsAreInTheCatalog() {
         let ids = Set(SFFieldCatalog.fields.map(\.id))
-        for f in ["Opportunity.Invitation_Letter_Status__c", "Opportunity.Invitation_Letter_Signer_1__c",
+        XCTAssertFalse(ids.contains("Opportunity.Invitation_Letter_Signer_1__c"), "signers are set per program")
+        for f in ["Opportunity.Invitation_Letter_Status__c", "Campaign.Invitation_Letter_Signer_1__c", "Campaign.Invitation_Letter_Signer_2__c",
                   "User.Signature_Role__c", "User.Sponsoring_Organization__c"] {
             XCTAssertTrue(ids.contains(f), f)
         }

@@ -80,7 +80,6 @@ public enum InvitationLetter {
         public var status: Status = .none
         public var documentURL: String = ""
         public var addresseeId: String?
-        public var signerIds: [String] = []
         public var signingId: String = ""
         public var addresseeCheckedAt: Date?
         public init() {}

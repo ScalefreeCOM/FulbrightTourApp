@@ -29,6 +29,10 @@ struct InvitationLettersCard: View {
                     CreateFieldsButton(prominent: false)
                 }
             }
+            if !state.tour.campaignId.isEmpty && !state.letters.users.isEmpty {
+                ProgramSignersView()
+                Divider()
+            }
             if visits.isEmpty {
                 Text(state.tour.campaignId.isEmpty ? "Select the program first." : "No host visits yet.").foregroundStyle(.secondary)
             }
@@ -63,8 +67,6 @@ struct InvitationLetterRow: View {
             VStack(alignment: .leading, spacing: 10) {
                 addresseeSection
                 Divider()
-                signersSection
-                Divider()
                 letterSection(rec)
             }
             .padding(.top, 6)
@@ -80,7 +82,7 @@ struct InvitationLetterRow: View {
             .contentShape(Rectangle())
             .onTapGesture { expanded.toggle() }
         }
-        .confirmationDialog("Send the letter to \(state.letterSigners(visit.id).map(\.name).joined(separator: " and ")) for signature?",
+        .confirmationDialog("Send the letter to \(state.letterSigners.map(\.name).joined(separator: " and ")) for signature?",
                             isPresented: $confirmSend) {
             Button("Send via PandaDoc") { state.sendLetterForSignature(visit) }
         } message: { Text("PandaDoc emails both signers (in this order). The accepted Google Doc is sent as PDF.") }
@@ -146,36 +148,10 @@ struct InvitationLetterRow: View {
         }
     }
 
-    // MARK: 2 Signers
-
-    @ViewBuilder private var signersSection: some View {
-        let signers = state.letterSigners(visit.id)
-        Text("2 · Signers").font(.subheadline.bold())
-        ForEach(0..<2, id: \.self) { i in
-            let s = i < signers.count ? signers[i] : nil
-            HStack {
-                Picker("Signer \(i + 1)", selection: Binding(get: { s?.id ?? "" }, set: { state.setLetterSigner(visit.id, index: i, userId: $0) })) {
-                    Text("Choose…").tag("")
-                    ForEach(state.letters.users) { u in Text(u.name).tag(u.id) }
-                }
-                .frame(width: 260)
-                TextField("Role", text: Binding(get: { s?.role ?? "" }, set: { state.editLetterSigner(visit.id, index: i, role: $0) }))
-                    .disabled(s == nil)
-                TextField("Sponsoring organization", text: Binding(get: { s?.organization ?? "" },
-                                                                  set: { state.editLetterSigner(visit.id, index: i, organization: $0) }))
-                    .disabled(s == nil)
-                if let s, let saved = state.letters.users.first(where: { $0.id == s.id }), saved.role != s.role || saved.organization != s.organization {
-                    Button("Save as default") { state.saveSignerDefaults(s) }
-                        .help("Saves role and organization on \(s.name)'s user record in the database")
-                }
-            }
-        }
-    }
-
-    // MARK: 3 Letter
+    // MARK: 2 Letter
 
     @ViewBuilder private func letterSection(_ rec: InvitationLetter.Record) -> some View {
-        Text("3 · Letter").font(.subheadline.bold())
+        Text("2 · Letter").font(.subheadline.bold())
         if rec.status == .none || rec.status == .draft {
             TextField("Notes for the AI (optional), e.g. “mention the panel on transatlantic research”",
                       text: Binding(get: { state.letters.notes[visit.id] ?? "" }, set: { state.letters.notes[visit.id] = $0 }), axis: .vertical)
@@ -199,7 +175,7 @@ struct InvitationLetterRow: View {
             case .accepted:
                 Button("Back to draft") { state.reopenLetter(visit) }
                 Button("Send for signature…") { confirmSend = true }.glassButton(prominent: true)
-                    .disabled(!state.pandaDoc.isConfigured || state.letterSigners(visit.id).count < 2)
+                    .disabled(!state.pandaDoc.isConfigured || state.letterSigners.count < 2)
             case .sentForSignature:
                 Button("Stop and rework") { state.reopenLetter(visit) }
                     .help("Sets the letter back to draft. Void the document in PandaDoc as well.")
@@ -239,7 +215,46 @@ struct InvitationLetterRow: View {
 
     private var canCreate: Bool {
         state.letters.addresseeConfirmed(visit.id) && !state.letterTemplateId.isEmpty && state.googleConnected
-            && !state.tour.driveFolderId.isEmpty && state.letterSigners(visit.id).count == 2 && state.letters.missingFields.isEmpty
+            && !state.tour.driveFolderId.isEmpty && state.letterSigners.count == 2 && state.letters.missingFields.isEmpty
+    }
+}
+
+/// The program's two signers — the same for every invitation letter of the program (saved on the program).
+struct ProgramSignersView: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let signers = state.letterSigners
+        HStack {
+            Text("Signers of all letters of this program").font(.subheadline.bold())
+            Spacer()
+            if !state.programSignersSaved && signers.count == 2 {
+                Text("Proposed — not saved on the program yet").font(.caption).foregroundStyle(.orange)
+                Button("Save for this program") { state.saveProgramSigners() }
+                    .disabled(!state.letters.missingFields.filter { $0.hasPrefix("Campaign.") }.isEmpty)
+            }
+        }
+        ForEach(0..<2, id: \.self) { i in
+            let s = i < signers.count ? signers[i] : nil
+            HStack {
+                Picker("Signer \(i + 1)", selection: Binding(get: { s?.id ?? "" }, set: { state.setProgramSigner(index: i, userId: $0) })) {
+                    Text("Choose…").tag("")
+                    ForEach(state.letters.users) { u in Text(u.name).tag(u.id) }
+                }
+                .frame(width: 260)
+                TextField("Role", text: Binding(get: { s?.role ?? "" }, set: { state.editLetterSigner(index: i, role: $0) }))
+                    .disabled(s == nil)
+                TextField("Sponsoring organization", text: Binding(get: { s?.organization ?? "" },
+                                                                  set: { state.editLetterSigner(index: i, organization: $0) }))
+                    .disabled(s == nil)
+                if let s, let saved = state.letters.users.first(where: { $0.id == s.id }), saved.role != s.role || saved.organization != s.organization {
+                    Button("Save on user") { state.saveSignerDefaults(s) }
+                        .help("Saves role and organization on \(s.name)'s user record in the database")
+                }
+            }
+        }
+        Text("Role and sponsoring organization come from the user record. Changes here apply to the letters created now; “Save on user” keeps them.")
+            .font(.caption).foregroundStyle(.secondary)
     }
 }
 

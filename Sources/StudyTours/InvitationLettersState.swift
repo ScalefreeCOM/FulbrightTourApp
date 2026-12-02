@@ -12,8 +12,10 @@ struct LetterState {
     var chosenAddressee: [String: String] = [:]
     /// Users who can sign.
     var users: [InvitationLetter.Signer] = []
-    /// Signers picked on the card (role and organization may be edited for this letter), per Opportunity.
-    var chosenSigners: [String: [InvitationLetter.Signer]] = [:]
+    /// The program's two signers (User Ids on the Campaign; empty = not chosen yet). Same for every letter of the program.
+    var programSignerIds: [String] = []
+    /// Role / organization typed on the card for the program's signers (not saved on the user record), per User Id.
+    var signerEdits: [String: InvitationLetter.Signer] = [:]
     /// AI answer per Contact Id.
     var aiChecks: [String: InvitationLetter.AICheck] = [:]
     /// Last PandaDoc status per Opportunity.
@@ -45,29 +47,44 @@ extension AppState {
 
     var letterTemplateId: String { settings.letters.effectiveTemplateId }
 
-    /// Signers of a letter: picked on the card, else the ones saved on the Opportunity, else the defaults.
-    func letterSigners(_ visitId: String) -> [InvitationLetter.Signer] {
-        if let s = letters.chosenSigners[visitId] { return s }
-        let saved = letters.record(visitId).signerIds.compactMap { id in letters.users.first { $0.id.prefix(15) == id.prefix(15) } }
-        if saved.count == 2 { return saved }
-        return InvitationLetter.defaultSigners(users: letters.users, preferredIds: settings.letters.defaultSignerIds,
-                                               names: AppConfig.current.invitationLetterSigners)
+    /// The program's signers are saved on the program (otherwise the defaults are only proposed).
+    var programSignersSaved: Bool { letters.programSignerIds.filter { !$0.isEmpty }.count == 2 }
+
+    /// Signers of all letters of the program: the two on the program, else the defaults (Settings, config file).
+    /// Role and organization typed on the card replace the user record's values.
+    var letterSigners: [InvitationLetter.Signer] {
+        let saved = letters.programSignerIds.compactMap { id in letters.users.first { $0.id.prefix(15) == id.prefix(15) } }
+        let base = saved.count == 2 ? saved
+            : InvitationLetter.defaultSigners(users: letters.users, preferredIds: settings.letters.defaultSignerIds,
+                                              names: AppConfig.current.invitationLetterSigners)
+        return base.map { letters.signerEdits[$0.id] ?? $0 }
     }
 
-    func setLetterSigner(_ visitId: String, index: Int, userId: String) {
-        var s = letterSigners(visitId)
-        guard let u = letters.users.first(where: { $0.id == userId }) else { return }
-        while s.count <= index { s.append(u) }
-        s[index] = u
-        letters.chosenSigners[visitId] = s
+    /// Picks a signer of the program and saves both on the program (Campaign).
+    func setProgramSigner(index: Int, userId: String) {
+        var ids = letterSigners.map(\.id)
+        while ids.count <= index { ids.append("") }
+        ids[index] = userId
+        saveProgramSigners(ids)
     }
 
-    func editLetterSigner(_ visitId: String, index: Int, role: String? = nil, organization: String? = nil) {
-        var s = letterSigners(visitId)
+    /// Saves the proposed signers on the program.
+    func saveProgramSigners(_ ids: [String]? = nil) {
+        let ids = ids ?? letterSigners.map(\.id)
+        let cid = tour.campaignId
+        run("Saving the program's signers…") {
+            try await self.salesforce.setProgramLetterSigners(programId: cid, userIds: ids)
+            self.letters.programSignerIds = ids
+        }
+    }
+
+    func editLetterSigner(index: Int, role: String? = nil, organization: String? = nil) {
+        let s = letterSigners
         guard index < s.count else { return }
-        if let role { s[index].role = role }
-        if let organization { s[index].organization = organization }
-        letters.chosenSigners[visitId] = s
+        var e = s[index]
+        if let role { e.role = role }
+        if let organization { e.organization = organization }
+        letters.signerEdits[e.id] = e
     }
 
     // MARK: Loading
@@ -85,8 +102,9 @@ extension AppState {
             l.records = try await self.salesforce.invitationLetters(opportunityIds: ids)
             l.addressees = try await self.salesforce.letterAddressees(opportunityIds: ids)
             l.users = try await self.salesforce.letterSigners()
+            l.programSignerIds = (try? await self.salesforce.programLetterSigners(programId: cid)) ?? []
             // keep what was picked/typed on the cards
-            l.chosenAddressee = self.letters.chosenAddressee; l.chosenSigners = self.letters.chosenSigners
+            l.chosenAddressee = self.letters.chosenAddressee; l.signerEdits = self.letters.signerEdits
             l.aiChecks = self.letters.aiChecks; l.notes = self.letters.notes; l.pandaStatus = self.letters.pandaStatus
             self.letters = l
             // letters out for signature: ask PandaDoc whether they are signed
@@ -144,8 +162,12 @@ extension AppState {
         let template = letterTemplateId
         guard !template.isEmpty else { throw AppError("No letter template chosen — choose the Google Doc in Settings → Templates.") }
         guard !tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
-        let signers = letterSigners(visit.id)
-        guard signers.count == 2, signers[0].id != signers[1].id else { throw AppError("Choose two different signers.") }
+        let signers = letterSigners
+        guard signers.count == 2, signers[0].id != signers[1].id else { throw AppError("Choose the program's two signers (different people).") }
+        if !programSignersSaved {
+            try await salesforce.setProgramLetterSigners(programId: tour.campaignId, userIds: signers.map(\.id))
+            letters.programSignerIds = signers.map(\.id)
+        }
 
         let sample = settings.letters.sampleText.trimmingCharacters(in: .whitespacesAndNewlines)
         let templateText = InvitationLetter.plainText(try await google.document(template))
@@ -175,7 +197,7 @@ extension AppState {
         try await google.updateDocument(doc, requests: InvitationLetter.hideTagRequests(filled))
         try await salesforce.updateLetter(opportunityId: visit.id, [
             "letterStatus": InvitationLetter.Status.draft.salesforceValue, "letterDocument": DriveStructure.docURL(doc),
-            "letterSigner1": signers[0].id, "letterSigner2": signers[1].id, "letterSigningId": nil,
+            "letterSigningId": nil,
         ])
         try await reloadLetter(visit.id)
         let open = InvitationLetter.unfilledPlaceholders(in: InvitationLetter.plainText(filled))
@@ -230,7 +252,7 @@ extension AppState {
             let rec = self.letters.record(visit.id)
             guard rec.status == .accepted else { throw AppError("Accept the letter first.") }
             guard let doc = rec.documentId else { throw AppError("The letter's Google Doc is not linked on the visit.") }
-            let signers = self.letterSigners(visit.id)
+            let signers = self.letterSigners
             guard signers.count == 2, signers.allSatisfy({ !$0.email.isEmpty }) else { throw AppError("Both signers need an email address.") }
             let text = InvitationLetter.plainText(try await self.google.document(doc))
             let missing = InvitationLetter.missingSignatureTags(in: text)
@@ -248,8 +270,7 @@ extension AppState {
                 id = try await self.pandaDoc.createDocument(pdf: pdf, fileName: "\(name).pdf",
                                                             data: InvitationLetter.pandaDocCreateData(name: name, signers: signers, opportunityId: visit.id))
                 // save the id right away, so a failure while sending can be retried without a second upload
-                try await self.salesforce.updateLetter(opportunityId: visit.id, ["letterSigningId": id,
-                                                                                "letterSigner1": signers[0].id, "letterSigner2": signers[1].id])
+                try await self.salesforce.updateLetter(opportunityId: visit.id, ["letterSigningId": id])
             }
             self.busy = "Waiting for PandaDoc to process the PDF…"
             try await self.pandaDoc.waitUntilDraft(id)
@@ -302,6 +323,7 @@ extension AppState {
         run("Saving \(s.name)'s role…") {
             try await self.salesforce.saveSignerDefaults(userId: s.id, role: s.role, organization: s.organization)
             if let i = self.letters.users.firstIndex(where: { $0.id == s.id }) { self.letters.users[i] = s }
+            self.letters.signerEdits[s.id] = nil
             self.flash("Saved on \(s.name)'s user record")
         }
     }

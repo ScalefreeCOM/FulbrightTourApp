@@ -14,12 +14,12 @@
         <editable>true</editable>
     </fieldPermissions>
     <fieldPermissions>
-        <field>Opportunity.Invitation_Letter_Signer_1__c</field>
+        <field>Campaign.Invitation_Letter_Signer_1__c</field>
         <readable>true</readable>
         <editable>true</editable>
     </fieldPermissions>
     <fieldPermissions>
-        <field>Opportunity.Invitation_Letter_Signer_2__c</field>
+        <field>Campaign.Invitation_Letter_Signer_2__c</field>
         <readable>true</readable>
         <editable>true</editable>
     </fieldPermissions>

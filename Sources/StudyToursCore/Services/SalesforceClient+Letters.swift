@@ -6,24 +6,43 @@ extension F {
     static var letterDocument: String { SFMap["hostVisit.letterDocument"] }
     static var letterAddressee: String { SFMap["hostVisit.letterAddressee"] }
     static var letterChecked: String { SFMap["hostVisit.letterAddresseeChecked"] }
-    static var letterSigner1: String { SFMap["hostVisit.letterSigner1"] }
-    static var letterSigner2: String { SFMap["hostVisit.letterSigner2"] }
+    static var letterSigner1: String { SFMap["program.letterSigner1"] }
+    static var letterSigner2: String { SFMap["program.letterSigner2"] }
     static var letterSigningId: String { SFMap["hostVisit.letterSigningId"] }
     static var signatureRole: String { SFMap["user.signatureRole"] }
     static var sponsoringOrganization: String { SFMap["user.sponsoringOrganization"] }
 
     static var letterFields: [String] {
-        [letterStatus, letterDocument, letterAddressee, letterChecked, letterSigner1, letterSigner2, letterSigningId]
+        [letterStatus, letterDocument, letterAddressee, letterChecked, letterSigningId]
     }
 }
 
 /// Invitation letters: state on the Opportunity, VIP addressees, signers (Users), signed PDF as a file on the visit.
 extension SalesforceClient {
 
-    /// Letter fields of the mapping that are missing on Opportunity (empty = the workflow can store its state).
+    /// Letter fields of the mapping that are missing ("Object.Field"; empty = the workflow can store its state):
+    /// the letter on the host visit (Opportunity), the signers on the program (Campaign).
     public func missingLetterFields() async throws -> [String] {
-        let have = try await fieldNames(of: "Opportunity")
-        return F.letterFields.filter { !have.contains($0) }
+        let opp = try await fieldNames(of: "Opportunity"), program = try await fieldNames(of: "Campaign")
+        return F.letterFields.filter { !opp.contains($0) }.map { "Opportunity.\($0)" }
+            + [F.letterSigner1, F.letterSigner2].filter { !program.contains($0) }.map { "Campaign.\($0)" }
+    }
+
+    /// User Ids of the program's two signers ("" where not set).
+    public func programLetterSigners(programId: String) async throws -> [String] {
+        let have = try await fieldNames(of: "Campaign")
+        let fields = [F.letterSigner1, F.letterSigner2].filter(have.contains)
+        guard fields.count == 2 else { return [] }
+        let r = try await query("SELECT \(fields.joined(separator: ", ")) FROM Campaign WHERE Id = '\(Self.esc(programId))' LIMIT 1").first
+        return fields.map { r?[$0] as? String ?? "" }
+    }
+
+    /// Sets the program's two signers (used for every invitation letter of the program).
+    public func setProgramLetterSigners(programId: String, userIds: [String]) async throws {
+        try await call("PATCH", "/sobjects/Campaign/\(programId)", body: [
+            F.letterSigner1: userIds.first.flatMap { $0.isEmpty ? nil : $0 } ?? NSNull(),
+            F.letterSigner2: (userIds.count > 1 && !userIds[1].isEmpty) ? userIds[1] : NSNull(),
+        ] as [String: Any])
     }
 
     private static let isoFull: ISO8601DateFormatter = {
@@ -48,7 +67,6 @@ extension SalesforceClient {
             rec.status = .init(salesforceValue: s(F.letterStatus))
             rec.documentURL = s(F.letterDocument)
             rec.addresseeId = (r[F.letterAddressee] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            rec.signerIds = [s(F.letterSigner1), s(F.letterSigner2)].filter { !$0.isEmpty }
             rec.signingId = s(F.letterSigningId)
             rec.addresseeCheckedAt = Self.date(r[F.letterChecked])
             out[id] = rec
