@@ -205,6 +205,9 @@ final class RemoteControl {
         case "loadFeedback": state.loadFeedback()
         case "draftReport": state.draftReport()
         case "dismissError": state.lastError = nil
+        case "createMissingFields":
+            guard state.canCreateFields, state.salesforceConnected else { return .error("Creating fields needs a Salesforce administrator", status: 403) }
+            state.createMissingFields()
         case "showOnMac":
             state.selection = Self.screen(a.screen) ?? .overview
             NSApp.activate(ignoringOtherApps: true)
@@ -271,6 +274,10 @@ final class RemoteControl {
         let inbox: [Mail]
         let hostVisits: [Visit]
         let feedback: String?
+        /// Fields of the Salesforce mapping missing in the org ("Object.Field").
+        let missingFields: [String]
+        let creatableFields: Int
+        let canCreateFields: Bool
     }
 
     func snapshot(user: String) -> Snapshot {
@@ -329,7 +336,10 @@ final class RemoteControl {
                              important: $0.important, answered: $0.answered, hasDraft: $0.draft != nil, status: $0.status) },
             hostVisits: s.hostVisits.map { .init(organization: $0.organization.isEmpty ? $0.name : $0.organization, stage: $0.stage,
                                                  start: $0.visitStart, listDeadline: $0.listDeadline) },
-            feedback: fb.map { "\($0.responseCount) responses · \($0.consented) agreed to be quoted · \($0.quotes.count) quotes" }
+            feedback: fb.map { "\($0.responseCount) responses · \($0.consented) agreed to be quoted · \($0.quotes.count) quotes" },
+            missingFields: s.salesforceConnected ? s.schemaReport.ids : [],
+            creatableFields: s.schemaReport.fixable.count,
+            canCreateFields: s.canCreateFields
         )
     }
 }

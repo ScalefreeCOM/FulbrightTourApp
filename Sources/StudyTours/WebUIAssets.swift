@@ -71,7 +71,7 @@ header { display:flex; align-items:center; gap:12px; padding:10px 16px; backgrou
 .dot.on { background:var(--ok); } .dot.problem { background:var(--warn); }
 .status { padding:0 16px; }
 .status > div { margin-top:8px; padding:8px 12px; border-radius:10px; display:flex; gap:10px; align-items:center; }
-.status .busy { background:var(--inset); } .status .err { background:#6b0d17; } .status .toast { background:#1d4d2c; }
+.status .busy { background:var(--inset); } .status .err { background:#6b0d17; } .status .warn { background:#ffd15a; color:#000; display:flex; gap:8px; align-items:center; } .status .toast { background:#1d4d2c; }
 main { display:grid; grid-template-columns:220px 1fr 260px; gap:12px; padding:12px 16px; }
 nav, #content, aside { background:var(--panel); border-radius:14px; padding:12px; min-width:0; }
 nav button { display:flex; width:100%; justify-content:space-between; background:transparent; text-align:left; padding:7px 10px; }
@@ -185,6 +185,12 @@ function renderStatus() {
       s.connections && s.connections.salesforceProblem ? h("button", { class: "small", onclick: () => act("reconnectSalesforce") }, "Reconnect") : null,
       h("button", { class: "small ghost", onclick: () => act("dismissError") }, "Dismiss")) : null,
     localError ? h("div", { class: "err" }, "⚠️ ", localError) : null,
+    s.missingFields && s.missingFields.length ? h("div", { class: "warn" },
+      h("span", {}, "⚠️ " + s.missingFields.length + " Salesforce field(s) missing: " + s.missingFields.slice(0, 4).join(", ") + (s.missingFields.length > 4 ? " …" : "")),
+      h("span", { class: "spacer" }),
+      s.canCreateFields && s.creatableFields ? h("button", { class: "small", onclick: () => {
+        if (confirm("Create " + s.creatableFields + " field(s) in Salesforce for everyone?\n\n" + s.missingFields.join("\n"))) act("createMissingFields");
+      } }, "Create fields") : null) : null,
     s.toast ? h("div", { class: "toast" }, "✓ ", s.toast) : null);
 }
 

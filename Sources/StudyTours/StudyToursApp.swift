@@ -107,6 +107,9 @@ struct StatusBar: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .glassPanel(cornerRadius: 20)
             }
+            if state.salesforceConnected && !state.schemaReport.isComplete && !state.schemaWarningDismissed {
+                SchemaWarningBanner()
+            }
             if let e = state.lastError {
                 // solid background: error text must stay readable on any artwork behind it
                 HStack(alignment: .top, spacing: 10) {
@@ -217,15 +220,16 @@ struct ProgramSelector: View {
                 }
                 HStack {
                     Image(systemName: state.storageMissingFields.isEmpty ? "icloud.and.arrow.up" : "exclamationmark.icloud")
-                    Text(state.storageMissingFields.isEmpty ? state.syncStatus : "Database fields not deployed yet")
+                    Text(state.storageMissingFields.isEmpty ? state.syncStatus : "\(state.storageMissingFields.count) database fields missing")
                         .lineLimit(1)
+                        .onTapGesture { state.schemaWarningDismissed = false }
                     Spacer()
                     Button("New…") { state.showNewProgram = true }.buttonStyle(.plain).font(.caption.bold())
                         .help("Create a new study tour (program)")
                 }
                 .font(.caption2).opacity(0.8).padding(.horizontal, 4)
                 .help(state.storageMissingFields.isEmpty ? "Tour data lives in the database (program, checklist, host visits) and is shared with the team"
-                      : "Deploy the metadata package: " + state.storageMissingFields.joined(separator: ", "))
+                      : "Missing: " + state.storageMissingFields.joined(separator: ", ") + " — click to show the warning")
             }
         }
     }

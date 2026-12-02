@@ -167,8 +167,12 @@ struct SetupTools: View {
             Text("Name, dates, city, Drive folder and agenda are fields of the program; the checklist is stored as Tasks and the host visits as Opportunities — the whole team works on the same data. Status: \(state.syncStatus)")
                 .font(.caption).foregroundStyle(.secondary)
             if !state.storageMissingFields.isEmpty {
-                Label("Not deployed yet: \(state.storageMissingFields.joined(separator: ", ")) — deploy the metadata package (salesforce/METADATA-REVIEW.md).",
-                      systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warnOnDark)
+                HStack {
+                    Label("Missing in Salesforce: \(state.storageMissingFields.joined(separator: ", "))",
+                          systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warnOnDark)
+                    Spacer()
+                    CreateFieldsButton(prominent: false)
+                }
             }
             if !state.tour.programs.isEmpty {
                 Text("Additional programs").font(.subheadline.bold())
