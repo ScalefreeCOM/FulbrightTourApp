@@ -157,6 +157,11 @@ final class MailContactsTests: XCTestCase {
         XCTAssertEqual(f["LeadSource"] as? String, "Other")
         XCTAssertTrue((f["Description"] as? String ?? "").contains("Host visit: Example Court"))
         XCTAssertNil(f["CampaignId"])
+        // an org without Lead.Description (or Website) gets only what it allows
+        let g = MailContacts.leadFields(c, tourName: "T", leadSource: ("LeadSource", "Other"),
+                                        allowed: ["FirstName", "LastName", "Email", "Company", "Title", "LeadSource"])
+        XCTAssertNil(g["Description"]); XCTAssertNil(g["Website"])
+        XCTAssertEqual(g["Company"] as? String, "Example Court")
     }
 
     func testIgnoredAddressesSurviveDecoding() throws {

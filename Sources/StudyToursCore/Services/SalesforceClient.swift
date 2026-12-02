@@ -1010,7 +1010,8 @@ public final class SalesforceClient: @unchecked Sendable {
         return visits
     }
 
-    /// Contacts, members (not converted) and active users for many addresses at once, by lower-cased address.
+    /// Contacts, leads (converted ones too — the address is taken) and active users for many addresses at once,
+    /// by lower-cased address.
     public func people(emails: [String]) async throws -> [String: [SFRecordRef]] {
         var out: [String: [SFRecordRef]] = [:]
         let all = Array(Set(emails.map { $0.lowercased() })).sorted()
@@ -1018,7 +1019,7 @@ public final class SalesforceClient: @unchecked Sendable {
         for start in stride(from: 0, to: all.count, by: 80) {
             let list = all[start..<min(start + 80, all.count)].map { "'\(Self.esc($0))'" }.joined(separator: ",")
             var refs = try await query("SELECT \(fields) FROM Contact WHERE Email IN (\(list))").map(Self.contactRef)
-            refs += try await query("SELECT Id, Name, Email, Company FROM Lead WHERE Email IN (\(list)) AND IsConverted = false").map(Self.leadRef)
+            refs += try await query("SELECT Id, Name, Email, Company FROM Lead WHERE Email IN (\(list))").map(Self.leadRef)
             refs += try await query("SELECT Id, Name, Email FROM User WHERE Email IN (\(list)) AND IsActive = true").map {
                 SFRecordRef(kind: .user, id: $0["Id"] as? String ?? "", name: $0["Name"] as? String ?? "",
                             email: $0["Email"] as? String ?? "", accountId: nil, accountName: nil)

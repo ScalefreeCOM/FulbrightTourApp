@@ -287,8 +287,9 @@ the calendar guests, the tour team and Salesforce users. Two lists, each row rev
 - *Not in the database* — addresses that are no Contact, member or user. The AI (Gemini or Claude, as configured)
   reads first name, last name, company and job title from the signature of each person's latest mail (numbers
   masked if configured) and flags function addresses (info@, reception). Each row can be edited; *Add lead* creates a
-  **Lead** (lead source as for members, the matching host visit noted in the description), *Add selected* does this
-  for all ticked rows. The leads are not added to the program and are **converted in Salesforce by hand** — into a
+  **Lead** (lead source as for members; the matching host visit goes into the description where the org has that
+  field), *Add selected* does this for all ticked rows. No duplicates: an address that is a Contact, a Lead (also a
+  converted one) or a user is never listed, and the addresses are checked again right before each insert. The leads are not added to the program and are **converted in Salesforce by hand** — into a
   contact of the host organization, with the contact role on the host visit. Private addresses (gmail.com, …) are
   hidden unless switched on.
 - *In the database, not on any host visit* — existing Contacts from the mails; *Relate* adds them as contact role.

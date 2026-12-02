@@ -73,37 +73,52 @@ extension AppState {
     func addMailContact(_ address: String) {
         guard let c = mailContacts?.newPeople.first(where: { $0.address == address }) else { return }
         run("Adding \(c.firstName) \(c.lastName) as lead…") {
-            self.flash(try await self.createMailLead(c))
+            let allowed = try await self.salesforce.creatableFields(of: "Lead")
+            self.flash(try await self.createMailLead(c, allowed: allowed))
         }
     }
 
-    /// Adds every selected row of "not in the database"; one failure does not stop the others.
+    /// Adds every selected row of "not in the database". Before writing, all addresses are checked again in one
+    /// query and rows that exist by now are removed; each insert re-checks its own address. One failure does not
+    /// stop the others.
     func addSelectedMailContacts() {
         let rows = mailContacts?.newPeople.filter(\.selected) ?? []
         guard !rows.isEmpty else { return }
         run("Adding \(rows.count) leads…") {
-            var ok = 0, failed: [String] = []
-            for c in rows {
-                do { _ = try await self.createMailLead(c); ok += 1 }
+            let existing = try await self.salesforce.people(emails: rows.map(\.address))
+            for a in existing.keys { self.removeMailContactRow(a) }
+            let todo = rows.filter { existing[$0.address] == nil }
+            let allowed = try await self.salesforce.creatableFields(of: "Lead")
+            var ok = 0, skipped = rows.count - todo.count, failed: [String] = []
+            for c in todo {
+                do { _ = try await self.createMailLead(c, allowed: allowed); ok += 1 }
+                catch let e as AlreadyInDatabase { _ = e; skipped += 1 }
                 catch { failed.append("\(c.address): \(error.localizedDescription)") }
             }
-            if failed.isEmpty { self.flash("\(ok) leads added — convert them in Salesforce") }
-            else { self.lastError = "\(ok) added, \(failed.count) failed: " + failed.prefix(3).joined(separator: " | ") }
+            let note = "\(ok) leads added — convert them in Salesforce" + (skipped > 0 ? "; \(skipped) already in the database (removed from the list)" : "")
+            if failed.isEmpty { self.flash(note) }
+            else { self.lastError = note + ". \(failed.count) failed: " + failed.prefix(3).joined(separator: " | ") }
         }
     }
 
+    struct AlreadyInDatabase: LocalizedError {
+        let name: String, kind: String
+        var errorDescription: String? { "\(name) already exists as \(kind) — nothing created." }
+    }
+
     /// Creates the Lead (not added to the program — program members are the attendees) and removes the row.
-    /// Re-checks for duplicates right before writing.
-    private func createMailLead(_ c: MailContacts.Candidate) async throws -> String {
+    /// Re-checks the address (contacts, leads incl. converted, users) right before writing.
+    private func createMailLead(_ c: MailContacts.Candidate, allowed: Set<String>) async throws -> String {
         guard !c.lastName.trimmingCharacters(in: .whitespaces).isEmpty else { throw AppError("Enter the last name of \(c.address) first.") }
         guard !c.organization.trimmingCharacters(in: .whitespaces).isEmpty else { throw AppError("Enter the company of \(c.address) first.") }
-        if let existing = try await salesforce.findPeople(email: c.address).first {
+        if let existing = try await salesforce.people(emails: [c.address])[c.address]?.first {
             removeMailContactRow(c.address)
-            throw AppError("\(existing.name) already exists as \(existing.kind.displayName) — nothing created.")
+            throw AlreadyInDatabase(name: existing.name, kind: existing.kind.displayName)
         }
         let tourName = tour.campaignName.isEmpty ? tour.name : tour.campaignName
         let fields = MailContacts.leadFields(c, tourName: tourName,
-                                             leadSource: (SFMap["member.leadSource"], SFMap["member.leadSourceValue"]))
+                                             leadSource: (SFMap["member.leadSource"], SFMap["member.leadSourceValue"]),
+                                             allowed: allowed)
         _ = try await salesforce.create("Lead", fields)
         senderCache[c.address] = nil
         removeMailContactRow(c.address)

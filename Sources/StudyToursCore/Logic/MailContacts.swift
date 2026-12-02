@@ -310,7 +310,9 @@ public enum MailContacts {
     }
 
     /// The Lead for a person from the mails; converted to Contact (and related to the host visit) in Salesforce.
-    public static func leadFields(_ c: Candidate, tourName: String, leadSource: (field: String, value: String)?) -> [String: Any] {
+    /// `allowed`: the Lead fields the org lets this user create (e.g. no Description in some orgs); nil = all.
+    public static func leadFields(_ c: Candidate, tourName: String, leadSource: (field: String, value: String)?,
+                                  allowed: Set<String>? = nil) -> [String: Any] {
         let last = c.lastName.trimmingCharacters(in: .whitespaces)
         let company = c.organization.trimmingCharacters(in: .whitespaces)
         var f: [String: Any] = [
@@ -326,6 +328,7 @@ public enum MailContacts {
         if !c.hostVisit.isEmpty { note += " Host visit: \(c.hostVisit) — convert to a contact of this organization and add as contact role." }
         f["Description"] = String(note.prefix(32000))
         if let ls = leadSource, !ls.field.isEmpty { f[ls.field] = ls.value }
+        if let allowed { f = f.filter { allowed.contains($0.key) } }
         return f
     }
 
