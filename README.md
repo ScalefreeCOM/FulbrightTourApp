@@ -189,6 +189,32 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
 | 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
+**Agenda and calendars.** Every host visit with a time that is not declined is on the agenda — confirmed ones as
+fixed, the others as *tentative* — linked to its Opportunity: a new time, a rename, a decline or a deletion in the
+database is taken over when the program is loaded, and time and place edited on the Agenda screen are written back to
+the visit. A few seconds after any change the app updates the Salesforce Event (on the visit, or on the program for
+own entries) and the Google Calendar entry of the signed-in account (shown on the Agenda screen). The **guests** chosen
+there (team mates; the visits' officials are never invited) are invited to every Google entry. Events carry a key, so
+a lost link or a second Mac updates the existing event instead of creating a duplicate. Copied tours are treated the
+same way.
+
+**Copying a tour** (*Copy…* in the sidebar, or *File → Copy Study Tour…*). A tour that repeats — the same city next
+year — starts from the earlier one. You choose the program to copy, the new dates (default: one year later) and the
+name (default: "2026.09 Brussels Study Tour" → "2027.09 Brussels Study Tour"); the dialog shows what will be copied.
+
+- **Copied:** the program's fields (city, type, parent program, owner, budget …), its campaign member statuses, and
+  **every host visit** (Opportunity) — declined ones too — with **all its contacts** (contact roles), organization,
+  meeting address and attendee-list recipient. Visit names get the new program name; close dates move by the
+  distance between the tours.
+- **Starts over:** each visit's stage is set back to the first stage ("Qualification"); last year's stage is noted at
+  the top of its description. Visit times and list deadlines are cleared, as are all checkboxes (e.g. "Budget Confirmed"),
+  the loss reason and Salesforce's derived forecast fields.
+- **Not copied:** attendees (program members), files attached to the visits, the Drive folder, agenda, feedback form,
+  responses sheet and report links, checklist tasks and the follow-up campaigns. The knowledge base is set to the
+  shared default document. As for a new tour, a new tour folder is created in the shared study-tour folder with a
+  fresh agenda, plus a **new feedback form from the template** — all linked on the new program — and the default checklist.
+
+
 <p align="center">
   <img src="docs/images/app-host-lists.png" alt="Attendee lists for host organizations in the app" width="90%">
 </p>
@@ -218,11 +244,18 @@ with a member or contact is logged as an activity on their record, and correctio
 the public agenda entries — for attendees and for promotion. Confirmed host visits come onto the agenda with their
 time, address and speakers (*Host Outreach → Add confirmed visits to agenda*). The previous agenda stays in the tour
 folder as "previous version", and the program links to the new one. Edit the design in the template, not in the
-generated copy. Placeholders in the template:
+generated copy. When the tour folder is created, the copy is already filled with the city, the dates and the tour's
+days (a one-page agenda can be generated before any visit is confirmed). Two layouts are supported — a one-page agenda
+(flyer) whose agenda box flows over any number of days, or one slide per entry. Placeholders in the template:
 
 | Placeholder | Where | Replaced with |
 |---|---|---|
 | `{{tour}}`, `{{city}}`, `{{dates}}`, `{{year}}` | any slide | Program name, city, "28 September – 2 October 2026", year |
+| `{{shortdates}}`, `{{start}}`, `{{end}}`, `{{daycount}}` | any slide | "9/28 – 10/2 2026", "28 September 2026", "2 October 2026", "three" |
+| `{{CITY}}`, `{{TOUR}}` … | any slide | the same values in capitals ("BRUSSELS") |
+| `{{day1}}` … `{{day7}}` | any slide | the tour's days, "WEDNESDAY • 9/30 2026" (empty after the last day) |
+| `{{agenda.time}} {{agenda.title}}` | one line in a text box: the **one-page agenda** (flyer) | The box gets every tour day as a header and below it one line per public entry ("08:30 – 09:15 European Parliament"); time and title keep the formatting of their placeholders. Works for any number of days |
+| `{{agenda.day}}` | a small text box of its own | Its formatting is used for the day headers; the box is removed and the agenda box moves up into its place |
 | `{{title}}` | the **entry slide** | Marks the slide that is repeated once per agenda entry, in date order; replaced with the host organization or event |
 | `{{date}}`, `{{time}}` | entry slide | "Tuesday, 29 September 2026", "10:00 – 11:30" |
 | `{{address}}` | entry slide | Visit Location, otherwise the host organization's address |
@@ -255,7 +288,29 @@ of type `Email` (`program.followUpTypeValue` in the mapping), for sending a camp
 
 Clicking again adds people who were added since (existing members stay). The app never sends these emails itself.
 
-The template needs a **consent question** asking whether answers may be quoted. The app finds it by its wording
+**Placeholders in the feedback form template.** When the app creates a tour's form — and when you click *Fill tour
+into form* while the form has no responses yet — it fills in the tour:
+
+| Placeholder | Where | Becomes |
+|---|---|---|
+| `{{city}}` | anywhere (form title and description, questions, answer options, grid rows/columns, section headers) | the program's *Study Tour City* (`Study_Tour_City__c`) |
+| `{{tour}}` | anywhere | the program name, e.g. "2027.09 Brussels Study Tour" |
+| `{{year}}`, `{{dates}}`, `{{start}}`, `{{end}}` | anywhere | "2027", "13–17 September 2027", "13 September 2027", "17 September 2027" |
+| `{{visits}}` | title of a **grid** question | one row per confirmed host visit ("Wednesday: Example Ministry"); the marker is removed |
+| `{{visit}}` | title of any other question | the question is repeated once per confirmed visit, with its name in place of the marker |
+| `{{sessions}}`, `{{session}}` | as above | the public agenda entries that are not host visits (e.g. a welcome dinner) |
+| `{{agenda}}` | as the only text of an **answer option** (multiple choice, checkboxes, dropdown) | one option per confirmed visit and public session in order of time ("Wednesday: European Parliament"); other options such as "Other" stay. `{{visits}}` / `{{sessions}}` work as options too |
+
+Spacing and case inside the braces do not matter (`{{ City }}`). If no visit is confirmed yet, the list markers stay
+and are filled on the next click. Filled questions are recognised again by comparing with the template, so the
+button works from every Mac; once the form has responses it refuses, because changed questions would no longer
+match the answers.
+
+**Quotes.** Two ways are supported. (1) A **quote question** — a free-text question asking for a quote to publish
+("Do you have a quote that we can publish with your name? …"): answering it is the consent, only its answers are
+quoted, and the name comes from a name question or, if the form collects emails, from the attendee with that email in
+the database (otherwise the quote stays anonymous). (2) A **consent question** (choice) asking whether the free-text
+answers may be quoted. The app finds both by their wording
 (quote, publish, consent, zitieren, veröffentlichen … — or the words in `feedbackConsentKeywords`) and shows which
 question it uses. Answers are read conservatively:
 

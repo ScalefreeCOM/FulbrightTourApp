@@ -305,13 +305,22 @@ public final class GoogleClient: @unchecked Sendable {
     public func form(_ id: String) async throws -> [String: Any] { try await forms("GET", id) }
 
     /// Sets the title respondents see, and makes sure the form is published and accepting responses.
-    public func prepareForm(_ id: String, title: String) async throws {
-        _ = try await forms("POST", "\(id):batchUpdate",
-                            json: ["requests": [["updateFormInfo": ["info": ["title": title], "updateMask": "title"]]]])
+    /// `title` nil keeps the form's title (e.g. when the template's title has placeholders filled separately).
+    public func prepareForm(_ id: String, title: String?) async throws {
+        if let title {
+            _ = try await forms("POST", "\(id):batchUpdate",
+                                json: ["requests": [["updateFormInfo": ["info": ["title": title], "updateMask": "title"]]]])
+        }
         // Forms created before Google's publish settings existed reject this call — they are always published.
         _ = try? await forms("POST", "\(id):setPublishSettings",
                              json: ["publishSettings": ["publishState": ["isPublished": true, "isAcceptingResponses": true]],
                                     "updateMask": "publishState"])
+    }
+
+    /// Applies Forms API requests (createItem, updateItem, deleteItem, updateFormInfo) in one batch.
+    public func updateForm(_ id: String, requests: [[String: Any]]) async throws {
+        guard !requests.isEmpty else { return }
+        _ = try await forms("POST", "\(id):batchUpdate", json: ["requests": requests, "includeFormInResponse": false])
     }
 
     /// All responses of a form (raw API objects).
@@ -383,19 +392,40 @@ public final class GoogleClient: @unchecked Sendable {
 
     // MARK: Calendar
 
-    /// Creates or updates an event and invites the given attendees (team members).
+    /// Key stored on each event (private extended property), so the app finds its own event again — no duplicates
+    /// when the local link is lost or another Mac syncs.
+    public static func eventKey(_ item: AgendaItem) -> String { item.opportunityId.map { "opp-\($0)" } ?? "item-\(item.id.uuidString)" }
+
+    /// The calendar the app writes to: its id (for the primary calendar the account's email) and name.
+    public func calendarInfo(_ calendarId: String) async throws -> (id: String, summary: String) {
+        // the events list names its calendar (for the primary calendar: the account's email) — allowed by the
+        // calendar.events scope, unlike calendars.get
+        let r = try await call("GET", "https://www.googleapis.com/calendar/v3/calendars/\(Self.q(calendarId))/events?maxResults=1") as? [String: Any] ?? [:]
+        let summary = r["summary"] as? String ?? calendarId
+        return (summary, summary)
+    }
+
+    /// Creates or updates an event and invites the given guests. Unconfirmed entries are tentative.
     public func upsertEvent(calendarId: String, item: AgendaItem, tourName: String, attendees: [String], timeZone: String) async throws -> String {
         let iso = ISO8601DateFormatter()
+        let key = Self.eventKey(item)
         let body: [String: Any] = [
-            "summary": "\(tourName): \(item.title)",
+            "summary": "\(tourName): \(item.title)" + (item.tentative == true ? " (tentative)" : ""),
             "location": item.location,
             "description": item.details,
             "start": ["dateTime": iso.string(from: item.start), "timeZone": timeZone],
             "end": ["dateTime": iso.string(from: item.end), "timeZone": timeZone],
+            "status": item.tentative == true ? "tentative" : "confirmed",
             "attendees": attendees.filter(EmailRules.isValid).map { ["email": $0] },
+            "extendedProperties": ["private": ["studyTourItem": key]],
         ]
         let cal = Self.q(calendarId)
-        if let id = item.googleEventId {
+        var existing = item.googleEventId
+        if existing == nil {
+            let found = try await call("GET", "https://www.googleapis.com/calendar/v3/calendars/\(cal)/events?privateExtendedProperty=\(Self.q("studyTourItem=\(key)"))&maxResults=1") as? [String: Any]
+            existing = ((found?["items"] as? [[String: Any]])?.first?["id"] as? String)
+        }
+        if let id = existing {
             do {
                 let r = try await call("PATCH", "https://www.googleapis.com/calendar/v3/calendars/\(cal)/events/\(id)?sendUpdates=all", json: body) as? [String: Any] ?? [:]
                 return r["id"] as? String ?? id

@@ -606,7 +606,7 @@ struct FollowUpCampaignsCard: View {
                 .font(.caption).foregroundStyle(.secondary)
             row(.thankYou, detail: "Everyone on the host visits — contact roles of the opportunities and the attendee-list recipients (declined visits left out). Not the tour members.")
             Divider()
-            row(.survey, detail: "The program members attending the tour — to send them the feedback survey.")
+            row(.survey, detail: "The program members attending the tour — to send them the feedback survey. Adjust the feedback form to this tour before the email goes out.")
             if state.tour.feedbackFormId.isEmpty {
                 Text("No feedback form linked yet — create or choose one above so its link can go into the survey email.")
                     .font(.caption).foregroundStyle(Theme.warnOnDark)
@@ -715,6 +715,22 @@ struct FeedbackFormCard: View {
                 }
             } else {
                 let loaded = state.feedbackLoadedFor == state.tour.feedbackFormId
+                let noResponses = !loaded || (state.feedbackSummary?.responseCount ?? 0) == 0
+                if noResponses {
+                    Label("Before sending: check the form. The app fills in the tour's details ({{city}}, {{tour}}, {{dates}} …) and one row or question per confirmed visit ({{visits}}, {{visit}}) — everything else is the template's text. Fill in again after more visits are confirmed.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Fill tour into form") { state.updateFeedbackFormFromTour() }
+                            .disabled(!state.googleConnected || state.busy != nil)
+                            .help("Replaces the placeholders and the lists of visits and sessions — only while the form has no responses")
+                        if let p = state.lastFormFill {
+                            Text((p.filled + p.waiting.map { "open: \($0)" }).joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer()
+                    }
+                }
                 HStack {
                     if let u = URL(string: DriveStructure.formEditURL(state.tour.feedbackFormId)) { Link("Edit form", destination: u) }
                     if loaded, let r = state.feedbackForm?.responderURL, !r.isEmpty, let u = URL(string: r) {
@@ -744,7 +760,10 @@ struct FeedbackSummaryView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("\(summary.responseCount) responses · \(summary.consented) agreed to be quoted (\(summary.named) with their name) · \(summary.quotes.count) quotable answers")
                 .font(.callout.bold())
-            if let c = summary.roles.consent {
+            if let p = summary.roles.publishQuote {
+                Label("Quote question: “\(p.title)” — answering it is the consent; the name comes from the attendee with the collected email",
+                      systemImage: "checkmark.shield").font(.caption)
+            } else if let c = summary.roles.consent {
                 Label("Consent question: “\(c.title)”", systemImage: "checkmark.shield").font(.caption)
             } else {
                 Label("No consent question found — no quotes will be used. Check the question's wording or set feedbackConsentKeywords in the config file.",

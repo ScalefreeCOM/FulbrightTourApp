@@ -40,6 +40,8 @@ struct StudyToursApp: App {
             CommandGroup(after: .newItem) {
                 Button("New Study Tour…") { state.showNewProgram = true }.keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(!state.salesforceConnected)
+                Button("Copy Study Tour…") { state.showCopyProgram = true }
+                    .disabled(!state.salesforceConnected)
             }
             CommandMenu("Tour") {
                 Button("Scan Inbox") { state.refreshInbox() }.keyboardShortcut("r")
@@ -177,6 +179,7 @@ struct Sidebar: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .glassPanel(cornerRadius: 22)
         .sheet(isPresented: Binding(get: { state.showNewProgram }, set: { state.showNewProgram = $0 })) { NewProgramSheet() }
+        .sheet(isPresented: Binding(get: { state.showCopyProgram }, set: { state.showCopyProgram = $0 })) { CopyProgramSheet() }
     }
 }
 
@@ -226,6 +229,9 @@ struct ProgramSelector: View {
                     Spacer()
                     Button("New…") { state.showNewProgram = true }.buttonStyle(.plain).font(.caption.bold())
                         .help("Create a new study tour (program)")
+                    Button("Copy…") { state.showCopyProgram = true }.buttonStyle(.plain).font(.caption.bold())
+                        .disabled(!state.salesforceConnected)
+                        .help("New study tour based on an earlier one (e.g. the same city next year)")
                 }
                 .font(.caption2).opacity(0.8).padding(.horizontal, 4)
                 .help(state.storageMissingFields.isEmpty ? "Tour data lives in the database (program, checklist, host visits) and is shared with the team"
@@ -617,4 +623,101 @@ struct NewProgramSheet: View {
         return c.isEmpty ? "Study Tour \(year)" : "Study Tour \(c) \(year)"
     }
     private var finalName: String { nameEdited ? name : suggested }
+}
+
+/// New tour based on an earlier one: program and host visits (with contacts) are copied; attendees and documents not.
+struct CopyProgramSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    @State private var sourceId = ""
+    @State private var sourceName = ""
+    @State private var name = ""
+    @State private var nameEdited = false
+    @State private var start = Date()
+    @State private var end = Date()
+    @State private var preview: ProgramCopy.Preview?
+    @State private var loading = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Copy study tour").font(.title2.bold())
+            Text("Starts a new tour from an earlier one — typically the same city next year.")
+                .font(.callout).foregroundStyle(.secondary)
+            Form {
+                Picker("Copy from", selection: $sourceId) {
+                    Text("Choose…").tag("")
+                    ForEach(state.programsInOrg, id: \.id) { p in Text(p.name).tag(p.id) }
+                }
+                DatePicker("Start", selection: $start, displayedComponents: .date)
+                DatePicker("End", selection: $end, in: start..., displayedComponents: .date)
+                TextField("New program name", text: Binding(get: { finalName }, set: { name = $0; nameEdited = true }))
+            }
+            GroupBox {
+                VStack(alignment: .leading, spacing: 6) {
+                    if loading { ProgressView().controlSize(.small) }
+                    else if let error { Text(error).foregroundStyle(.red).font(.caption) }
+                    else if let p = preview {
+                        Label("Program fields (city, type, owner, budget …) — without its documents", systemImage: "checkmark.circle")
+                        Label("\(p.visits) host visits\(p.declined > 0 ? ", incl. \(p.declined) declined" : "") — stage reset to “\(SFMap["hostVisit.stageIdentified"])”, visit times, list deadlines and checkboxes cleared, last year's stage noted in the description",
+                              systemImage: "checkmark.circle")
+                        Label("\(p.contactRoles) contacts on the visits", systemImage: "checkmark.circle")
+                        if !p.memberStatuses.isEmpty {
+                            Label("Member statuses: " + p.memberStatuses.joined(separator: ", "), systemImage: "checkmark.circle")
+                        }
+                        Label("Not copied: attendees, files\(p.files > 0 ? " (\(p.files) on the visits)" : ""), Drive folder, agenda, feedback form, responses, report, checklist, follow-up campaigns",
+                              systemImage: "xmark.circle").foregroundStyle(.secondary)
+                        Label("Knowledge base: the shared default document. A new tour folder (in the shared study-tour folder) with the agenda and a new feedback form from the template — all linked on the program — and the default checklist are created.", systemImage: "info.circle")
+                            .foregroundStyle(.secondary)
+                        if state.googleConnected && state.feedbackFormTemplateId.isEmpty {
+                            Label("No feedback form template chosen (Settings → Templates) — the feedback form is not created.",
+                                  systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        }
+                        if !state.googleConnected {
+                            Label("Google is not connected: the new tour folder cannot be created now — connect Google first, or create it later in the Setup phase.",
+                                  systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        }
+                    } else {
+                        Text("Choose the program to copy.").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Copy program") {
+                    state.copyProgramTour(from: sourceId, name: finalName, start: start, end: end)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(sourceId.isEmpty || preview == nil || finalName.trimmingCharacters(in: .whitespaces).isEmpty
+                          || state.programsInOrg.contains { $0.name == finalName.trimmingCharacters(in: .whitespaces) })
+            }
+            if state.programsInOrg.contains(where: { $0.name == finalName.trimmingCharacters(in: .whitespaces) }) {
+                Text("A program with this name exists already.").font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .padding(20).frame(width: 560)
+        .onAppear { if sourceId.isEmpty { sourceId = state.tour.campaignId } }
+        .task(id: sourceId) {
+            guard !sourceId.isEmpty else { preview = nil; return }
+            loading = true; error = nil
+            defer { loading = false }
+            do {
+                let p = try await state.salesforce.loadProgram(sourceId)
+                sourceName = p.name
+                let cal = Calendar.current
+                // same dates one year later by default
+                if let s = p.startDate { start = cal.date(byAdding: .year, value: 1, to: s) ?? start }
+                if let e = p.endDate { end = cal.date(byAdding: .year, value: 1, to: e) ?? end } else { end = start }
+                preview = try await state.salesforce.previewProgramCopy(sourceId)
+            } catch {
+                self.error = error.localizedDescription; preview = nil
+            }
+        }
+    }
+
+    /// "2026.09 Brussels Study Tour" → "2027.09 Brussels Study Tour" (follows the start date until edited).
+    private var finalName: String { nameEdited ? name : (sourceName.isEmpty ? "" : ProgramCopy.suggestedName(for: sourceName, newStart: start)) }
 }

@@ -81,6 +81,8 @@ public enum Feedback {
                     .compactMap { $0["value"] as? String }
                 if !values.isEmpty { out[qid] = values }
             }
+            // collected email (forms set to collect emails) — used to find the attendee's name
+            if let e = r["respondentEmail"] as? String, !e.isEmpty { out[respondentEmailKey] = [e] }
             return out
         }
     }
@@ -90,19 +92,28 @@ public enum Feedback {
     public static let defaultConsentKeywords = ["quote", "quoted", "quoting", "publish", "publication", "consent", "permission",
                                                 "zitier", "veröffentlich", "einverstanden", "einwilligung"]
 
+    /// Key of the respondent's collected email in a parsed response.
+    public static let respondentEmailKey = "_respondentEmail"
+
     public struct Roles: Hashable, Sendable {
         public var consent: Question?
         public var name: Question?
         public var quoteSources: [Question]
+        /// A free-text question asking for a quote to publish ("Do you have a quote we can publish with your name?"):
+        /// answering it is the consent, and only its answers are quoted — with the respondent's name.
+        public var publishQuote: Question? = nil
     }
 
     /// Which question asks for consent, which for the name, and which free-text questions may supply quotes.
     public static func roles(_ form: Form, consentKeywords: [String] = []) -> Roles {
         let keywords = (consentKeywords.isEmpty ? defaultConsentKeywords : consentKeywords).map { $0.lowercased() }
         func matches(_ q: Question) -> Bool { let t = q.title.lowercased(); return keywords.contains { t.contains($0) } }
-        // prefer a choice question (yes / anonymously / no); fall back to any matching question
-        let consent = form.questions.first { if case .choice = $0.kind { return matches($0) } else { return false } }
-            ?? form.questions.first(where: matches)
+        // prefer a choice question (yes / anonymously / no); otherwise a free-text question asking for a quote to
+        // publish is the quote itself; otherwise any matching question
+        let choiceConsent = form.questions.first { if case .choice = $0.kind { return matches($0) } else { return false } }
+        let publishQuote = choiceConsent == nil
+            ? form.questions.first { ($0.kind == .text || $0.kind == .paragraph) && matches($0) } : nil
+        let consent = choiceConsent ?? (publishQuote == nil ? form.questions.first(where: matches) : nil)
         let personal = ["mail", "phone", "telefon", "organi", "company", "institution", "firma", "position", "job"]
         let name = form.questions.first { q in
             guard q.id != consent?.id, q.kind == .text else { return false }
@@ -114,6 +125,7 @@ public enum Feedback {
             let t = q.title.lowercased()
             return !personal.contains { t.contains($0) } && t.range(of: #"\bname\b"#, options: .regularExpression) == nil
         }
+        if let publishQuote { return Roles(consent: nil, name: name, quoteSources: [publishQuote], publishQuote: publishQuote) }
         return Roles(consent: consent, name: name, quoteSources: quoteSources)
     }
 
@@ -187,7 +199,15 @@ public enum Feedback {
         return t.count >= 25 && t.split(whereSeparator: \.isWhitespace).count >= 5
     }
 
-    public static func summarize(form: Form, responses: [[String: [String]]], consentKeywords: [String] = []) -> Summary {
+    /// Answers to a publishable-quote question that mean "no quote".
+    static func isNoQuote(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased()
+        return t.isEmpty || ["no", "none", "nope", "n/a", "na", "nothing", "no quote", "nein", "keine", "kein", "nichts", "-"].contains(t)
+    }
+
+    /// `namesByEmail`: attendees' names by lower-cased email, for forms that collect emails instead of asking the name.
+    public static func summarize(form: Form, responses: [[String: [String]]], consentKeywords: [String] = [],
+                                 namesByEmail: [String: String] = [:]) -> Summary {
         let roles = roles(form, consentKeywords: consentKeywords)
         var ratings: [Rating] = [], choices: [Choice] = []
         for q in form.questions where q.id != roles.consent?.id && q.id != roles.name?.id {
@@ -206,7 +226,20 @@ public enum Feedback {
             }
         }
         var quotes: [Quote] = [], consented = 0, named = 0
-        if let consentQ = roles.consent {
+        if let pq = roles.publishQuote {
+            for r in responses {
+                let texts = (r[pq.id] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !isNoQuote($0) }
+                guard !texts.isEmpty else { continue }
+                consented += 1
+                let typed = roles.name.flatMap { r[$0.id]?.first?.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+                let byEmail = r[respondentEmailKey]?.first.flatMap { namesByEmail[$0.lowercased()] }
+                let attribution = typed ?? byEmail
+                if attribution != nil { named += 1 }
+                for text in texts {
+                    quotes.append(Quote(id: "Q\(quotes.count + 1)", text: text, attribution: attribution, question: pq.title))
+                }
+            }
+        } else if let consentQ = roles.consent {
             for r in responses {
                 let level = consent(r[consentQ.id] ?? [])
                 guard level != .none else { continue }

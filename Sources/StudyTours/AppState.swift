@@ -77,6 +77,7 @@ final class AppState {
     // central storage (Salesforce program) & team sync
     var syncStatus = "Local only"
     var showNewProgram = false
+    var showCopyProgram = false
     var currentUserId: String?
     /// First name of the signed-in Salesforce user, used to sign drafts.
     var signOffName: String { Assistant.signOffName(userName: users.first { $0.id == currentUserId }?.name) }
@@ -121,6 +122,8 @@ final class AppState {
     var feedbackSummary: Feedback.Summary?
     /// Form id the two values above belong to (they are ignored after switching to another tour).
     var feedbackLoadedFor = ""
+    /// Result of the last automatic fill of the feedback form (shown on the card).
+    var lastFormFill: FormAutoFill.Plan?
     #if os(macOS)
     var hostListDrafts: [String: HostListDraft] = [:]     // Opportunity Id → draft (contains passport data; memory only)
     #endif
@@ -435,6 +438,37 @@ final class AppState {
         }
     }
 
+    /// Next year's tour from an earlier one: copies the program and its host visits with their contacts
+    /// (not attendees or documents), then sets up the checklist and the Drive folder like a new program.
+    func copyProgramTour(from sourceId: String, name: String, start: Date, end: Date) {
+        run("Copying the program…") {
+            let r = try await self.salesforce.copyProgram(sourceId, name: name, start: start, end: end)
+            let city = (try? await self.salesforce.loadProgram(r.programId).city) ?? nil
+            var t = Tour(name: name, startDate: start, endDate: end)
+            t.city = city ?? ""; t.campaignId = r.programId; t.campaignName = name; t.tasks = []
+            self.data.tours.append(t)
+            self.data.selectedTourId = t.id
+            self.programsInOrg.insert((id: r.programId, name: name), at: 0)
+            self.participants = []; self.report = nil; self.memberCount = nil; self.incompletePassports = nil; self.inbox = []; self.hostVisits = []
+            self.lastSavedBasics[r.programId] = Basics(t)
+            try await self.createDefaultChecklist()
+            var problems = r.failed
+            if self.google.isConnected {
+                try await self.setUpDrive()
+                // a new feedback form from the template; a problem here must not undo the copy
+                if !self.feedbackFormTemplateId.isEmpty {
+                    do { try await self.setUpFeedbackForm() } catch { problems.append("Feedback form: \(error.localizedDescription)") }
+                }
+            }
+            self.hostVisits = (try? await self.salesforce.hostVisits(programId: r.programId)) ?? []
+            await self.syncVisitsIntoAgenda()
+            var summary = "Program “\(name)” created: \(r.visits) host visits with \(r.contactRoles) contacts copied"
+            if !self.tour.driveFolderId.isEmpty { summary += ", tour folder" + (self.tour.feedbackFormId.isEmpty ? "" : " and feedback form") + " created" }
+            if problems.isEmpty { self.flash(summary) }
+            else { self.lastError = summary + ". \(problems.count) problems: " + problems.prefix(3).joined(separator: " | ") }
+        }
+    }
+
     /// Reloads everything the team shares: program fields, links, child programs, checklist, host visits.
     func refreshProgram() async {
         let cid = tour.campaignId
@@ -462,6 +496,7 @@ final class AppState {
             if let i = data.tours.firstIndex(where: { $0.campaignId == cid }) { data.tours[i] = t }
             try? Store.save(data)
             hostVisits = (try? await salesforce.hostVisits(programId: cid)) ?? hostVisits
+            await syncVisitsIntoAgenda()
             syncStatus = "Up to date \(Date().formatted(date: .omitted, time: .shortened))"
             await refreshMetrics()
         } catch {
@@ -583,6 +618,15 @@ final class AppState {
         }
         let folder = try await google.createFolder(name: tour.name, parent: DriveStructure.parentFolderId)
         let agenda = try await google.copyFile(DriveStructure.agendaTemplateId, name: DriveStructure.agendaName(program: tour.name), parent: folder)
+        // fill what is known already: city, dates, the tour's days (and entries, if any); "Create agenda slides" redoes it later
+        if let p = try? await google.presentation(agenda) {
+            let fill = AgendaSlides.fillRequests(presentation: p, tour: tour)
+            // an entry-slide template keeps its entry slide until "Create agenda slides": only the tour-wide placeholders now
+            let requests = fill.layout == "entry slide"
+                ? AgendaSlides.globals(tour).sorted { $0.key < $1.key }.map { ["replaceAllText": ["containsText": ["text": $0.key, "matchCase": true], "replaceText": $0.value]] as [String: Any] }
+                : fill.requests
+            try? await google.updatePresentation(agenda, requests: requests)
+        }
         try await salesforce.setProgramLinks(programId: tour.campaignId, folder: DriveStructure.folderURL(folder),
                                              agenda: DriveStructure.slidesURL(agenda))
         tour.driveFolderId = folder
@@ -597,19 +641,19 @@ final class AppState {
             guard !self.tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
             guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
             let entries = AgendaSlides.entries(self.tour.agenda)
-            guard !entries.isEmpty else { throw AppError("The agenda has no public entries yet — add the confirmed visits first (Host Outreach).") }
             // check the template before copying anything
-            guard AgendaSlides.entrySlideId(in: try await self.google.presentation(DriveStructure.agendaTemplateId)) != nil else {
-                throw AppError("The agenda template has no entry slide. Add a slide containing \(AgendaSlides.entryMarker) — see the README for all placeholders.")
+            let layout = AgendaSlides.fillRequests(presentation: try await self.google.presentation(DriveStructure.agendaTemplateId), tour: self.tour).layout
+            guard layout != "" else {
+                throw AppError("The agenda template has neither an agenda box ({{agenda.time}} {{agenda.title}}) nor an entry slide ({{title}}) — see the README for the placeholders.")
+            }
+            // a one-page agenda can show the days without entries; an entry-slide agenda needs entries
+            guard !entries.isEmpty || layout == "agenda box" else {
+                throw AppError("The agenda has no public entries yet — add the confirmed visits first (Host Outreach).")
             }
             let name = DriveStructure.agendaName(program: self.tour.name)
             let previous = self.tour.agendaDocId
             let copy = try await self.google.copyFile(DriveStructure.agendaTemplateId, name: name, parent: self.tour.driveFolderId)
-            guard let slide = AgendaSlides.entrySlideId(in: try await self.google.presentation(copy)) else {
-                throw AppError("Could not find the entry slide in the copied agenda.")
-            }
-            try await self.google.updatePresentation(copy, requests: AgendaSlides.requests(entrySlideId: slide, entries: entries,
-                                                                                         globals: AgendaSlides.globals(self.tour)))
+            try await self.google.updatePresentation(copy, requests: AgendaSlides.fillRequests(presentation: try await self.google.presentation(copy), tour: self.tour).requests)
             if !previous.isEmpty, previous != copy {
                 try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
             }
@@ -627,26 +671,82 @@ final class AppState {
     /// saves its link on the program. An existing form is kept (one form per tour).
     func createFeedbackForm() {
         run("Creating the feedback form…") {
-            guard !self.tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
-            guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
-            guard !self.feedbackFormTemplateId.isEmpty else {
-                throw AppError("No feedback form template chosen — choose one in Settings → Templates.")
+            if try await self.setUpFeedbackForm() { self.flash("Feedback form created and linked to the program") }
+            else { self.flash("This program already has a feedback form") }
+        }
+    }
+
+    /// Copies the feedback form template into the tour folder and links it on the program.
+    /// Returns false if the program already has a form (that one is kept).
+    @discardableResult
+    func setUpFeedbackForm() async throws -> Bool {
+        guard !tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
+        guard !tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
+        guard !feedbackFormTemplateId.isEmpty else {
+            throw AppError("No feedback form template chosen — choose one in Settings → Templates.")
+        }
+        if let existing = try await salesforce.loadProgram(tour.campaignId).feedbackForm, let id = DriveStructure.id(from: existing) {
+            tour.feedbackFormId = id
+            return false
+        }
+        let name = DriveStructure.feedbackFormName(program: tour.name)
+        let copy = try await google.copyFile(feedbackFormTemplateId, name: name, parent: tour.driveFolderId)
+        // the template's own title is kept when it has placeholders ({{tour}}, {{city}} …); they are filled below
+        let templateTitle = ((try? await google.form(copy))?["info"] as? [String: Any])?["title"] as? String ?? ""
+        try await google.prepareForm(copy, title: templateTitle.contains("{{") ? nil : "Feedback: \(tour.name)")
+        lastFormFill = try? await fillFeedbackForm(copy)
+        try await salesforce.setFeedbackFormURL(programId: tour.campaignId, url: DriveStructure.formEditURL(copy))
+        tour.feedbackFormId = copy
+        feedbackForm = Feedback.parseForm(try await google.form(copy))
+        feedbackSummary = nil
+        feedbackLoadedFor = copy
+        return true
+    }
+
+    /// Fills the tour's details into the form: {{city}}, {{tour}}, {{dates}} … and one grid row or question per
+    /// confirmed visit / public session. Refused once the form has responses (questions would no longer match them).
+    @discardableResult
+    func fillFeedbackForm(_ formId: String) async throws -> FormAutoFill.Plan {
+        if !(try await google.formResponses(formId)).isEmpty {
+            throw AppError("The form already has responses — change it by hand in Google Forms.")
+        }
+        let form = try await google.form(formId)
+        let template = feedbackFormTemplateId.isEmpty ? nil : try? await google.form(feedbackFormTemplateId)
+        let plan = FormAutoFill.plan(form: form, template: template, values: formValues())
+        try await google.updateForm(formId, requests: plan.requests)
+        if !plan.isEmpty, formId == tour.feedbackFormId {
+            feedbackForm = Feedback.parseForm(try await google.form(formId)); feedbackLoadedFor = formId
+        }
+        return plan
+    }
+
+    /// The tour's details for the feedback form (confirmed visits from the database, public sessions from the agenda).
+    func formValues() -> FormAutoFill.Values {
+        let visits = hostVisits.filter(\.isConfirmed).sorted { ($0.visitStart ?? .distantFuture) < ($1.visitStart ?? .distantFuture) }
+            .map { (name: $0.organization.isEmpty ? $0.name : $0.organization, date: $0.visitStart) }
+        let sessions = tour.agenda.filter { $0.publicItem && $0.kind != .visit }.sorted { $0.start < $1.start }
+            .map { (title: $0.title, date: $0.start) }
+        return FormAutoFill.values(tourName: tour.name, city: tour.city, start: tour.startDate, end: tour.endDate,
+                                   visits: visits, sessions: sessions)
+    }
+
+    /// Button: refresh the tour's details in the form (e.g. after more visits were confirmed).
+    func updateFeedbackFormFromTour() {
+        run("Filling the tour into the feedback form…") {
+            guard !self.tour.feedbackFormId.isEmpty else { throw AppError("This tour has no feedback form yet.") }
+            if self.hostVisits.isEmpty, !self.tour.campaignId.isEmpty {
+                self.hostVisits = (try? await self.salesforce.hostVisits(programId: self.tour.campaignId)) ?? []
             }
-            if let existing = try await self.salesforce.loadProgram(self.tour.campaignId).feedbackForm,
-               let id = DriveStructure.id(from: existing) {
-                self.tour.feedbackFormId = id
-                self.flash("This program already has a feedback form")
-                return
+            let plan = try await self.fillFeedbackForm(self.tour.feedbackFormId)
+            self.lastFormFill = plan
+            if plan.isEmpty && plan.waiting.isEmpty {
+                self.flash("Nothing to fill — the form has no placeholders (see the README for {{city}}, {{visits}} …)")
+            } else if plan.waiting.isEmpty {
+                self.flash("Form updated: " + plan.filled.joined(separator: "; "))
+            } else {
+                self.lastError = "Form updated" + (plan.filled.isEmpty ? "" : ": " + plan.filled.joined(separator: "; "))
+                    + ". Still open: " + plan.waiting.joined(separator: "; ")
             }
-            let name = DriveStructure.feedbackFormName(program: self.tour.name)
-            let copy = try await self.google.copyFile(self.feedbackFormTemplateId, name: name, parent: self.tour.driveFolderId)
-            try await self.google.prepareForm(copy, title: "Feedback: \(self.tour.name)")
-            try await self.salesforce.setFeedbackFormURL(programId: self.tour.campaignId, url: DriveStructure.formEditURL(copy))
-            self.tour.feedbackFormId = copy
-            self.feedbackForm = Feedback.parseForm(try await self.google.form(copy))
-            self.feedbackSummary = nil
-            self.feedbackLoadedFor = copy
-            self.flash("Feedback form created and linked to the program")
         }
     }
 
@@ -660,7 +760,15 @@ final class AppState {
         let form = Feedback.parseForm(try await google.form(tour.feedbackFormId))
         let responses = Feedback.parseResponses(try await google.formResponses(tour.feedbackFormId))
         feedbackForm = form
-        feedbackSummary = Feedback.summarize(form: form, responses: responses, consentKeywords: AppConfig.current.feedbackConsentKeywords)
+        // forms that collect emails instead of asking the name: attribute quotes to the attendee with that email
+        var names: [String: String] = [:]
+        if !tour.campaignId.isEmpty, salesforce.isConnected {
+            for p in (try? await salesforce.attendeePeople(programId: tour.campaignId)) ?? [] where !p.email.isEmpty {
+                names[p.email.lowercased()] = p.name
+            }
+        }
+        feedbackSummary = Feedback.summarize(form: form, responses: responses, consentKeywords: AppConfig.current.feedbackConsentKeywords,
+                                             namesByEmail: names)
         feedbackLoadedFor = tour.feedbackFormId
     }
 
@@ -923,67 +1031,118 @@ final class AppState {
 
     // MARK: Agenda / calendar
 
-    /// Puts the confirmed host visits on the agenda with time, address and speakers. An entry for the same
-    /// organization on the same day is updated (keeps its calendar links), otherwise a new one is added.
+    /// Puts the host visits on the agenda (button): see `syncVisitsIntoAgenda`.
     func addVisitsToAgenda() {
-        var t = tour
-        var added = 0, updated = 0
-        for v in hostVisits where v.isConfirmed {
-            guard let item = v.agendaItem() else { continue }
-            if let i = t.agenda.firstIndex(where: { $0.kind == .visit && $0.title == item.title
-                                                   && Calendar.current.isDate($0.start, inSameDayAs: item.start) }) {
-                let old = t.agenda[i]
-                t.agenda[i].start = item.start; t.agenda[i].end = item.end
-                t.agenda[i].location = item.location; t.agenda[i].details = item.details
-                if t.agenda[i] != old { t.agenda[i].modified = Date(); updated += 1 }
-            } else {
-                t.agenda.append(item); added += 1
-            }
+        Task { await self.syncVisitsIntoAgenda(announce: true) }
+    }
+
+    /// Keeps the agenda in step with the host visits: every visit with a time that is not declined is an entry
+    /// (unconfirmed = tentative); declined, deleted or time-less visits are removed with their calendar events.
+    /// Then the calendars are updated.
+    func syncVisitsIntoAgenda(announce: Bool = false) async {
+        guard !tour.campaignId.isEmpty else { return }
+        let r = AgendaFromVisits.merge(tour.agenda, visits: hostVisits, city: tour.city)
+        if r.added + r.updated + r.removed.count > 0 { tour.agenda = r.agenda }
+        for item in r.removed { await removeCalendarEvents(item) }
+        if announce {
+            let noTime = hostVisits.filter { !$0.isDeclined && $0.visitStart == nil }.count
+            flash("Agenda: \(r.added) added, \(r.updated) updated, \(r.removed.count) removed"
+                  + (noTime > 0 ? " · \(noTime) visits have no time yet" : ""))
         }
-        t.agenda.sort { $0.start < $1.start }
-        tour = t
-        let noTime = hostVisits.filter { $0.isConfirmed && $0.visitStart == nil }.count
-        flash("Agenda: \(added) added, \(updated) updated" + (noTime > 0 ? " · \(noTime) confirmed visits have no time yet" : "")
-              + " — use Sync on the Agenda screen to update the calendars")
+        scheduleCalendarSync()
+    }
+
+    private func removeCalendarEvents(_ item: AgendaItem) async {
+        do {
+            if let id = item.salesforceEventId, salesforce.isConnected { try await salesforce.deleteEvent(id) }
+            if let id = item.googleEventId, google.isConnected { try await google.deleteEvent(calendarId: tour.googleCalendarId, eventId: id) }
+        } catch { lastError = "Could not remove the calendar entry “\(item.title)”: \(error.localizedDescription)" }
     }
 
     func touchAgenda(_ item: AgendaItem) {
         var i = item
         i.modified = Date()
+        // an entry of a host visit: the new time and place go to the Opportunity too (else the next refresh resets them)
+        if let opp = item.opportunityId, let old = tour.agenda.first(where: { $0.id == item.id }),
+           old.start != item.start || old.end != item.end || old.location != item.location, salesforce.isConnected {
+            Task {
+                do {
+                    try await self.salesforce.updateVisitTime(opp, start: item.start, end: item.end, location: item.location)
+                    if let v = self.hostVisits.firstIndex(where: { $0.id == opp }) {
+                        self.hostVisits[v].visitStart = item.start; self.hostVisits[v].visitEnd = item.end; self.hostVisits[v].location = item.location
+                    }
+                } catch { self.lastError = "The visit in the database was not updated: \(error.localizedDescription)" }
+            }
+        }
         var t = tour
         if let idx = t.agenda.firstIndex(where: { $0.id == item.id }) { t.agenda[idx] = i } else { t.agenda.append(i) }
         t.agenda.sort { $0.start < $1.start }
         tour = t
+        scheduleCalendarSync()
     }
 
     func deleteAgenda(_ item: AgendaItem) {
         tour.agenda.removeAll { $0.id == item.id }
-        run("Removing calendar entries…") {
-            if let id = item.salesforceEventId { try await self.salesforce.deleteEvent(id) }
-            if let id = item.googleEventId { try await self.google.deleteEvent(calendarId: self.tour.googleCalendarId, eventId: id) }
+        Task { await self.removeCalendarEvents(item) }
+    }
+
+    private var calendarSyncTask: Task<Void, Never>?
+
+    /// Updates the calendars a moment after the last change (edits come in bursts while typing).
+    func scheduleCalendarSync() {
+        calendarSyncTask?.cancel()
+        calendarSyncTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            await self.pushCalendar()
         }
     }
 
+    /// Button: update the calendars now.
     func syncAgenda() {
-        run("Syncing calendar…") {
-            var t = self.tour
-            let tz = TimeZone.current.identifier
-            for idx in t.agenda.indices where t.agenda[idx].needsSync {
-                let item = t.agenda[idx]
-                let whatId = item.hostId.flatMap { hid in t.hosts.first { $0.id == hid }?.accountId }
-                    ?? (t.campaignId.isEmpty ? nil : t.campaignId)
-                if self.salesforce.isConnected {
-                    t.agenda[idx].salesforceEventId = try await self.salesforce.upsertEvent(item, whatId: whatId, tourName: t.name)
+        calendarSyncTask?.cancel()
+        Task { await self.pushCalendar(announce: true) }
+    }
+
+    /// The calendar the app writes to (id = the account's email for the primary calendar), checked on first use.
+    var calendarInUse: String?
+
+    /// Writes changed agenda entries to Salesforce (Event on the visit or the program) and to Google Calendar
+    /// (inviting the calendar guests). Runs automatically after changes.
+    func pushCalendar(announce: Bool = false) async {
+        let tourId = tour.id
+        let pending = tour.agenda.filter(\.needsSync)
+        guard !pending.isEmpty || announce else { return }
+        guard salesforce.isConnected || google.isConnected else { return }
+        let tz = TimeZone.current.identifier
+        let guests = settings.google.calendarGuests
+        var done = 0
+        do {
+            if google.isConnected, let c = try? await google.calendarInfo(tour.googleCalendarId).id { calendarInUse = c }
+            for item in pending {
+                guard tour.id == tourId else { return }       // another tour was opened meanwhile
+                var synced = item
+                let whatId = item.opportunityId ?? item.hostId.flatMap { hid in tour.hosts.first { $0.id == hid }?.accountId }
+                    ?? (tour.campaignId.isEmpty ? nil : tour.campaignId)
+                if salesforce.isConnected {
+                    synced.salesforceEventId = try await salesforce.upsertEvent(item, whatId: whatId, tourName: tour.name)
                 }
-                if self.google.isConnected {
-                    t.agenda[idx].googleEventId = try await self.google.upsertEvent(calendarId: t.googleCalendarId, item: item,
-                                                                                   tourName: t.name, attendees: [], timeZone: tz)
+                if google.isConnected {
+                    synced.googleEventId = try await google.upsertEvent(calendarId: tour.googleCalendarId, item: item, tourName: tour.name,
+                                                                        attendees: guests, timeZone: tz)
                 }
-                t.agenda[idx].lastSynced = Date()
-                self.tour = t
+                synced.lastSynced = Date()
+                // keep edits made while syncing: only the links and the sync time are written back
+                if let i = tour.agenda.firstIndex(where: { $0.id == item.id }) {
+                    tour.agenda[i].salesforceEventId = synced.salesforceEventId
+                    tour.agenda[i].googleEventId = synced.googleEventId
+                    if tour.agenda[i].modified == item.modified { tour.agenda[i].lastSynced = synced.lastSynced }
+                }
+                done += 1
             }
-            // The agenda presentation (copied from the template) is updated from the Opportunities — see README.
-            self.flash("Calendar updated")
+            if announce { flash("Calendar updated (\(done) entries)" + (calendarInUse.map { " · \($0)" } ?? "")) }
+        } catch {
+            lastError = "Calendar not updated: \(error.localizedDescription)"
         }
     }
 
@@ -1388,6 +1547,7 @@ final class AppState {
         guard !tour.campaignId.isEmpty else { return }
         run("Loading host visits (Opportunities)…") {
             self.hostVisits = try await self.salesforce.hostVisits(programId: self.tour.campaignId)
+            await self.syncVisitsIntoAgenda()
         }
     }
 

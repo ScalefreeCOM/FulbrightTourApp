@@ -31,6 +31,7 @@ struct AgendaView: View {
                         Button { state.shareToTeam(agendaText()) } label: { Image(systemName: "bubble.left.and.bubble.right") }.help("Post the agenda to the team chat (you review it before sending)")
                     }
                 }
+                CalendarGuestsCard()
                 let byDay = Dictionary(grouping: tour.agenda) { Calendar.current.startOfDay(for: $0.start) }
                 ForEach(byDay.keys.sorted(), id: \.self) { day in
                     Card(title: day.formatted(date: .complete, time: .omitted)) {
@@ -45,6 +46,10 @@ struct AgendaView: View {
                                     if !item.details.isEmpty { Text(item.details).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                                 }
                                 Spacer()
+                                if item.tentative == true { Text("tentative").font(.caption2).padding(3).background(.orange.opacity(0.25), in: Capsule())
+                                    .help("The visit is not confirmed yet — tentative in Google Calendar") }
+                                if item.opportunityId != nil { Image(systemName: "link").font(.caption).foregroundStyle(.secondary)
+                                    .help("Comes from a host visit in the database: changes there are taken over, time and place edited here are written back") }
                                 if !item.publicItem { Text("internal").font(.caption2).padding(3).background(.quaternary, in: Capsule()) }
                                 syncBadge(item.salesforceEventId != nil, "SF")
                                 syncBadge(item.googleEventId != nil, "G")
@@ -495,5 +500,57 @@ struct VIPBadge: View {
         .foregroundStyle(Color(red: 0.95, green: 0.75, blue: 0.2))
         .help("VIP — official role or the person visited")
         .accessibilityLabel("VIP")
+    }
+}
+
+
+/// Which calendar the app writes to, and which team mates are invited to every entry.
+struct CalendarGuestsCard: View {
+    @Environment(AppState.self) private var state
+    @State private var extra = ""
+
+    var body: some View {
+        let guests = state.settings.google.calendarGuests
+        Card(title: "Calendar") {
+            HStack {
+                Image(systemName: "calendar.badge.checkmark")
+                if let c = state.calendarInUse { Text("Google Calendar: \(c)").bold() }
+                else { Text("Google Calendar: \(state.tour.googleCalendarId) (not checked yet)") }
+                Spacer()
+                Button("Check") { Task { state.calendarInUse = try? await state.google.calendarInfo(state.tour.googleCalendarId).id } }
+                    .disabled(!state.googleConnected)
+            }
+            Text("Every agenda entry is kept in the database (Event on the visit or program) and in this Google Calendar — automatically a few seconds after each change. Visits with a time come from the database; unconfirmed ones are tentative, declined ones are removed.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("Invited to every Google Calendar entry (team mates only — the officials of the visits are never invited):").font(.callout.bold())
+            ForEach(state.users, id: \.id) { u in
+                Toggle(isOn: Binding(get: { guests.contains { $0.caseInsensitiveCompare(u.email) == .orderedSame } },
+                                     set: { on in setGuest(u.email, on) })) {
+                    Text(u.name) + Text("  \(u.email)").foregroundStyle(.secondary)
+                }
+            }
+            ForEach(guests.filter { g in !state.users.contains { $0.email.caseInsensitiveCompare(g) == .orderedSame } }, id: \.self) { g in
+                HStack { Text(g); Spacer(); Button { setGuest(g, false) } label: { Image(systemName: "minus.circle") }.buttonStyle(.plain) }
+            }
+            HStack {
+                TextField("Other email (e.g. a private address)", text: $extra).onSubmit(addExtra)
+                Button("Add", action: addExtra).disabled(!EmailRules.isValid(extra.trimmingCharacters(in: .whitespaces)))
+            }
+        }
+    }
+
+    private func addExtra() {
+        let e = extra.trimmingCharacters(in: .whitespaces)
+        guard EmailRules.isValid(e) else { return }
+        setGuest(e, true); extra = ""
+    }
+
+    private func setGuest(_ email: String, _ on: Bool) {
+        var g = state.settings.google.calendarGuests.filter { $0.caseInsensitiveCompare(email) != .orderedSame }
+        if on { g.append(email) }
+        state.settings.google.calendarGuests = g
+        // invitations change: every entry is updated with the new guest list
+        for i in state.tour.agenda.indices { state.tour.agenda[i].modified = Date() }
+        state.scheduleCalendarSync()
     }
 }
