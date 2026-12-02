@@ -1,0 +1,606 @@
+import Foundation
+
+// Bill's Salesforce tools: open read access (describe, any SOQL) and approved changes (create, update, delete)
+// limited to the selected program. Passport and emergency-contact data is blocked in every direction.
+
+// MARK: - API surface
+
+/// The Salesforce calls the integration needs. `SalesforceClient` implements it; tests use a fake.
+public protocol SalesforceAPI: Sendable {
+    var instanceURL: String { get }
+    /// One page of a SOQL query: `{totalSize, done, records}`.
+    func queryPage(_ soql: String) async throws -> JSONValue
+    /// `/sobjects/{name}/describe`.
+    func describeObject(_ name: String) async throws -> JSONValue
+    /// `/sobjects` (all objects).
+    func describeGlobal() async throws -> JSONValue
+    /// Composite create/update (`allOrNone: false`): one result `{id, success, errors}` per record.
+    func compositeCreate(_ records: [JSONValue]) async throws -> [JSONValue]
+    func compositeUpdate(_ records: [JSONValue]) async throws -> [JSONValue]
+    func compositeDelete(_ ids: [String]) async throws -> [JSONValue]
+}
+
+extension SalesforceClient: SalesforceAPI {
+    public func queryPage(_ soql: String) async throws -> JSONValue {
+        var c = URLComponents()
+        c.queryItems = [.init(name: "q", value: soql)]
+        return JSONValue(any: try await call("GET", "/query?" + (c.percentEncodedQuery ?? "")))
+    }
+    public func describeObject(_ name: String) async throws -> JSONValue {
+        JSONValue(any: try await call("GET", "/sobjects/\(name)/describe"))
+    }
+    public func describeGlobal() async throws -> JSONValue { JSONValue(any: try await call("GET", "/sobjects")) }
+    public func compositeCreate(_ records: [JSONValue]) async throws -> [JSONValue] {
+        JSONValue(any: try await call("POST", "/composite/sobjects", body: ["allOrNone": false, "records": records.map(\.any)])).array ?? []
+    }
+    public func compositeUpdate(_ records: [JSONValue]) async throws -> [JSONValue] {
+        JSONValue(any: try await call("PATCH", "/composite/sobjects", body: ["allOrNone": false, "records": records.map(\.any)])).array ?? []
+    }
+    public func compositeDelete(_ ids: [String]) async throws -> [JSONValue] {
+        JSONValue(any: try await call("DELETE", "/composite/sobjects?allOrNone=false&ids=\(ids.joined(separator: ","))")).array ?? []
+    }
+}
+
+// MARK: - Guard for personal data
+
+/// Passport/identity-document and emergency-contact fields (the data deleted after the tour) never reach Claude
+/// and can't be written by Bill.
+public enum SalesforceGuard {
+
+    /// Lowercased API names of the blocked fields, from the org's field mapping.
+    public static var blockedFields: Set<String> {
+        Set(ParticipantField.allCases.filter(\.isDeletableAfterTour).map { $0.defaultSalesforceField.lowercased() }
+            .filter { !$0.isEmpty })
+    }
+
+    /// Why a SOQL query may not run, or nil. Any mention of a blocked field (also through relationships like
+    /// `Lead.Identification_Number__c`, in filters or aggregates) and `FIELDS(ALL)` / `FIELDS(CUSTOM)` are refused.
+    public static func refusal(soql: String) -> String? {
+        let lower = soql.lowercased()
+        if lower.range(of: #"fields\s*\(\s*(all|custom)\s*\)"#, options: .regularExpression) != nil {
+            return "FIELDS(ALL) and FIELDS(CUSTOM) are not allowed, because they would include passport data. Name the fields you need."
+        }
+        let blocked = blockedFields
+        let tokens = Set(lower.split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "_") }).map(String.init))
+        let hits = tokens.intersection(blocked).sorted()
+        guard hits.isEmpty else {
+            return "The query mentions passport or emergency-contact fields (\(hits.joined(separator: ", "))), which Bill may not access."
+        }
+        return nil
+    }
+
+    /// Blocked field names among `fields` (case-insensitive), in the caller's spelling.
+    public static func blocked(in fields: some Sequence<String>) -> [String] {
+        let b = blockedFields
+        return fields.filter { b.contains($0.lowercased()) }.sorted()
+    }
+
+    /// Removes blocked fields from a result, at any depth.
+    public static func strip(_ v: JSONValue) -> JSONValue {
+        let b = blockedFields
+        func go(_ v: JSONValue) -> JSONValue {
+            switch v {
+            case .object(let o):
+                return .object(o.filter { !b.contains($0.key.lowercased()) }.mapValues(go))
+            case .array(let a): return .array(a.map(go))
+            default: return v
+            }
+        }
+        return go(v)
+    }
+}
+
+// MARK: - Helpers
+
+enum SFIds {
+    /// Salesforce ids: 15 or 18 letters/digits. Everything put into SOQL is checked against this.
+    static func isValid(_ s: String) -> Bool {
+        (s.count == 15 || s.count == 18) && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+    static func isValidName(_ s: String) -> Bool {
+        !s.isEmpty && s.count <= 80 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+    }
+    /// 15- and 18-character forms of the same id compare equal.
+    static func same(_ a: String?, _ b: String?) -> Bool {
+        guard let a, let b, a.count >= 15, b.count >= 15 else { return false }
+        return a.prefix(15) == b.prefix(15)
+    }
+    static func list(_ ids: [String]) -> String { ids.map { "'\($0)'" }.joined(separator: ",") }
+
+    /// Object type from the id's key prefix (standard objects only).
+    static func objectType(of id: String) -> String? {
+        switch id.prefix(3) {
+        case "701": return "Campaign"
+        case "006": return "Opportunity"
+        case "00Q": return "Lead"
+        case "003": return "Contact"
+        case "001": return "Account"
+        case "00T": return "Task"
+        case "00U": return "Event"
+        case "00v": return "CampaignMember"
+        case "00K": return "OpportunityContactRole"
+        default: return nil
+        }
+    }
+
+    static func display(_ v: JSONValue?) -> String? {
+        guard let v else { return nil }
+        switch v {
+        case .null: return nil
+        case .string(let s): return s
+        case .bool(let b): return b ? "true" : "false"
+        default: return v.jsonString
+        }
+    }
+}
+
+/// Describe results, fetched once per object per conversation.
+actor SalesforceDescribeCache {
+    private var cache: [String: JSONValue] = [:]
+    func describe(_ object: String, api: any SalesforceAPI) async throws -> JSONValue {
+        if let c = cache[object.lowercased()] { return c }
+        let d = try await api.describeObject(object)
+        cache[object.lowercased()] = d
+        return d
+    }
+}
+
+// MARK: - Integration
+
+public struct SalesforceIntegration: AssistantIntegration {
+    public let id = "salesforce"
+    public let displayName = "Salesforce"
+    let api: any SalesforceAPI
+    let connected: @Sendable () -> Bool
+    let describes = SalesforceDescribeCache()
+
+    /// Most records per change (one approval).
+    static let maxRecordsPerChange = 200
+    /// Rows returned to Claude per query when the query has no LIMIT.
+    static let defaultLimit = 200
+
+    public init(api: any SalesforceAPI, isConnected: @escaping @Sendable () -> Bool) {
+        self.api = api
+        self.connected = isConnected
+    }
+
+    public var isConnected: Bool { connected() }
+
+    public var systemNotes: String {
+        """
+        The team's database is Salesforce. Their vocabulary:
+        - program (study tour) = Campaign. Child campaigns (ParentId = the program) hold follow-ups such as thank-you letters.
+        - host visit = Opportunity with CampaignId = the program and AccountId = the host organisation. Stages: \
+        \(SFMap["hostVisit.stageIdentified"]) (identified), \(SFMap["hostVisit.stageLetterSent"]) (letter sent), \
+        \(SFMap.list("hostVisit.stagesInDiscussion").joined(separator: " / ")) (in discussion), \
+        \(SFMap["hostVisit.stageConfirmed"]) (confirmed), \(SFMap["hostVisit.stageDeclined"]) (declined). \
+        Visit times: \(SFMap["hostVisit.visitStart"]), \(SFMap["hostVisit.visitEnd"]); participant list deadline: \
+        \(SFMap["hostVisit.listDeadline"]); meeting address: \(SFMap["hostVisit.location"]).
+        - host organisation = Account; official or assistant at a host = Contact, linked to a visit through \
+        OpportunityContactRole. \(SFMap["contact.vip"]) marks officials.
+        - member (participant) = Lead, part of a program through CampaignMember; attendance in \
+        \(SFMap["programMember.attendanceStatus"]) ("\(SFMap["programMember.attendingValue"])" = takes part).
+        - checklist item = Task with \(SFMap["task.phase"]) and WhatId = the program.
+        - program fields: city \(SFMap["program.city"]), Drive folder \(SFMap["program.driveFolder"]), agenda \
+        \(SFMap["program.agendaDocument"]).
+
+        Working with Salesforce:
+        - Use salesforce_describe before using fields you are not sure of; do not guess field names.
+        - Queries without LIMIT return at most \(Self.defaultLimit) rows; use COUNT() or filters for overviews.
+        - Passport, identity-document and emergency-contact fields are blocked; queries naming them are refused.
+        - Every create, update and delete is shown to the user for approval and must belong to the selected \
+        program: the program and its child campaigns, its host visits and their contact roles, contacts and \
+        members linked to it, and tasks on these. Accounts and other objects are read-only.
+        - New contacts or members cannot be created yet; ask the user to add them in Salesforce.
+        """
+    }
+
+    public var tools: [AssistantTool] { [describeTool, queryTool, createTool, updateTool, deleteTool] }
+
+    // MARK: Read tools
+
+    var describeTool: AssistantTool {
+        .read("salesforce_describe",
+              "Lists the fields of a Salesforce object (name, label, type, picklist values, whether it can be set). Without an object, lists the objects that can be queried.",
+              schema: ["type": "object",
+                       "properties": ["object": ["type": "string", "description": "API name, e.g. Opportunity. Omit to list objects."]],
+                       "additionalProperties": false]) { [api, describes] args in
+            if let object = args["object"]?.string, !object.isEmpty {
+                guard SFIds.isValidName(object) else { throw AppError("Invalid object name \(object).") }
+                let d = try await describes.describe(object, api: api)
+                let blocked = SalesforceGuard.blockedFields
+                let fields: [JSONValue] = (d["fields"]?.array ?? []).compactMap { f in
+                    guard let name = f["name"]?.string, !blocked.contains(name.lowercased()) else { return nil }
+                    var o: [String: JSONValue] = ["name": .string(name), "label": f["label"] ?? .null, "type": f["type"] ?? .null]
+                    if f["createable"] == true { o["createable"] = true }
+                    if f["updateable"] == true { o["updateable"] = true }
+                    if f["nillable"] == false && f["createable"] == true && f["defaultedOnCreate"] != true { o["required"] = true }
+                    if let refs = f["referenceTo"]?.array, !refs.isEmpty { o["referenceTo"] = .array(refs) }
+                    if let rel = f["relationshipName"]?.string { o["relationshipName"] = .string(rel) }
+                    let values = (f["picklistValues"]?.array ?? []).filter { $0["active"] != false }.compactMap { $0["value"] }
+                    if !values.isEmpty { o["picklistValues"] = .array(values) }
+                    return .object(o)
+                }
+                return ToolOutput(content: ["object": .string(object), "label": d["label"] ?? .null, "fields": .array(fields)],
+                                  summary: "Described \(object) — \(fields.count) fields")
+            }
+            let g = try await api.describeGlobal()
+            let objects: [JSONValue] = (g["sobjects"]?.array ?? []).compactMap { o in
+                guard o["queryable"] == true, let name = o["name"]?.string,
+                      !name.hasSuffix("History"), !name.hasSuffix("Share"), !name.hasSuffix("Feed"),
+                      !name.hasSuffix("ChangeEvent") else { return nil }
+                return ["name": .string(name), "label": o["label"] ?? .null]
+            }
+            return ToolOutput(content: ["objects": .array(objects)], summary: "Listed \(objects.count) objects")
+        }
+    }
+
+    var queryTool: AssistantTool {
+        .read("salesforce_query",
+              "Runs a read-only SOQL query and returns the records with links. Without LIMIT at most \(Self.defaultLimit) rows are returned.",
+              schema: ["type": "object",
+                       "properties": ["soql": ["type": "string", "description": "A SOQL SELECT statement."]],
+                       "required": ["soql"], "additionalProperties": false]) { [api] args in
+            let raw = args["soql"]?.string ?? ""
+            let soql = Self.withLimit(raw)
+            guard soql.lowercased().hasPrefix("select") else { throw AppError("Only SELECT queries can be run.") }
+            if let r = SalesforceGuard.refusal(soql: soql) { throw AppError(r) }
+            let page = try await api.queryPage(soql)
+            let records = (page["records"]?.array ?? []).map { Self.clean(SalesforceGuard.strip($0)) }
+            let object = Self.fromObject(soql) ?? "records"
+            let total = page["totalSize"]?.int ?? records.count
+            var content: [String: JSONValue] = ["totalSize": .number(Double(total)), "records": .array(records)]
+            if page["done"] == false || total > records.count { content["more"] = "Not all rows were returned; narrow the query or use LIMIT/OFFSET." }
+            let links = records.prefix(10).compactMap { r -> ToolLink? in
+                guard let id = r["Id"]?.string else { return nil }
+                return ToolLink(title: r["Name"]?.string ?? r["Subject"]?.string ?? id, url: "\(api.instanceURL)/\(id)")
+            }
+            let isCount = records.isEmpty && soql.lowercased().contains("count()")
+            return ToolOutput(content: .object(content),
+                              summary: isCount ? "Counted \(object) — \(total)" : "Queried \(object) — \(records.count) record\(records.count == 1 ? "" : "s")",
+                              links: links)
+        }
+    }
+
+    /// Adds `LIMIT 200` to queries without a final LIMIT (not to COUNT() queries).
+    static func withLimit(_ soql: String) -> String {
+        var s = soql.trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.hasSuffix(";") { s.removeLast(); s = s.trimmingCharacters(in: .whitespaces) }
+        let lower = s.lowercased()
+        if lower.range(of: #"\blimit\s+\d+(\s+offset\s+\d+)?\s*$"#, options: .regularExpression) != nil { return s }
+        if lower.range(of: #"^select\s+count\(\s*\)"#, options: .regularExpression) != nil { return s }
+        return s + " LIMIT \(defaultLimit)"
+    }
+
+    /// The object after the top-level FROM.
+    static func fromObject(_ soql: String) -> String? {
+        guard let r = soql.range(of: #"(?i)\bfrom\s+([A-Za-z0-9_]+)"#, options: .regularExpression) else { return nil }
+        return soql[r].split(whereSeparator: \.isWhitespace).last.map(String.init)
+    }
+
+    /// Drops Salesforce's `attributes` noise, keeping the record type once.
+    static func clean(_ v: JSONValue) -> JSONValue {
+        switch v {
+        case .object(var o):
+            o.removeValue(forKey: "attributes")
+            return .object(o.mapValues(clean))
+        case .array(let a): return .array(a.map(clean))
+        default: return v
+        }
+    }
+
+    // MARK: Write tools
+
+    var createTool: AssistantTool {
+        .write("salesforce_create",
+               "Creates records of one object (at most \(Self.maxRecordsPerChange)). The user approves first. Only records of the selected program can be created.",
+               schema: ["type": "object",
+                        "properties": ["object": ["type": "string"],
+                                       "records": ["type": "array", "items": ["type": "object"],
+                                                   "description": "Field values per record, e.g. [{\"Name\": \"…\", \"CampaignId\": \"701…\"}]"]],
+                        "required": ["object", "records"], "additionalProperties": false],
+               plan: { [api, describes] args in
+                   let object = try Self.objectName(args)
+                   let records = args["records"]?.array?.compactMap(\.object) ?? []
+                   guard !records.isEmpty else { throw AppError("No records given.") }
+                   guard records.count <= Self.maxRecordsPerChange else { throw AppError("At most \(Self.maxRecordsPerChange) records per change.") }
+                   let d = try await describes.describe(object, api: api)
+                   let allFields = records.flatMap(\.keys)
+                   try Self.checkFields(allFields, object: object, describe: d, flag: "createable")
+                   let nameField = Self.nameField(d)
+                   var rows: [ChangeRow] = []
+                   for (i, r) in records.enumerated() {
+                       let label = nameField.flatMap { r[$0]?.string } ?? "new record \(i + 1)"
+                       for k in r.keys.sorted() { rows.append(ChangeRow(object: object, record: label, field: k, new: SFIds.display(r[k]))) }
+                   }
+                   let n = records.count
+                   return ActionPlan(title: BillPersona.approvalTitle("create \(n) \(object) record\(n == 1 ? "" : "s")"),
+                                     rows: rows,
+                                     targets: records.map { .new(system: "salesforce", object: object, fields: .object($0)) },
+                                     payload: ["object": .string(object), "records": .array(records.map { .object($0) })])
+               },
+               run: { [api] _, plan in
+                   let object = plan.payload["object"]?.string ?? ""
+                   let records = (plan.payload["records"]?.array ?? []).compactMap(\.object).map { r -> JSONValue in
+                       var r = r; r["attributes"] = ["type": .string(object)]; return .object(r)
+                   }
+                   let results = try await api.compositeCreate(records)
+                   return Self.output(results, verb: "Created", object: object, api: api)
+               })
+    }
+
+    var updateTool: AssistantTool {
+        .write("salesforce_update",
+               "Updates fields of existing records of one object (at most \(Self.maxRecordsPerChange)). The user approves first. Only records of the selected program can be changed.",
+               schema: ["type": "object",
+                        "properties": ["object": ["type": "string"],
+                                       "updates": ["type": "array",
+                                                   "items": ["type": "object",
+                                                             "properties": ["id": ["type": "string"], "fields": ["type": "object"]],
+                                                             "required": ["id", "fields"]]]],
+                        "required": ["object", "updates"], "additionalProperties": false],
+               plan: { [api, describes] args in
+                   let object = try Self.objectName(args)
+                   let updates: [(id: String, fields: [String: JSONValue])] = (args["updates"]?.array ?? []).compactMap { u in
+                       guard let id = u["id"]?.string, let f = u["fields"]?.object, !f.isEmpty else { return nil }
+                       return (id, f.filter { $0.key.lowercased() != "id" })
+                   }
+                   guard !updates.isEmpty else { throw AppError("No updates given.") }
+                   guard updates.count <= Self.maxRecordsPerChange else { throw AppError("At most \(Self.maxRecordsPerChange) records per change.") }
+                   let ids = updates.map(\.id)
+                   guard ids.allSatisfy(SFIds.isValid) else { throw AppError("Invalid record id.") }
+                   guard Set(ids.map { $0.prefix(15) }).count == ids.count else { throw AppError("Each record may appear only once.") }
+                   let d = try await describes.describe(object, api: api)
+                   let fieldNames = Set(updates.flatMap(\.fields.keys))
+                   try Self.checkFields(Array(fieldNames), object: object, describe: d, flag: "updateable")
+                   let nameField = Self.nameField(d)
+                   let select = (Set(["Id"]).union(fieldNames).union(nameField.map { [$0] } ?? [])).sorted()
+                   let current = try await api.queryPage("SELECT \(select.joined(separator: ", ")) FROM \(object) WHERE Id IN (\(SFIds.list(ids)))")
+                   let byId = Dictionary((current["records"]?.array ?? []).compactMap { r in r["Id"]?.string.map { (String($0.prefix(15)), r) } },
+                                         uniquingKeysWith: { a, _ in a })
+                   var rows: [ChangeRow] = []
+                   var targets: [RecordTarget] = []
+                   for u in updates {
+                       guard let rec = byId[String(u.id.prefix(15))] else { throw AppError("\(object) \(u.id) was not found.") }
+                       let label = nameField.flatMap { rec[$0]?.string } ?? u.id
+                       for k in u.fields.keys.sorted() {
+                           rows.append(ChangeRow(object: object, record: label, field: k, old: SFIds.display(rec[k]), new: SFIds.display(u.fields[k])))
+                       }
+                       targets.append(.existing(system: "salesforce", object: object, id: u.id))
+                       // Moving a record (e.g. a visit to another program): the destination must be in scope too.
+                       let links = u.fields.filter { SalesforceScope.linkFields(for: object).contains($0.key) }
+                       if !links.isEmpty { targets.append(.new(system: "salesforce", object: object, fields: .object(links))) }
+                   }
+                   let n = updates.count
+                   return ActionPlan(title: BillPersona.approvalTitle("update \(n) \(object) record\(n == 1 ? "" : "s")"),
+                                     rows: rows, targets: targets,
+                                     payload: ["object": .string(object),
+                                               "updates": .array(updates.map { ["id": .string($0.id), "fields": .object($0.fields)] })])
+               },
+               run: { [api] _, plan in
+                   let object = plan.payload["object"]?.string ?? ""
+                   let records: [JSONValue] = (plan.payload["updates"]?.array ?? []).compactMap { u in
+                       guard let id = u["id"]?.string, var f = u["fields"]?.object else { return nil }
+                       f["Id"] = .string(id); f["attributes"] = ["type": .string(object)]
+                       return .object(f)
+                   }
+                   let results = try await api.compositeUpdate(records)
+                   return Self.output(results, verb: "Updated", object: object, api: api)
+               })
+    }
+
+    var deleteTool: AssistantTool {
+        .write("salesforce_delete",
+               "Deletes records of one object (at most \(Self.maxRecordsPerChange)); they go to the Salesforce recycle bin. The user approves first. Only records of the selected program can be deleted.",
+               schema: ["type": "object",
+                        "properties": ["object": ["type": "string"], "ids": ["type": "array", "items": ["type": "string"]]],
+                        "required": ["object", "ids"], "additionalProperties": false],
+               plan: { [api, describes] args in
+                   let object = try Self.objectName(args)
+                   let ids = (args["ids"]?.array ?? []).compactMap(\.string)
+                   guard !ids.isEmpty else { throw AppError("No ids given.") }
+                   guard ids.count <= Self.maxRecordsPerChange else { throw AppError("At most \(Self.maxRecordsPerChange) records per change.") }
+                   guard ids.allSatisfy(SFIds.isValid) else { throw AppError("Invalid record id.") }
+                   let d = try await describes.describe(object, api: api)
+                   guard d["deletable"] != false else { throw AppError("\(object) records cannot be deleted.") }
+                   let nameField = Self.nameField(d)
+                   let select = (["Id"] + (nameField.map { [$0] } ?? [])).joined(separator: ", ")
+                   let found = try await api.queryPage("SELECT \(select) FROM \(object) WHERE Id IN (\(SFIds.list(ids)))")
+                   let byId = Dictionary((found["records"]?.array ?? []).compactMap { r in r["Id"]?.string.map { (String($0.prefix(15)), r) } },
+                                         uniquingKeysWith: { a, _ in a })
+                   var rows: [ChangeRow] = []
+                   for id in ids {
+                       guard let r = byId[String(id.prefix(15))] else { throw AppError("\(object) \(id) was not found.") }
+                       rows.append(ChangeRow(object: object, record: nameField.flatMap { r[$0]?.string } ?? id, field: nil, old: "exists", new: "deleted"))
+                   }
+                   let n = ids.count
+                   return ActionPlan(title: BillPersona.approvalTitle("delete \(n) \(object) record\(n == 1 ? "" : "s")"),
+                                     rows: rows,
+                                     warnings: ["Deleted records go to the Salesforce recycle bin and can be restored there for 15 days."],
+                                     targets: ids.map { .existing(system: "salesforce", object: object, id: $0) },
+                                     payload: ["object": .string(object), "ids": .array(ids.map { .string($0) })])
+               },
+               run: { [api] _, plan in
+                   let object = plan.payload["object"]?.string ?? ""
+                   let ids = (plan.payload["ids"]?.array ?? []).compactMap(\.string)
+                   let results = try await api.compositeDelete(ids)
+                   return Self.output(results, verb: "Deleted", object: object, api: api, linkRecords: false)
+               })
+    }
+
+    // MARK: Write helpers
+
+    static func objectName(_ args: JSONValue) throws -> String {
+        guard let o = args["object"]?.string, SFIds.isValidName(o) else { throw AppError("Invalid or missing object name.") }
+        return o
+    }
+
+    static func nameField(_ describe: JSONValue) -> String? {
+        (describe["fields"]?.array ?? []).first { $0["nameField"] == true }?["name"]?.string
+    }
+
+    /// Fields must exist, be settable, and not be blocked.
+    static func checkFields(_ fields: [String], object: String, describe d: JSONValue, flag: String) throws {
+        let blocked = SalesforceGuard.blocked(in: fields)
+        guard blocked.isEmpty else {
+            throw AppError("Passport and emergency-contact fields cannot be written by Bill: \(blocked.joined(separator: ", ")).")
+        }
+        let known = Dictionary((d["fields"]?.array ?? []).compactMap { f in f["name"]?.string.map { ($0.lowercased(), f) } },
+                               uniquingKeysWith: { a, _ in a })
+        let unknown = fields.filter { known[$0.lowercased()] == nil }
+        guard unknown.isEmpty else {
+            throw AppError("\(object) has no field(s) \(Set(unknown).sorted().joined(separator: ", ")). Use salesforce_describe.")
+        }
+        let readOnly = fields.filter { known[$0.lowercased()]?[flag] != true }
+        guard readOnly.isEmpty else {
+            throw AppError("These \(object) fields cannot be set: \(Set(readOnly).sorted().joined(separator: ", ")).")
+        }
+    }
+
+    static func output(_ results: [JSONValue], verb: String, object: String, api: any SalesforceAPI,
+                       linkRecords: Bool = true) -> ToolOutput {
+        let ok = results.filter { $0["success"] == true }
+        let failed = results.enumerated().filter { $0.element["success"] != true }.map { i, r -> JSONValue in
+            let msg = (r["errors"]?.array ?? []).compactMap { $0["message"]?.string }.joined(separator: "; ")
+            return ["index": .number(Double(i)), "id": r["id"] ?? .null, "error": .string(msg.isEmpty ? "failed" : msg)]
+        }
+        let ids = ok.compactMap { $0["id"]?.string }
+        var summary = "\(verb) \(ids.count) \(object) record\(ids.count == 1 ? "" : "s")"
+        if !failed.isEmpty { summary += ", \(failed.count) failed" }
+        let links = linkRecords ? ids.prefix(10).map { ToolLink(title: "\(object) \($0)", url: "\(api.instanceURL)/\($0)") } : []
+        return ToolOutput(content: ["succeeded": .array(ids.map { .string($0) }), "failed": .array(failed)],
+                          summary: summary, links: links)
+    }
+
+    // MARK: Scope
+
+    public func scopeViolations(_ targets: [RecordTarget], in scope: ProgramScope) async throws -> [String] {
+        try await SalesforceScope(api: api, programId: scope.programId).violations(targets)
+    }
+}
+
+// MARK: - Scope rules
+
+/// Which records belong to the selected program (see the plan, section 3b). Fails closed: anything that can't
+/// be shown to belong to the program is out of scope.
+struct SalesforceScope {
+    let api: any SalesforceAPI
+    let programId: String
+
+    /// Fields that tie a record of `object` to a program; changing them moves the record, so the new values are
+    /// checked like a new record.
+    static func linkFields(for object: String) -> Set<String> {
+        switch object {
+        case "Opportunity", "CampaignMember": return ["CampaignId"]
+        case "Campaign": return ["ParentId"]
+        case "OpportunityContactRole": return ["OpportunityId"]
+        case "Task", "Event": return ["WhatId", "WhoId"]
+        default: return []
+        }
+    }
+
+    func violations(_ targets: [RecordTarget]) async throws -> [String] {
+        guard SFIds.isValid(programId) else { return targets.map { "\($0.label): the selected program has no valid id" } }
+        var out: [String] = []
+        // existing records, grouped by object
+        var existing: [String: [String]] = [:]
+        for t in targets {
+            switch t {
+            case let .existing(_, object, id):
+                guard SFIds.isValid(id) else { out.append("\(object) \(id): invalid id"); continue }
+                existing[object, default: []].append(id)
+            case let .new(_, object, fields):
+                if let reason = try await newRecordViolation(object: object, fields: fields) { out.append(reason) }
+            }
+        }
+        for object in existing.keys.sorted() {
+            let ids = existing[object]!
+            let inScope = try await inScopeIds(object: object, ids: ids)
+            for id in ids where !inScope.contains(String(id.prefix(15))) {
+                out.append("\(object) \(id) does not belong to the selected program")
+            }
+        }
+        return out
+    }
+
+    /// Ids (15-char) among `ids` that belong to the program.
+    func inScopeIds(object: String, ids: [String]) async throws -> Set<String> {
+        let list = SFIds.list(ids)
+        let p = programId
+        func rows(_ soql: String) async throws -> [JSONValue] { try await api.queryPage(soql)["records"]?.array ?? [] }
+        func ids15(_ rs: [JSONValue], _ field: String) -> Set<String> {
+            Set(rs.compactMap { $0[field]?.string.map { String($0.prefix(15)) } })
+        }
+        switch object {
+        case "Campaign":
+            let rs = try await rows("SELECT Id, ParentId FROM Campaign WHERE Id IN (\(list))")
+            return Set(rs.filter { SFIds.same($0["Id"]?.string, p) || SFIds.same($0["ParentId"]?.string, p) }
+                .compactMap { $0["Id"]?.string.map { String($0.prefix(15)) } })
+        case "Opportunity":
+            return ids15(try await rows("SELECT Id FROM Opportunity WHERE Id IN (\(list)) AND CampaignId = '\(p)'"), "Id")
+        case "OpportunityContactRole":
+            return ids15(try await rows("SELECT Id FROM OpportunityContactRole WHERE Id IN (\(list)) AND Opportunity.CampaignId = '\(p)'"), "Id")
+        case "CampaignMember":
+            return ids15(try await rows("SELECT Id FROM CampaignMember WHERE Id IN (\(list)) AND CampaignId = '\(p)'"), "Id")
+        case "Lead":
+            return ids15(try await rows("SELECT LeadId FROM CampaignMember WHERE CampaignId = '\(p)' AND LeadId IN (\(list))"), "LeadId")
+        case "Contact":
+            let members = ids15(try await rows("SELECT ContactId FROM CampaignMember WHERE CampaignId = '\(p)' AND ContactId IN (\(list))"), "ContactId")
+            let roles = ids15(try await rows("SELECT ContactId FROM OpportunityContactRole WHERE Opportunity.CampaignId = '\(p)' AND ContactId IN (\(list))"), "ContactId")
+            return members.union(roles)
+        case "Task", "Event":
+            let rs = try await rows("SELECT Id, WhatId, WhoId FROM \(object) WHERE Id IN (\(list))")
+            var ok = Set<String>()
+            for r in rs {
+                guard let id = r["Id"]?.string else { continue }
+                let what = try await linkInScope(r["WhatId"]?.string)
+                let who = try await linkInScope(r["WhoId"]?.string)
+                if what || who { ok.insert(String(id.prefix(15))) }
+            }
+            return ok
+        default:
+            return []   // Account and every other object: read-only
+        }
+    }
+
+    /// Whether a referenced record (by id) belongs to the program.
+    func linkInScope(_ id: String?) async throws -> Bool {
+        guard let id, SFIds.isValid(id), let type = SFIds.objectType(of: id),
+              ["Campaign", "Opportunity", "Lead", "Contact"].contains(type) else { return false }
+        return try await !inScopeIds(object: type, ids: [id]).isEmpty
+    }
+
+    func newRecordViolation(object: String, fields: JSONValue) async throws -> String? {
+        func id(_ k: String) -> String? { fields[k]?.string }
+        let p = programId
+        let ok: Bool
+        switch object {
+        case "Opportunity", "CampaignMember":
+            // A CampaignMember may name any existing Lead or Contact: adding a person to this program is allowed.
+            ok = SFIds.same(id("CampaignId"), p)
+        case "Campaign":
+            ok = SFIds.same(id("ParentId"), p)
+        case "OpportunityContactRole":
+            let opp = id("OpportunityId")
+            let inScope = try await linkInScope(opp)
+            ok = inScope && SFIds.objectType(of: opp ?? "") == "Opportunity"
+        case "Task", "Event":
+            // Every link given must point into the program, and at least one must be given.
+            let what = id("WhatId"), who = id("WhoId")
+            let whatOK = what == nil ? true : try await linkInScope(what)
+            let whoOK = who == nil ? true : try await linkInScope(who)
+            ok = (what != nil || who != nil) && whatOK && whoOK
+        default:
+            ok = false
+        }
+        if ok { return nil }
+        switch object {
+        case "Opportunity", "CampaignMember": return "new \(object) must have CampaignId = the selected program"
+        case "Campaign": return "a new Campaign must be a child of the selected program (ParentId)"
+        case "OpportunityContactRole": return "new OpportunityContactRole must belong to a host visit of the selected program"
+        case "Task", "Event": return "new \(object) must be linked (WhatId/WhoId) to records of the selected program"
+        case "Lead", "Contact": return "new \(object) records cannot be created by Bill yet"
+        default: return "\(object) records are read-only for Bill"
+        }
+    }
+}

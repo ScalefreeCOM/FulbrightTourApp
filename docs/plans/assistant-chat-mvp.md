@@ -194,14 +194,17 @@ Scope rules per system (implemented in steps 3–5):
 | Contact | it has a contact role on an in-scope Opportunity, or is a CampaignMember of the program |
 | Lead (member) | it is a CampaignMember of the program |
 | CampaignMember | `CampaignId` = selected program |
-| Task / Event | `WhatId` is the program or an in-scope Opportunity, or `WhoId` is an in-scope Contact/Lead |
-| Files (ContentDocumentLink) | linked to an in-scope record |
+| Task / Event | existing: `WhatId` or `WhoId` is in scope; new: at least one link given and **every** given link in scope |
+| Files (ContentDocumentLink) | read-only for now |
 | Account | read-only (organisations are shared across programs) |
 | Any other object | read-only |
+| New Lead / Contact | not supported yet: Bill cannot create members or officials (add later together with the CampaignMember / contact role in one plan) |
 | Google Drive file or folder | it is the program's Drive folder or inside it (checked through the parent chain) |
 | New Google Doc | its parent folder is the program folder or a subfolder of it |
 
-Membership is checked with fresh queries when the plan is made, not from what Claude says. The approval card names the
+Membership is checked with fresh queries when the plan is made, not from what Claude says. Ids are validated (15/18
+alphanumerics) before they go into SOQL, and 15- and 18-character ids are treated as the same record. An update that
+changes a link field (for example `CampaignId`) is also checked as a new link, so a visit cannot be moved out of the program. The approval card names the
 program the change applies to. If the user selects another program while Bill is answering, an open approval is
 rejected and the next message uses the new program.
 
