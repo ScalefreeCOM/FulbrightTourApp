@@ -118,6 +118,11 @@ struct ConnectionsSettings: View {
                 Text("Create the key in PandaDoc → Settings → API and Integrations (a sandbox key works for testing). It is stored in the Keychain and can be shared with the team key file.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Stripe (payments, used by Bill)") {
+                SecretField(title: "Stripe API key", key: Keychain.Key.stripeKey)
+                Text("Use a restricted key (Stripe → Developers → API keys → Create restricted key) with read access, plus write access to Products, Prices, Payment Links, Customers and Invoices if Bill may create payment links and invoices. A test key (rk_test_…) only touches test data. It is stored in the Keychain and can be shared with the team key file.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Team chat (Google Chat)") {
                 ChatSpaceSettings()
             }

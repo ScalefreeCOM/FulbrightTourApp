@@ -146,6 +146,7 @@ public enum Keychain {
         public static let geminiKey = "gemini.apiKey"
         public static let claudeKey = "claude.apiKey"
         public static let pandaDocKey = "pandadoc.apiKey"
+        public static let stripeKey = "stripe.apiKey"
     }
 }
 

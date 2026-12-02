@@ -1,8 +1,8 @@
 # Bill — assistant chat MVP plan
 
 **Bill** (a nod to Senator J. William Fulbright) is a ChatGPT-style assistant in its own window: one conversation where a team member asks Claude to look
-things up and change records. The first release uses Claude only and covers Salesforce (open access), Google Docs/Drive, Gmail and PandaDoc. It is
-built so that further services (Stripe …) can be added as integrations without changing the chat.
+things up and change records. The first release uses Claude only and covers Salesforce (open access), Google Docs/Drive, Gmail, PandaDoc and Stripe.
+It is built so that further services can be added as integrations without changing the chat.
 
 ## Scope of the first release
 
@@ -14,6 +14,7 @@ built so that further services (Stripe …) can be added as integrations without
 - Google: list a Drive folder, read a Doc, create a Doc in the program's Drive folder.
 - Gmail: search and read mail, send mail (also as a reply in a thread).
 - PandaDoc: list documents, read status and signers, send a draft for signature.
+- Stripe: look up payments, customers, invoices and links; create payment links and invoices for the selected program.
 - **A read-only switch**, on by default, that only the user can turn off (see 3c).
 - A "copy host visits" tool that applies the existing `ProgramCopy` rules, because doing that through raw record
   creates would skip the field exclusions and date shift.
@@ -25,7 +26,7 @@ built so that further services (Stripe …) can be added as integrations without
 
 **Out (later)**
 
-- Stripe, Gemini.
+- Gemini.
 - Multiple chats or tabs, a list of older chats, voice input.
 - Editing the last message, regenerating an answer, file attachments.
 - Access through the web remote.
@@ -56,7 +57,7 @@ Bill window (Window scene)
                ChatEngine (Core, pure loop) ──► ClaudeChatProvider  (behind ChatProvider protocol)
                      │
                      ▼
-               ToolRegistry ◄── integrations: Salesforce, Google Drive, Gmail, PandaDoc (later Stripe …)
+               ToolRegistry ◄── integrations: Salesforce, Google Drive, Gmail, PandaDoc, Stripe
                      │
                      ▼
                AssistantLog (local JSONL)
@@ -185,7 +186,7 @@ on; there is no tool for it, and Bill is told he cannot switch it and must not u
 - It is read again after the user approves, so switching back to read-only while a card is open stops that change.
 - The app holds the switch in a `ChangePermission` (thread-safe; read-only by default). The context note tells Bill
   which mode applies.
-- This covers every change: Salesforce writes, copying visits, creating Docs, sending mail and sending PandaDoc documents.
+- This covers every change: Salesforce writes, copying visits, creating Docs, sending mail, sending PandaDoc documents and creating Stripe payment links and invoices.
 
 ### 3b. Program scope: change only the selected program
 
@@ -284,6 +285,23 @@ PandaDoc (`pandadoc`, `PandaDocIntegration.swift`):
 | `pandadoc_get_document` (id) | read | Status, recipients and who signed, metadata, tags |
 | `pandadoc_send` (id, subject, message) | write | Drafts only; in scope when the document's `salesforce_opportunity_id` is a visit of the selected program (needs Salesforce connected) |
 
+Stripe (`stripe`, `StripeIntegration.swift`, key `stripe.apiKey` in Settings and the team key file; a restricted key
+is recommended):
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `stripe_list` (object, filters?) | read | customers, invoices, payment_intents, charges, payment_links, products, prices, refunds, checkout_sessions, subscriptions, balance_transactions, payouts |
+| `stripe_search` (object, query) | read | Stripe search language, e.g. `metadata['salesforce_campaign_id']:'701…'` |
+| `stripe_get` (object, id) | read | One object |
+| `stripe_create_payment_link` (name, amount, currency?, adjustableQuantity?) | write | Product + price + link |
+| `stripe_create_invoice` (email, name?, items[], currency?, daysUntilDue?, send?) | write | Finds or creates the customer; draft by default, `send` finalizes and emails it |
+
+- Everything Bill creates carries metadata `salesforce_campaign_id` (and the program name); the scope check requires
+  it to be the selected program. Amounts are given in normal units, at most 50,000 per item; the card shows the totals
+  and whether the key is in test or **live** mode.
+- Each approved change uses idempotency keys, so a retry can't create a second link or invoice.
+- No refunds, charges, cancellations, voids or deletions; those stay in the Stripe dashboard.
+
 ### 7. Bill window (app target)
 
 - New scene in `StudyToursApp`: `Window("Bill", id: "bill")`, opened from a toolbar button, a menu item and
@@ -341,8 +359,6 @@ About **10 working days**. After step 1, steps 2, 3+4, 5 and 6 can be done in pa
 
 ## Later
 
-- **Stripe:** `StripeIntegration` with a restricted key; read tools first, then payment links and invoices with
-  approval.
 - **Gemini:** a `GeminiChatProvider` behind the same protocol, chosen in Settings.
 - Logging mail Bill sends as Salesforce activities, Gmail drafts, creating PandaDoc documents from templates, and an
   audit trail in Salesforce if the team wants one shared log.
