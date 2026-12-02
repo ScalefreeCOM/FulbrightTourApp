@@ -235,11 +235,18 @@ with a member or contact is logged as an activity on their record, and correctio
 the public agenda entries — for attendees and for promotion. Confirmed host visits come onto the agenda with their
 time, address and speakers (*Host Outreach → Add confirmed visits to agenda*). The previous agenda stays in the tour
 folder as "previous version", and the program links to the new one. Edit the design in the template, not in the
-generated copy. Placeholders in the template:
+generated copy. When the tour folder is created, the copy is already filled with the city, the dates and the tour's
+days (a one-page agenda can be generated before any visit is confirmed). Two layouts are supported — a one-page agenda
+(flyer) whose agenda box flows over any number of days, or one slide per entry. Placeholders in the template:
 
 | Placeholder | Where | Replaced with |
 |---|---|---|
 | `{{tour}}`, `{{city}}`, `{{dates}}`, `{{year}}` | any slide | Program name, city, "28 September – 2 October 2026", year |
+| `{{shortdates}}`, `{{start}}`, `{{end}}`, `{{daycount}}` | any slide | "9/28 – 10/2 2026", "28 September 2026", "2 October 2026", "three" |
+| `{{CITY}}`, `{{TOUR}}` … | any slide | the same values in capitals ("BRUSSELS") |
+| `{{day1}}` … `{{day7}}` | any slide | the tour's days, "WEDNESDAY • 9/30 2026" (empty after the last day) |
+| `{{agenda.time}} {{agenda.title}}` | one line in a text box: the **one-page agenda** (flyer) | The box gets every tour day as a header and below it one line per public entry ("08:30 – 09:15 European Parliament"); time and title keep the formatting of their placeholders. Works for any number of days |
+| `{{agenda.day}}` | a small text box of its own | Its formatting is used for the day headers; the box is removed and the agenda box moves up into its place |
 | `{{title}}` | the **entry slide** | Marks the slide that is repeated once per agenda entry, in date order; replaced with the host organization or event |
 | `{{date}}`, `{{time}}` | entry slide | "Tuesday, 29 September 2026", "10:00 – 11:30" |
 | `{{address}}` | entry slide | Visit Location, otherwise the host organization's address |

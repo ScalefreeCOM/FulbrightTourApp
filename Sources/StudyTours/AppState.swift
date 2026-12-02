@@ -616,6 +616,15 @@ final class AppState {
         }
         let folder = try await google.createFolder(name: tour.name, parent: DriveStructure.parentFolderId)
         let agenda = try await google.copyFile(DriveStructure.agendaTemplateId, name: DriveStructure.agendaName(program: tour.name), parent: folder)
+        // fill what is known already: city, dates, the tour's days (and entries, if any); "Create agenda slides" redoes it later
+        if let p = try? await google.presentation(agenda) {
+            let fill = AgendaSlides.fillRequests(presentation: p, tour: tour)
+            // an entry-slide template keeps its entry slide until "Create agenda slides": only the tour-wide placeholders now
+            let requests = fill.layout == "entry slide"
+                ? AgendaSlides.globals(tour).sorted { $0.key < $1.key }.map { ["replaceAllText": ["containsText": ["text": $0.key, "matchCase": true], "replaceText": $0.value]] as [String: Any] }
+                : fill.requests
+            try? await google.updatePresentation(agenda, requests: requests)
+        }
         try await salesforce.setProgramLinks(programId: tour.campaignId, folder: DriveStructure.folderURL(folder),
                                              agenda: DriveStructure.slidesURL(agenda))
         tour.driveFolderId = folder
@@ -630,19 +639,19 @@ final class AppState {
             guard !self.tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
             guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
             let entries = AgendaSlides.entries(self.tour.agenda)
-            guard !entries.isEmpty else { throw AppError("The agenda has no public entries yet — add the confirmed visits first (Host Outreach).") }
             // check the template before copying anything
-            guard AgendaSlides.entrySlideId(in: try await self.google.presentation(DriveStructure.agendaTemplateId)) != nil else {
-                throw AppError("The agenda template has no entry slide. Add a slide containing \(AgendaSlides.entryMarker) — see the README for all placeholders.")
+            let layout = AgendaSlides.fillRequests(presentation: try await self.google.presentation(DriveStructure.agendaTemplateId), tour: self.tour).layout
+            guard layout != "" else {
+                throw AppError("The agenda template has neither an agenda box ({{agenda.time}} {{agenda.title}}) nor an entry slide ({{title}}) — see the README for the placeholders.")
+            }
+            // a one-page agenda can show the days without entries; an entry-slide agenda needs entries
+            guard !entries.isEmpty || layout == "agenda box" else {
+                throw AppError("The agenda has no public entries yet — add the confirmed visits first (Host Outreach).")
             }
             let name = DriveStructure.agendaName(program: self.tour.name)
             let previous = self.tour.agendaDocId
             let copy = try await self.google.copyFile(DriveStructure.agendaTemplateId, name: name, parent: self.tour.driveFolderId)
-            guard let slide = AgendaSlides.entrySlideId(in: try await self.google.presentation(copy)) else {
-                throw AppError("Could not find the entry slide in the copied agenda.")
-            }
-            try await self.google.updatePresentation(copy, requests: AgendaSlides.requests(entrySlideId: slide, entries: entries,
-                                                                                         globals: AgendaSlides.globals(self.tour)))
+            try await self.google.updatePresentation(copy, requests: AgendaSlides.fillRequests(presentation: try await self.google.presentation(copy), tour: self.tour).requests)
             if !previous.isEmpty, previous != copy {
                 try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
             }
