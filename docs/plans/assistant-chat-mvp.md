@@ -304,8 +304,11 @@ is recommended):
 
 ### 7. Bill window (app target)
 
-- New scene in `StudyToursApp`: `Window("Bill", id: "bill")`, opened from a toolbar button, a menu item and
-  ⌘⇧B. It shares the existing `AppState` (clients, selected program).
+- New scene in `StudyToursApp`: `Window("Bill", id: "bill")`, opened from "Ask Bill" in the sidebar and the
+  Bill menu (⇧⌘B). It shares the existing `AppState` (clients, selected program). macOS only for now; the iPad app
+  compiles without it.
+- `BillSession` (app) drives `ChatEngine`; `BillConversation` (Core, unit-tested) holds the messages, context notes,
+  tool lines and the file. Events of a conversation replaced by New chat are dropped.
 - One `ChatSession`, no tabs. **New chat** (⌘N in the window) asks for confirmation, then replaces the conversation.
   The header shows Bill's avatar (`Resources/Bill/bill-avatar.svg`) and the program the chat is about; it follows the
   program selected in the main window.
@@ -313,8 +316,8 @@ is recommended):
   `~/Library/Application Support/FulbrightStudyTours/bill-chat.json` and restored on launch, so the user can carry on
   where they left off. A restored chat is sent to Claude unchanged (no trimming, which would invalidate Claude's saved
   reasoning; the context window is 1M tokens, and "New chat" starts fresh). An approval that was still open when the app quit is shown as
-  "not run". The file passes through the same passport-field filter and `Assistant.redact` as the log. New chat
-  deletes the file.
+  "not run". Tool results in it are already redacted by the engine; the file is written with
+  permissions 0600. New chat deletes the file.
 - Chat view, ChatGPT-style: Markdown messages, the answer streaming in as it is written, a collapsible line per tool
   call ("Queried Opportunity — 12 records"), the approval card (title, change table, warnings, Approve / Reject), links
   to records and files, a Stop button, and the chat's token total.
@@ -324,6 +327,10 @@ is recommended):
 - The header has the **Allow changes** switch (3c): off at every launch, set only by a click of the user, shown
   clearly while on; the context note is resent when it changes.
 - If no Claude key is set, the window points to Settings.
+- `--bill-snapshot <file.png>` opens the window, saves a picture and quits; it uses a separate, empty Keychain item,
+  so it never reads the real secrets or connects anywhere.
+- Avatar: `Resources/Bill/bill-avatar.png` (rendered from the SVG), copied into the app bundle by
+  `scripts/build-app.sh`.
 
 ### 8. Local log
 

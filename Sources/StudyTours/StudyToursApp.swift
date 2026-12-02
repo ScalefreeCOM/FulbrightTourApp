@@ -6,9 +6,21 @@ import StudyToursCore
 
 @main
 struct StudyToursApp: App {
-    @State private var state = AppState()
+    @State private var state: AppState
+    #if os(macOS)
+    @State private var bill: BillSession
+    #endif
 
     init() {
+        #if os(macOS)
+        // snapshot runs never touch the real secrets (no Keychain prompt, no connections)
+        if CommandLine.arguments.contains("--bill-snapshot") { Keychain.useSeparateService("org.fulbright.studytours.snapshot") }
+        #endif
+        let s = AppState()
+        _state = State(initialValue: s)
+        #if os(macOS)
+        _bill = State(initialValue: BillSession(app: s))
+        #endif
         #if os(macOS)
         // Needed when launched via `swift run` (no app bundle): become a regular foreground app.
         NSApplication.shared.setActivationPolicy(.regular)
@@ -19,6 +31,9 @@ struct StudyToursApp: App {
         WindowGroup("Fulbright Study Tours") {
             ContentView()
                 .environment(state)
+                #if os(macOS)
+                .environment(bill)
+                #endif
                 #if os(macOS)
                 .frame(minWidth: 1240, minHeight: 760)
                 #endif
@@ -43,6 +58,9 @@ struct StudyToursApp: App {
                 Button("Copy Study Tour…") { state.showCopyProgram = true }
                     .disabled(!state.salesforceConnected)
             }
+            CommandMenu("Bill") {
+                OpenBillButton()
+            }
             CommandMenu("Tour") {
                 Button("Scan Inbox") { state.refreshInbox() }.keyboardShortcut("r")
                 Button("Sync Calendar & Agenda") { state.syncAgenda() }.keyboardShortcut("s", modifiers: [.command, .shift])
@@ -51,6 +69,13 @@ struct StudyToursApp: App {
         }
         #endif
         #if os(macOS)
+        Window("Bill", id: "bill") {
+            BillView()
+                .environment(state)
+                .environment(bill)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 720, height: 780)
         Settings {
             SettingsView().environment(state).frame(width: 720, height: 560).preferredColorScheme(.dark)
         }
@@ -61,9 +86,17 @@ struct StudyToursApp: App {
 /// Layout: full-window artwork · glass navigation (left) · content (center) · monitoring (right) · partner footer.
 struct ContentView: View {
     @Environment(AppState.self) private var state
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     var body: some View {
         ZStack {
+            #if os(macOS)
+            Color.clear.frame(width: 0, height: 0).onAppear {
+                if let u = Snapshot.billSnapshotURL { Snapshot.captureBill(to: u) { openWindow(id: "bill") } }
+            }
+            #endif
             AppBackground()
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
@@ -170,6 +203,9 @@ struct Sidebar: View {
                         NavRow(title: p.shortTitle, number: p.rawValue, item: .phase(p), progress: state.tour.progress(p))
                     }
                     Divider().padding(.vertical, 10).padding(.horizontal, 12)
+                    #if os(macOS)
+                    AskBillRow()
+                    #endif
                     NavRow(title: "Settings", icon: "gearshape", item: .settings)
                 }
                 .padding(.horizontal, 6)
@@ -543,7 +579,28 @@ struct WebRemoteAddress: View {
 
 /// Debug helper: `StudyTours --snapshot <dir>` renders each main screen to PNG and quits.
 enum Snapshot {
-    static let active = CommandLine.arguments.contains("--snapshot")
+    static let active = CommandLine.arguments.contains("--snapshot") || CommandLine.arguments.contains("--bill-snapshot")
+
+    /// `--bill-snapshot <file.png>`: opens the Bill window, saves a picture of it and quits (no chat is sent).
+    static var billSnapshotURL: URL? {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--bill-snapshot"), i + 1 < args.count else { return nil }
+        return URL(fileURLWithPath: args[i + 1])
+    }
+
+    @MainActor static func captureBill(to url: URL, open: () -> Void) {
+        open()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            if let w = NSApp.windows.first(where: { $0.isVisible && ($0.title == "Bill" || ($0.identifier?.rawValue ?? "").hasPrefix("bill")) }),
+               let v = w.contentView,
+               let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            }
+            NSApp.terminate(nil)
+        }
+    }
     @MainActor static func runIfRequested(_ state: AppState) {
         let args = CommandLine.arguments
         // `--capture <dir>`: like --snapshot, but photographs the real window with screencapture,
@@ -721,3 +778,32 @@ struct CopyProgramSheet: View {
     /// "2026.09 Brussels Study Tour" → "2027.09 Brussels Study Tour" (follows the start date until edited).
     private var finalName: String { nameEdited ? name : (sourceName.isEmpty ? "" : ProgramCopy.suggestedName(for: sourceName, newStart: start)) }
 }
+
+#if os(macOS)
+/// Opens (or brings forward) the Bill window: menu item with ⌘⇧B.
+struct OpenBillButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Ask Bill…") { openWindow(id: "bill") }.keyboardShortcut("b", modifiers: [.command, .shift])
+    }
+}
+
+/// Sidebar entry for the Bill window.
+struct AskBillRow: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button { openWindow(id: "bill") } label: {
+            HStack(spacing: 10) {
+                BillAvatar(size: 22)
+                Text("Ask Bill")
+                Spacer()
+                Text("⇧⌘B").font(.caption2).opacity(0.5)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open Bill, the assistant (⇧⌘B)")
+    }
+}
+#endif

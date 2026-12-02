@@ -13,6 +13,7 @@ APP="$STAGE/Fulbright Study Tours.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Logos"
 cp "$(swift build -c release --show-bin-path)/StudyTours" "$APP/Contents/MacOS/StudyTours"
 cp Resources/Logos/* "$APP/Contents/Resources/Logos/" 2>/dev/null || true
+mkdir -p "$APP/Contents/Resources/Bill" && cp Resources/Bill/bill-avatar.png "$APP/Contents/Resources/Bill/" 2>/dev/null || true
 # organisation config (not part of the open-source code)
 if [[ -f config/studytours.config.json ]]; then
   cp config/studytours.config.json "$APP/Contents/Resources/config.json"

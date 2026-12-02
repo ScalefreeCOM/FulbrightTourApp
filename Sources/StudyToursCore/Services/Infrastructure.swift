@@ -77,6 +77,12 @@ public enum Keychain {
     nonisolated(unsafe) static var serviceOverride: String?
     private static var activeService: String { serviceOverride ?? service }
 
+    /// Uses a separate, normally empty Keychain item (snapshot runs), so the real secrets are never read.
+    public static func useSeparateService(_ name: String) {
+        serviceOverride = name
+        resetCache()
+    }
+
     public static func set(_ value: String?, for key: String) {
         store.lock.lock(); defer { store.lock.unlock() }
         var all = loadLocked()

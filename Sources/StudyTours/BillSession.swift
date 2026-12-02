@@ -1,0 +1,183 @@
+#if os(macOS)
+import SwiftUI
+import AppKit
+import StudyToursCore
+
+/// The Bill window's state: the one saved conversation, the answer streaming in, an open approval card and the
+/// read-only switch. Drives `ChatEngine`; the rules themselves live in Core.
+@MainActor
+@Observable
+final class BillSession {
+    struct PendingApproval: Identifiable {
+        let id = UUID()
+        let tool: String
+        let plan: ActionPlan
+        let program: String
+    }
+
+    private unowned let app: AppState
+
+    private(set) var conversation: BillConversation
+    /// Text of the answer being written (not yet part of a message).
+    private(set) var streaming = ""
+    private(set) var isRunning = false
+    private(set) var pending: PendingApproval?
+    var error: String?
+    var draft = ""
+
+    /// The read-only switch: off at every launch; set only from the window's toggle.
+    var allowsChanges = false {
+        didSet { permission.set(allowsChanges) }
+    }
+
+    @ObservationIgnored private let permission = ChangePermission()
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var approval: CheckedContinuation<ApprovalDecision, Never>?
+    @ObservationIgnored private var provider: ClaudeChatProvider
+    @ObservationIgnored private let log = AssistantLog()
+    @ObservationIgnored let registry: ToolRegistry
+    /// Fixed for the whole conversation (Claude's prompt prefix must not change).
+    @ObservationIgnored private let systemPrompt: String
+
+    init(app: AppState) {
+        self.app = app
+        let sf = app.salesforce, google = app.google, pandaDoc = app.pandaDoc, stripe = StripeClient()
+        registry = ToolRegistry([
+            SalesforceIntegration(api: sf, isConnected: { sf.isConnected }),
+            GoogleDriveIntegration(api: google, isConnected: { google.isConnected }),
+            GmailIntegration(api: google, isConnected: { google.isConnected }),
+            PandaDocIntegration(api: pandaDoc, salesforce: sf, isConnected: { pandaDoc.isConfigured }),
+            StripeIntegration(api: stripe, isConnected: { stripe.isConfigured }),
+        ])
+        systemPrompt = BillPersona.systemPrompt(integrations: registry.integrations)
+        provider = ClaudeChatProvider(client: app.claude)
+        conversation = BillConversation.load() ?? BillConversation()
+    }
+
+    // MARK: Situation
+
+    var isConfigured: Bool { app.claude.isConfigured }
+
+    var scope: ProgramScope? {
+        let t = app.tour
+        guard !t.campaignId.isEmpty else { return nil }
+        return ProgramScope(programId: t.campaignId, programName: t.name, driveFolderId: t.driveFolderId.isEmpty ? nil : t.driveFolderId)
+    }
+
+    var programName: String? { scope?.programName }
+    var phase: PhaseID? { BillPersona.currentPhase(of: app.tour.tasks) }
+    var connectedSystems: [String] { registry.integrations.filter(\.isConnected).map(\.displayName) }
+    var suggestedPrompts: [String] { BillPersona.suggestedPrompts(for: phase) }
+
+    private var contextNote: String {
+        let s = scope
+        let user = app.users.first { $0.id == app.currentUserId }?.name
+        return BillPersona.contextNote(
+            BillPersona.Context(programName: s?.programName, programId: s?.programId, phase: s == nil ? nil : phase,
+                                today: Date(), userName: user, allowsChanges: allowsChanges),
+            connected: connectedSystems)
+    }
+
+    // MARK: Actions
+
+    func send(_ text: String? = nil) {
+        let message = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty, !isRunning else { return }
+        guard isConfigured else { error = "Enter a Claude API key in Settings first."; return }
+        if text == nil { draft = "" }
+        error = nil
+        conversation.addUserMessage(message, context: contextNote)
+        save()
+
+        let (events, sink) = AsyncStream<ChatEvent>.makeStream()
+        let engine = ChatEngine(provider: provider, registry: registry, scope: scope, log: log, chatId: conversation.id,
+                                allowsChanges: { [permission] in permission.allowsChanges },
+                                approve: { [weak self] tool, plan in
+                                    guard let self else { return .rejected }
+                                    return await self.requestApproval(tool, plan)
+                                },
+                                onEvent: { sink.yield($0) })
+        let system = systemPrompt, history = conversation.messages, chat = conversation.id
+        isRunning = true
+        task = Task { [weak self] in
+            let consumer = Task { @MainActor [weak self] in
+                for await e in events { self?.handle(e, chat: chat) }
+            }
+            let outcome = await engine.respond(system: system, history: history)
+            sink.finish()
+            await consumer.value
+            self?.finish(outcome, chat: chat)
+        }
+    }
+
+    /// Events of a conversation the user has since replaced ("New chat") are dropped.
+    private func handle(_ e: ChatEvent, chat: UUID) {
+        guard chat == conversation.id else { return }
+        switch e {
+        case .textDelta(let t): streaming += t
+        case .message(let m):
+            if m.role == .assistant { streaming = "" }
+            conversation.apply(e)
+        default: conversation.apply(e)
+        }
+    }
+
+    private func finish(_ outcome: ChatOutcome, chat: UUID) {
+        guard chat == conversation.id else { return }
+        conversation.tokens += outcome.tokens
+        conversation.closeOpenToolCalls()
+        streaming = ""
+        isRunning = false
+        task = nil
+        switch outcome.end {
+        case .completed, .cancelled: break
+        case .refused: error = "Claude declined to answer this (safety filter). Please rephrase the request."
+        case .truncated: error = "The answer was cut off because it became too long. Ask for a shorter answer or a narrower request."
+        case .roundLimit: error = "Bill stopped after many steps without finishing. Ask him to continue, or narrow the request."
+        case .failed(let m): error = m
+        }
+        save()
+    }
+
+    private func requestApproval(_ tool: String, _ plan: ActionPlan) async -> ApprovalDecision {
+        await withCheckedContinuation { c in
+            approval = c
+            pending = PendingApproval(tool: tool, plan: plan, program: programName ?? "no program")
+            NSApp.requestUserAttention(.informationalRequest)
+        }
+    }
+
+    func decide(_ decision: ApprovalDecision) {
+        pending = nil
+        approval?.resume(returning: decision)
+        approval = nil
+    }
+
+    func stop() {
+        task?.cancel()
+        if approval != nil { decide(.rejected) }
+    }
+
+    /// The user selected another program: an open card is declined; the next message uses the new program.
+    func programChanged() {
+        if pending != nil { decide(.rejected) }
+    }
+
+    func newChat() {
+        stop()
+        isRunning = false; task = nil
+        conversation = BillConversation()
+        provider = ClaudeChatProvider(client: app.claude)
+        streaming = ""; error = nil; draft = ""
+        BillConversation.delete()
+    }
+
+    func showLog() {
+        NSWorkspace.shared.activateFileViewerSelecting([AssistantLog.defaultURL])
+    }
+
+    private func save() {
+        do { try conversation.save() } catch { self.error = "The conversation could not be saved: \(error.localizedDescription)" }
+    }
+}
+#endif
