@@ -4,6 +4,11 @@
     <description>Access to the study tour fields used by the Fulbright Study Tours app. Assign to every team member.</description>
     <hasActivationRequired>false</hasActivationRequired>
     <fieldPermissions>
+        <field>Lead.Greeting__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
         <field>Lead.Dietary_Needs__c</field>
         <readable>true</readable>
         <editable>true</editable>

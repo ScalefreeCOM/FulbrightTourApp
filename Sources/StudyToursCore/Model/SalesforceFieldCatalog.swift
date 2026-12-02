@@ -68,6 +68,8 @@ public enum SFFieldCatalog {
             Spec(key: "member.passportExpiry", label: "Expiry Date", kind: .date, description: "Expiry date of the passport or ID card."),
             Spec(key: "member.passportIssuingCountry", label: "Issuing Country", kind: .picklist(OrgPicklists.countries),
                  description: "Country that issued the passport or ID card."),
+            Spec(key: "member.greeting", label: "Greeting", kind: .text(100),
+                 description: "Salutation (\"Dear first name:\"); carried over to the Contact when a lead is converted."),
             Spec(key: "member.dietary", label: "Dietary Needs", kind: .text(255), description: "Dietary requirements for restaurants."),
             Spec(key: "member.emergencyContact", label: "Emergency Contact Name", kind: .text(120),
                  description: "Emergency contact during the tour; deleted after the tour."),

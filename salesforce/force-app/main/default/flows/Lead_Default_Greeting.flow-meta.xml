@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>62.0</apiVersion>
+    <assignments>
+        <name>Set_Greeting</name>
+        <label>Set Greeting</label>
+        <locationX>176</locationX>
+        <locationY>287</locationY>
+        <assignmentItems>
+            <assignToReference>$Record.Greeting__c</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>DefaultGreeting</elementReference>
+            </value>
+        </assignmentItems>
+    </assignments>
+    <description>Fills an empty Greeting on a lead with "Dear first name:" ("To whom it may concern:" without a first name). Installed by the Fulbright Study Tours app.</description>
+    <environments>Default</environments>
+    <formulas>
+        <name>DefaultGreeting</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!$Record.FirstName}), "To whom it may concern:", "Dear " &amp; {!$Record.FirstName} &amp; ":")</expression>
+    </formulas>
+    <interviewLabel>Lead Default Greeting {!$Flow.CurrentDateTime}</interviewLabel>
+    <label>Lead Default Greeting</label>
+    <processMetadataValues>
+        <name>BuilderType</name>
+        <value>
+            <stringValue>LightningFlowBuilder</stringValue>
+        </value>
+    </processMetadataValues>
+    <processMetadataValues>
+        <name>CanvasMode</name>
+        <value>
+            <stringValue>AUTO_LAYOUT_CANVAS</stringValue>
+        </value>
+    </processMetadataValues>
+    <processType>AutoLaunchedFlow</processType>
+    <start>
+        <locationX>50</locationX>
+        <locationY>0</locationY>
+        <connector>
+            <targetReference>Set_Greeting</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Greeting__c</field>
+            <operator>IsNull</operator>
+            <value>
+                <booleanValue>true</booleanValue>
+            </value>
+        </filters>
+        <object>Lead</object>
+        <recordTriggerType>CreateAndUpdate</recordTriggerType>
+        <triggerType>RecordBeforeSave</triggerType>
+    </start>
+    <status>Active</status>
+</Flow>
