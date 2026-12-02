@@ -170,13 +170,16 @@ struct ConnectionsSettings: View {
 struct SchemaStatus: View {
     @Environment(AppState.self) private var state
     var body: some View {
-        HStack {
-            Text(state.storageMissingFields.isEmpty ? "All study-tour fields are available"
-                 : "Not deployed yet: " + state.storageMissingFields.joined(separator: ", "))
-                .font(.caption).foregroundStyle(state.storageMissingFields.isEmpty ? .green : Theme.warnOnDark)
-            Spacer()
-            Button("Check again") { state.run("Checking Salesforce fields…") { try await state.salesforceStartup() } }
-                .disabled(!state.salesforceConnected)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(state.schemaReport.isComplete ? "All study-tour fields are available"
+                     : "\(state.schemaReport.missing.count) field\(state.schemaReport.missing.count == 1 ? "" : "s") missing")
+                    .font(.caption).foregroundStyle(state.schemaReport.isComplete ? .green : Theme.warnOnDark)
+                Spacer()
+                Button("Check again") { state.run("Checking Salesforce fields…") { await state.checkSchema() } }
+                    .disabled(!state.salesforceConnected)
+            }
+            if !state.schemaReport.isComplete { MissingFieldsList() }
         }
     }
 }

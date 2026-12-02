@@ -401,6 +401,15 @@ salesforce/deploy.sh validate <org-alias> prerequisites
 salesforce/deploy.sh deploy <org-alias> prerequisites
 ```
 
+**Field check in the app:** after connecting, the app checks every field of the mapping (with the names from your
+`salesforce-mapping.json`) and shows a yellow banner if some are missing. It tells fields that do not exist from fields
+the signed-in user cannot see. A Salesforce administrator (*Customize Application*) can click **Create fields** — the
+app creates the missing custom fields with the same definitions as the package (Tooling API), gives the permission set
+`Fulbright_Study_Tours` read/edit access (creating the set if needed) and assigns it to the signed-in user; assign it to
+the rest of the team in Setup. Standard fields cannot be created — a missing one means the mapping needs correcting.
+The deploy script remains the reviewed way for a new org; the button covers single missing fields. Settings → Salesforce
+lists the details.
+
 **External Client App:** callback `http://localhost:8765/callback`, scopes `api` and `refresh_token`, PKCE enabled,
 no client secret required. Put its Consumer Key into the config file.
 

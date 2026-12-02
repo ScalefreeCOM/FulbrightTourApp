@@ -94,6 +94,12 @@ final class AppState {
     var lastSavedBasics: [String: Basics] = [:]
     private var pendingProgramSave: Task<Void, Never>?
     var storageMissingFields: [String] = []
+    /// Fields of the mapping that are missing in the org (checked on connect).
+    var schemaReport = SFSchemaReport()
+    /// May the signed-in user create fields ("Customize Application")?
+    var canCreateFields = false
+    /// The missing-fields banner was closed for this session.
+    var schemaWarningDismissed = false
     var isSalesforceAdmin = false
     private var pullTask: Task<Void, Never>?
     /// Observable mirror of the login state. The clients read the Keychain, which SwiftUI cannot observe,
@@ -278,12 +284,43 @@ final class AppState {
     /// Programs, schema check, admin check, users — on connect and at app start.
     func salesforceStartup() async throws {
         programsInOrg = try await salesforce.campaigns()
-        storageMissingFields = (try? await salesforce.missingSchema()) ?? []
+        await checkSchema()
         isSalesforceAdmin = (try? await salesforce.hasModifyAllData()) ?? false
         currentUserId = try? await salesforce.currentUserId()
         users = (try? await salesforce.activeUsers()) ?? []
         if !tour.campaignId.isEmpty { await refreshProgram() }
     }
+    /// Checks every field of the Salesforce mapping; warns about missing ones.
+    func checkSchema() async {
+        guard let r = try? await salesforce.schemaReport() else { return }
+        schemaReport = r
+        storageMissingFields = r.ids
+        if !r.isComplete {
+            schemaWarningDismissed = false
+            canCreateFields = (try? await salesforce.canCustomizeApplication()) ?? false
+        }
+    }
+
+    /// Creates the missing custom fields in the org, grants the team permission set access, re-checks.
+    func createMissingFields() {
+        let todo = schemaReport.fixable
+        guard !todo.isEmpty else { return }
+        run("Creating \(todo.count) field\(todo.count == 1 ? "" : "s") in Salesforce…") {
+            let r = try await self.salesforce.createFields(todo, knowledgeBaseURL: KnowledgeBase.defaultURL)
+            await self.checkSchema()
+            if !self.tour.campaignId.isEmpty { await self.refreshProgram() }
+            if !r.failed.isEmpty {
+                self.lastError = "\(r.failed.count) field\(r.failed.count == 1 ? "" : "s") could not be set up: "
+                    + r.failed.prefix(3).map { "\($0.field): \($0.message)" }.joined(separator: " | ")
+            } else {
+                var msg = "Created \(r.created.count) field\(r.created.count == 1 ? "" : "s")"
+                if r.granted.count > r.created.count { msg += ", granted access to \(r.granted.count - r.created.count)" }
+                if r.assignedToMe { msg += "; permission set \(SalesforceClient.permissionSetName) assigned to you" }
+                self.flash(msg)
+            }
+        }
+    }
+
     func connectGoogle() {
         let port = settings.google.callbackPort
         run("Connecting to Google…") {

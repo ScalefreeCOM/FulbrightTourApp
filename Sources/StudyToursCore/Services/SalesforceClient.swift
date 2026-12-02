@@ -270,13 +270,123 @@ public final class SalesforceClient: @unchecked Sendable {
     }
 
     /// "Object.Field" entries of the metadata package that are not deployed (or not visible to this user).
-    public func missingSchema() async throws -> [String] {
+    public func missingSchema() async throws -> [String] { try await schemaReport().ids }
+
+    /// Checks every field of the mapping (`SFFieldCatalog`) against the org. Fields this user cannot see are
+    /// looked up in the Tooling API to tell "not created" from "created, but no field access".
+    public func schemaReport() async throws -> SFSchemaReport {
         describeCache = [:]
-        var missing: [String] = []
-        for (obj, field) in Self.requiredSchema where !(try await fieldNames(of: obj)).contains(field) {
-            missing.append("\(obj).\(field)")
+        var absent: [SFFieldCatalog.Field] = []
+        for f in SFFieldCatalog.fields where !(try await fieldNames(of: f.object)).contains(f.name) { absent.append(f) }
+        let existing = (try? await existingCustomFields(absent.filter(\.isCustom))) ?? []
+        return SFSchemaReport(missing: absent.map {
+            .init(field: $0, problem: existing.contains($0.fullName.lowercased()) ? .noAccess : .notCreated)
+        })
+    }
+
+    /// "Object.Field__c" (lower-cased, metadata object) of the given custom fields that exist in the org.
+    func existingCustomFields(_ fields: [SFFieldCatalog.Field]) async throws -> Set<String> {
+        guard !fields.isEmpty else { return [] }
+        let objects = Set(fields.map(\.metadataObject)).map { "'\(Self.esc($0))'" }.joined(separator: ", ")
+        let names = Set(fields.map { "'\(Self.esc(String($0.name.dropLast(3))))'" }).joined(separator: ", ")
+        let rows = try await toolingQuery("SELECT DeveloperName, TableEnumOrId FROM CustomField WHERE TableEnumOrId IN (\(objects)) AND DeveloperName IN (\(names))")
+        return Set(rows.compactMap { r in
+            guard let t = r["TableEnumOrId"] as? String, let d = r["DeveloperName"] as? String else { return nil }
+            return "\(t).\(d)__c".lowercased()
+        })
+    }
+
+    func toolingQuery(_ soql: String) async throws -> [[String: Any]] {
+        var c = URLComponents()
+        c.queryItems = [.init(name: "q", value: soql)]
+        let obj = try await call("GET", "/tooling/query?" + (c.percentEncodedQuery ?? "")) as? [String: Any] ?? [:]
+        return obj["records"] as? [[String: Any]] ?? []
+    }
+
+    /// Permission set that gives the team access to the study-tour fields (same as in the metadata package).
+    public static let permissionSetName = "Fulbright_Study_Tours"
+
+    public struct FieldCreation: Sendable {
+        public var created: [String] = []
+        public var granted: [String] = []
+        public var failed: [(field: String, message: String)] = []
+        public var assignedToMe = false
+    }
+
+    /// Creates the missing custom fields (Tooling API), gives the permission set read/edit access to them and
+    /// assigns the permission set to the signed-in user. Needs "Customize Application" and
+    /// "Manage Profiles and Permission Sets". Standard fields are skipped (they need a different mapping).
+    public func createFields(_ missing: [SFSchemaReport.Missing], knowledgeBaseURL: String) async throws -> FieldCreation {
+        var out = FieldCreation()
+        var ready: [SFFieldCatalog.Field] = []
+        for m in missing where m.canCreate {
+            if m.problem == .noAccess { ready.append(m.field); continue }
+            do {
+                try await call("POST", "/tooling/sobjects/CustomField",
+                               body: ["FullName": m.field.fullName,
+                                      "Metadata": SFFieldCatalog.metadata(m.field, knowledgeBaseURL: knowledgeBaseURL)])
+                out.created.append(m.field.id); ready.append(m.field)
+            } catch {
+                // created by someone else in the meantime → only access is missing
+                if "\(error.localizedDescription)".localizedCaseInsensitiveContains("DUPLICATE") { ready.append(m.field) }
+                else { out.failed.append((m.field.id, error.localizedDescription)) }
+            }
         }
-        return missing
+        guard !ready.isEmpty else { describeCache = [:]; return out }
+
+        let permSetId = try await ensurePermissionSet()
+        let existing = try await query("SELECT Id, Field FROM FieldPermissions WHERE ParentId = '\(Self.esc(permSetId))'")
+        let byField = Dictionary(existing.compactMap { r in (r["Field"] as? String).map { ($0.lowercased(), r["Id"] as? String ?? "") } },
+                                 uniquingKeysWith: { a, _ in a })
+        for f in ready {
+            // activity fields need access on both Task and Event
+            let targets = f.metadataObject == "Activity" ? ["Task", "Event"] : [f.object]
+            var ok = false
+            for obj in targets {
+                let fieldName = "\(obj).\(f.name)"
+                let access: [String: Any] = ["PermissionsRead": true, "PermissionsEdit": true]
+                do {
+                    if let id = byField[fieldName.lowercased()], !id.isEmpty {
+                        try await call("PATCH", "/sobjects/FieldPermissions/\(id)", body: access)
+                    } else {
+                        try await call("POST", "/sobjects/FieldPermissions",
+                                       body: access.merging(["ParentId": permSetId, "SobjectType": obj, "Field": fieldName]) { a, _ in a })
+                    }
+                    if obj == f.object { ok = true }
+                } catch where obj != f.object {
+                    continue   // Event access is a bonus
+                } catch {
+                    out.failed.append((f.id, "Created, but access could not be granted: \(error.localizedDescription)"))
+                }
+            }
+            if ok { out.granted.append(f.id) }
+        }
+        if let me = try await currentUserId() {
+            let n = try await count("SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId = '\(Self.esc(me))' AND PermissionSetId = '\(Self.esc(permSetId))'")
+            if n == 0 {
+                try await call("POST", "/sobjects/PermissionSetAssignment", body: ["AssigneeId": me, "PermissionSetId": permSetId])
+                out.assignedToMe = true
+            }
+        }
+        describeCache = [:]
+        return out
+    }
+
+    private func ensurePermissionSet() async throws -> String {
+        let rows = try await query("SELECT Id FROM PermissionSet WHERE Name = '\(Self.esc(Self.permissionSetName))' LIMIT 1")
+        if let id = rows.first?["Id"] as? String { return id }
+        let r = try await call("POST", "/sobjects/PermissionSet", body: [
+            "Name": Self.permissionSetName, "Label": "Fulbright Study Tours",
+            "Description": "Access to the study tour fields used by the Fulbright Study Tours app. Assign to every team member.",
+        ]) as? [String: Any]
+        guard let id = r?["id"] as? String else { throw AppError("Could not create the permission set \(Self.permissionSetName)") }
+        return id
+    }
+
+    /// May the signed-in user create fields? ("Customize Application" through profile or permission set.)
+    public func canCustomizeApplication() async throws -> Bool {
+        guard let uid = try await currentUserId() else { return false }
+        return try await count("SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId = '\(Self.esc(uid))' AND PermissionSet.PermissionsCustomizeApplication = true") > 0
     }
 
     public func loadProgram(_ id: String) async throws -> ProgramRecord {
