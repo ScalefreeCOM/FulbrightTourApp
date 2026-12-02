@@ -606,7 +606,7 @@ struct FollowUpCampaignsCard: View {
                 .font(.caption).foregroundStyle(.secondary)
             row(.thankYou, detail: "Everyone on the host visits — contact roles of the opportunities and the attendee-list recipients (declined visits left out). Not the tour members.")
             Divider()
-            row(.survey, detail: "The program members attending the tour — to send them the feedback survey.")
+            row(.survey, detail: "The program members attending the tour — to send them the feedback survey. Adjust the feedback form to this tour before the email goes out.")
             if state.tour.feedbackFormId.isEmpty {
                 Text("No feedback form linked yet — create or choose one above so its link can go into the survey email.")
                     .font(.caption).foregroundStyle(Theme.warnOnDark)
@@ -715,6 +715,11 @@ struct FeedbackFormCard: View {
                 }
             } else {
                 let loaded = state.feedbackLoadedFor == state.tour.feedbackFormId
+                if !loaded || (state.feedbackSummary?.responseCount ?? 0) == 0 {
+                    Label("Before sending: open the form and adjust it to this tour — the visits and sessions of the agenda, dates and names in the questions. The copy still contains the template's (or last year's) content.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
                 HStack {
                     if let u = URL(string: DriveStructure.formEditURL(state.tour.feedbackFormId)) { Link("Edit form", destination: u) }
                     if loaded, let r = state.feedbackForm?.responderURL, !r.isEmpty, let u = URL(string: r) {
