@@ -27,6 +27,7 @@
     "emergencyContact" : "Emergency_Contact_Name__c",
     "emergencyPhone" : "Emergency_Contact_Phone__c",
     "firstName" : "FirstName",
+    "greeting" : "Greeting__c",
     "identificationType" : "Identification_Type__c",
     "idTypeIdCardValue" : "National\/Personal ID card",
     "idTypePassportValue" : "Passport",

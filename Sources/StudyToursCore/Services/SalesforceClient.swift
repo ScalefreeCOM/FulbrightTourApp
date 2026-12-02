@@ -1053,6 +1053,10 @@ public final class SalesforceClient: @unchecked Sendable {
         return r
     }
 
+    public func update(_ type: String, _ id: String, _ fields: [String: Any]) async throws {
+        try await call("PATCH", "/sobjects/\(type)/\(id)", body: fields)
+    }
+
     public func delete(_ type: String, _ id: String) async throws {
         try await call("DELETE", "/sobjects/\(type)/\(id)")
     }

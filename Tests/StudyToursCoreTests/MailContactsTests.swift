@@ -156,6 +156,7 @@ final class MailContactsTests: XCTestCase {
         XCTAssertEqual(f["Title"] as? String, "Head of Protocol")
         XCTAssertEqual(f["Website"] as? String, "court.example.lu")
         XCTAssertEqual(f["LeadSource"] as? String, "Other")
+        XCTAssertEqual(f["Greeting__c"] as? String, "Dear Jane:")
         XCTAssertTrue((f["Description"] as? String ?? "").contains("Host visit: Example Court"))
         XCTAssertNil(f["CampaignId"])
         // an org without Lead.Description (or Website) gets only what it allows

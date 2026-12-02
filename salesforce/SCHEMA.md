@@ -93,6 +93,7 @@ The app always writes the English **API values** of the country picklists (e.g. 
 |---|---|---|---|---|
 | `Contact.FirstName`, `LastName`, `Email`, `Title`, `AccountId` | Standard | Standard | Recognising officials' emails; new contacts from emails | — |
 | `Contact.Greeting__c` | Text (100), **required** | Prerequisites | Salutation in letters; set when the app creates a contact (suggested by the assistant, default `Dear <first name>:`) | `contact.greeting` |
+| `Lead.Greeting__c` | Text (100) | Main package | Salutation; filled with `Dear <first name>:` by the flow `Lead_Default_Greeting` (and by the app) when empty, carried over to `Contact.Greeting__c` on conversion (lead field mapping in `LeadConvertSettings`) | `member.greeting` |
 | `Contact.VIP__c` | Checkbox | Prerequisites | Officials who hold the role themselves or are the person visited (not assistants). Suggested by the assistant for new contacts; VIPs get a crown icon and are listed first | `contact.vip` |
 | `Account.Name`, `Account.Website` | Standard | Standard | Host organisation; matching by email domain | — |
 

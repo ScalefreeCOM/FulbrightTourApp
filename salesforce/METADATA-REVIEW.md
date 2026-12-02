@@ -66,3 +66,13 @@ salesforce/deploy.sh validate <org-alias>   # check-only, changes nothing
 salesforce/deploy.sh deploy <org-alias>
 sf org assign permset --name Fulbright_Study_Tours --target-org <org-alias>
 ```
+
+## Lead greeting (added with "Contacts from emails")
+
+- `Lead.Greeting__c` (Text 100, not required) — new field, read/edit in `Fulbright_Study_Tours`.
+- Flow `Lead_Default_Greeting` — before-save on Lead create/update, runs only when the greeting is empty and sets
+  `Dear <first name>:` (`To whom it may concern:` without a first name). Changes nothing else. Production orgs store
+  deployed flows as drafts; `deploy.sh deploy` activates the latest version.
+- `LeadConvertSettings` — lead field mapping `Lead.Greeting__c` → `Contact.Greeting__c`, so converting a lead fills
+  the required Contact greeting. **Deploying this replaces the org's custom lead field mappings** — retrieve the org's
+  `LeadConvertSettings` first and merge if it has others (the Fulbright org had none).

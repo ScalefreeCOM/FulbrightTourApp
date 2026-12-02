@@ -294,10 +294,11 @@ the calendar guests, the tour team and Salesforce users. Two lists, each row rev
   hidden unless switched on.
 - *In the database, not on any host visit* — existing Contacts from the mails, and leads that are no program
   participants (not a member of any campaign, not converted — e.g. the leads added above). *Relate* adds a contact as
-  contact role. *Convert & relate* converts a lead in Salesforce: the app creates the Contact at the host visit's
-  organization (with the greeting the org requires; an existing Contact with the address is used instead), converts
-  the lead into it (status "converted", no opportunity) and adds the contact role. If the conversion fails, the new
-  Contact is deleted again.
+  contact role. *Convert & relate* converts a lead in Salesforce into a Contact at the host visit's
+  organization (an existing Contact with the address is used instead; no opportunity) and adds the contact role.
+  Leads have a **Greeting** (`Dear <first name>:` by default — set by the app and by the flow *Lead Default Greeting*
+  when empty), which the lead field mapping carries over to the Contact's required greeting; this also makes converting
+  in Salesforce itself work. In an org without the lead greeting the app creates the Contact first.
   Host visits without any contacts are listed first in the picker and named above the lists.
 
 *Check all* / *Uncheck all* tick the rows shown (only those with last name and company). *Ignore* hides an

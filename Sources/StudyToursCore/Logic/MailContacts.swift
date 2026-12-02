@@ -336,6 +336,9 @@ public enum MailContacts {
         let title = c.title.trimmingCharacters(in: .whitespaces)
         if !title.isEmpty { f["Title"] = String(title.prefix(128)) }
         if !c.isPrivateAddress { f["Website"] = c.domain }
+        // the org needs a greeting on the Contact; on the lead it is carried over when the lead is converted
+        f[SFMap["member.greeting"]] = String(Assistant.defaultGreeting(suggested: nil,
+                                                                       firstName: c.firstName.trimmingCharacters(in: .whitespaces)).prefix(100))
         var note = "Found in the emails of \(tourName) (\(c.mails) mail\(c.mails == 1 ? "" : "s"), latest: \(c.lastSubject))."
         if !c.hostVisit.isEmpty { note += " Host visit: \(c.hostVisit) — convert to a contact of this organization and add as contact role." }
         f["Description"] = String(note.prefix(32000))

@@ -151,10 +151,10 @@ extension AppState {
         }
     }
 
-    /// Converts a lead from the mails into a Contact at the host visit's organization. The Contact is created first
-    /// (the org requires a greeting, which leads do not have) and the lead is then converted into it, so the lead
-    /// shows as converted with its history. An existing Contact with the address is used instead of a new one.
-    /// If the conversion fails, a Contact created here is deleted again. Returns the Contact id.
+    /// Converts a lead from the mails into a Contact at the host visit's organization (no opportunity). The lead's
+    /// greeting is filled if empty and carried over to the Contact by the lead field mapping. An existing Contact
+    /// with the address is converted into instead of creating one. In an org whose leads have no greeting field the
+    /// Contact is created first and deleted again if the conversion fails. Returns the Contact id.
     private func convertMailLead(_ leadId: String, visit v: MailContacts.Visit) async throws -> String {
         let lead = try await salesforce.lead(leadId)
         if lead["IsConverted"] as? Bool == true {
@@ -182,11 +182,20 @@ extension AppState {
             accountId = try await salesforce.create("Account", fields)
         }
 
-        // the contact: an existing one with this address, else a new one with greeting
+        // the contact: an existing one with this address; else the conversion creates it — with the lead's greeting
+        // (mapped to the Contact's), or, in an org whose leads have no greeting field, the app creates it first
         var contactId = email.isEmpty ? nil
             : try await salesforce.people(emails: [email])[email]?.first { $0.kind == .contact }?.id
         var created = false
-        if contactId == nil {
+        let leadGreeting = SFMap["member.greeting"]
+        let leadHasGreeting = try await salesforce.fieldNames(of: "Lead").contains(leadGreeting)
+        if contactId == nil, leadHasGreeting {
+            let current = (try await salesforce.query("SELECT \(leadGreeting) FROM Lead WHERE Id = '\(SalesforceClient.esc(leadId))'")
+                .first?[leadGreeting] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            if current.isEmpty {
+                try await salesforce.update("Lead", leadId, [leadGreeting: String(Assistant.defaultGreeting(suggested: nil, firstName: text("FirstName")).prefix(100))])
+            }
+        } else if contactId == nil {
             let first = text("FirstName")
             var fields: [String: Any] = ["FirstName": first, "LastName": text("LastName").isEmpty ? email : text("LastName"),
                                          "Email": email, "AccountId": accountId!]
@@ -197,8 +206,11 @@ extension AppState {
             contactId = try await salesforce.create("Contact", fields)
             created = true
         }
-        let contactAccount = created ? accountId! : (try await salesforce.query(
-            "SELECT AccountId FROM Contact WHERE Id = '\(SalesforceClient.esc(contactId!))'").first?["AccountId"] as? String ?? accountId!)
+        var contactAccount = accountId!
+        if let c = contactId, !created {
+            contactAccount = try await salesforce.query("SELECT AccountId FROM Contact WHERE Id = '\(SalesforceClient.esc(c))'")
+                .first?["AccountId"] as? String ?? accountId!
+        }
 
         let result: SalesforceSOAP.ConvertResult
         do { result = try await salesforce.convertLead(leadId, accountId: contactAccount, contactId: contactId) }
@@ -210,7 +222,8 @@ extension AppState {
             if created { try? await salesforce.delete("Contact", contactId!) }
             throw AppError("The lead could not be converted: " + (result.errors.first ?? "unknown error"))
         }
-        return result.contactId ?? contactId!
+        guard let converted = result.contactId ?? contactId else { throw AppError("The conversion returned no contact.") }
+        return converted
     }
 
     /// All ignored addresses: this Mac's list plus the ones dismissed per tour by earlier versions.

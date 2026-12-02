@@ -20,6 +20,7 @@ public enum SFMap {
             "dietary": "Dietary_Needs__c", "emergencyContact": "Emergency_Contact_Name__c",
             "emergencyPhone": "Emergency_Contact_Phone__c",
             "leadSource": "LeadSource", "leadSourceValue": "Other",
+            "greeting": "Greeting__c",   // salutation; mapped to the Contact's greeting on lead conversion
             "idTypePassportValue": "Passport", "idTypeIdCardValue": "National/Personal ID card",
         ],
         "programMember": [     // object: CampaignMember
