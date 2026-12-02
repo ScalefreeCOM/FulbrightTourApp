@@ -11,7 +11,7 @@ struct MailContactsCard: View {
         @Bindable var state = state
         let result = state.currentMailContacts
         Card(title: "Contacts from emails") {
-            Text("Scans the mailbox for mails about this tour (host organizations' domains, the city and the program name, from ten months before until three months after the tour — only sender, recipients and subject are read) and lists the people who are not in the database yet. Choose the host visit for each to relate the new contact to it. Do this before creating the thank-you campaign so they get the letter.")
+            Text("Scans the mailbox for mails about this tour (host organizations' domains, the city and the program name, from ten months before until three months after the tour — only sender, recipients and subject are read) and lists the people who are not in the database yet. The AI reads name, organization and job title from their signatures. New people are added as leads — convert them in Salesforce (to a contact of the host organization, with the contact role on the host visit). Do this before creating the thank-you campaign so they get the letter.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 TextField("Gmail search — empty: automatic", text: $state.mailContactsQuery)
@@ -51,7 +51,7 @@ struct MailContactsCard: View {
         let privateCount = r.newPeople.filter(\.isPrivateAddress).count
         let rows = r.newPeople.filter { showPrivate || !$0.isPrivateAddress }
         HStack {
-            Text("Not in the database (\(r.newPeople.count))").bold()
+            Text("Not in the database — add as leads (\(r.newPeople.count))").bold()
             Spacer()
             if privateCount > 0 {
                 Toggle("Private addresses (\(privateCount))", isOn: $showPrivate).toggleStyle(.checkbox).font(.caption)
@@ -60,7 +60,7 @@ struct MailContactsCard: View {
             let selected = rows.filter(\.selected).count
             Button("Add selected (\(selected))") { state.addSelectedMailContacts() }
                 .disabled(selected == 0 || state.busy != nil)
-                .help("Creates a contact for every ticked row and relates it to the chosen host visit")
+                .help("Creates a lead for every ticked row")
         }
         if rows.isEmpty {
             Text("Everyone in the tour's mails is in the database.").font(.caption).foregroundStyle(.secondary)
@@ -155,16 +155,16 @@ struct NewPersonRow: View {
                 HStack {
                     TextField("First name", text: $candidate.firstName).frame(width: 120)
                     TextField("Last name (required)", text: $candidate.lastName).frame(width: 140)
-                    TextField("Job title", text: $candidate.title).frame(width: 140)
-                    TextField("Organization", text: $candidate.organization).frame(minWidth: 140)
-                        .help(candidate.visitId == nil ? "Used to find or create the organization" : "The contact is added to the host visit's organization")
-                        .disabled(candidate.visitId != nil)
+                    TextField("Company (required)", text: $candidate.organization).frame(minWidth: 180)
+                    TextField("Job title", text: $candidate.title).frame(minWidth: 160)
                 }
                 .textFieldStyle(.roundedBorder).font(.caption)
-                HStack {
-                    VisitPicker(candidate: $candidate, visits: visits)
-                    if !candidate.reason.isEmpty {
-                        Text("suggested: \(candidate.reason)").font(.caption2).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    if !candidate.hostVisit.isEmpty {
+                        Label("host visit: \(candidate.hostVisit)", systemImage: "building.columns").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    if candidate.isFunctionAddress {
+                        Text("function address, not a person").font(.caption2).foregroundStyle(Theme.warnOnDark)
                     }
                     if candidate.isPrivateAddress {
                         Text("private address").font(.caption2).foregroundStyle(Theme.warnOnDark)
@@ -173,9 +173,10 @@ struct NewPersonRow: View {
             }
             Spacer()
             VStack(alignment: .trailing) {
-                Button("Add") { state.addMailContact(candidate.address) }
-                    .disabled(candidate.lastName.trimmingCharacters(in: .whitespaces).isEmpty || state.busy != nil)
-                    .help(candidate.visitId == nil ? "Creates the contact" : "Creates the contact and relates it to the host visit")
+                Button("Add lead") { state.addMailContact(candidate.address) }
+                    .disabled(candidate.lastName.trimmingCharacters(in: .whitespaces).isEmpty
+                              || candidate.organization.trimmingCharacters(in: .whitespaces).isEmpty || state.busy != nil)
+                    .help("Creates a lead in Salesforce — convert it there")
                 Button("Ignore") { state.ignoreMailContact(candidate.address) }
                     .buttonStyle(.borderless).font(.caption)
                     .help("Not a contact for this tour — hide it (also in later scans)")

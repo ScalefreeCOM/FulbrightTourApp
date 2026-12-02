@@ -36,8 +36,9 @@ extension AppState {
                                                       ignored: Set(tour.ignoredContactEmails), query: query,
                                                       scannedMails: messages.count)
             self.mailContactsTourId = tour.id
+            let read = try await self.readContactDetailsWithAI(tour: tour)
             let r = self.mailContacts!
-            self.flash("\(messages.count) mails scanned: \(r.newPeople.count) not in the database, \(r.unlinked.count) not on a host visit")
+            self.flash("\(messages.count) mails scanned: \(r.newPeople.count) not in the database\(read > 0 ? " (\(read) read by \(self.ai.name))" : ""), \(r.unlinked.count) not on a host visit")
         }
     }
 
@@ -46,12 +47,33 @@ extension AppState {
         mailContactsTourId == tour.id ? mailContacts : nil
     }
 
-    /// Adds one reviewed person as Contact (and relates them to the chosen host visit).
+    /// The AI reads first name, last name, organization and job title from each person's latest signature
+    /// (one Gmail read per person who wrote; numbers masked if configured). Returns how many were read.
+    func readContactDetailsWithAI(tour: Tour) async throws -> Int {
+        guard ai.isConfigured, var people = mailContacts?.newPeople, !people.isEmpty else { return 0 }
+        busy = "Reading names and organizations with \(ai.name)…"
+        var excerpts: [String: String] = [:]
+        for c in people.prefix(80) {
+            guard let id = c.sentMessageId, let m = try? await google.message(id) else { continue }
+            let e = MailContacts.signatureExcerpt(m.body)
+            excerpts[c.address] = settings.gemini.redactNumbers ? Assistant.redact(e) : e
+        }
+        var read = 0
+        for start in stride(from: 0, to: min(people.count, 80), by: 20) {
+            let chunk = Array(people[start..<min(start + 20, people.count)])
+            let p = MailContacts.extractionPrompt(chunk, excerpts: excerpts, tour: tour)
+            guard let answer = try? await ai.generate(system: p.system, prompt: p.prompt, json: true) else { continue }
+            read += MailContacts.apply(answer, to: &people)
+        }
+        mailContacts?.newPeople = people
+        return read
+    }
+
+    /// Adds one reviewed person as Lead (converted to a Contact in Salesforce by hand).
     func addMailContact(_ address: String) {
         guard let c = mailContacts?.newPeople.first(where: { $0.address == address }) else { return }
-        run("Adding \(c.firstName) \(c.lastName)…") {
-            let what = try await self.createMailContact(c)
-            self.flash(what)
+        run("Adding \(c.firstName) \(c.lastName) as lead…") {
+            self.flash(try await self.createMailLead(c))
         }
     }
 
@@ -59,63 +81,33 @@ extension AppState {
     func addSelectedMailContacts() {
         let rows = mailContacts?.newPeople.filter(\.selected) ?? []
         guard !rows.isEmpty else { return }
-        run("Adding \(rows.count) contacts…") {
+        run("Adding \(rows.count) leads…") {
             var ok = 0, failed: [String] = []
             for c in rows {
-                do { _ = try await self.createMailContact(c); ok += 1 }
+                do { _ = try await self.createMailLead(c); ok += 1 }
                 catch { failed.append("\(c.address): \(error.localizedDescription)") }
             }
-            if failed.isEmpty { self.flash("\(ok) contacts added") }
+            if failed.isEmpty { self.flash("\(ok) leads added — convert them in Salesforce") }
             else { self.lastError = "\(ok) added, \(failed.count) failed: " + failed.prefix(3).joined(separator: " | ") }
         }
     }
 
-    /// Creates the Contact (organization: the host visit's, else one with the mail domain, else a new one),
-    /// relates it to the chosen visit, and removes the row. Re-checks for duplicates right before writing.
-    private func createMailContact(_ c: MailContacts.Candidate) async throws -> String {
-        let first = c.firstName.trimmingCharacters(in: .whitespaces), last = c.lastName.trimmingCharacters(in: .whitespaces)
-        guard !last.isEmpty else { throw AppError("Enter the last name of \(c.address) first.") }
-        let visit = c.visitId.flatMap { id in mailContacts?.visits.first { $0.id == id } }
-
+    /// Creates the Lead (not added to the program — program members are the attendees) and removes the row.
+    /// Re-checks for duplicates right before writing.
+    private func createMailLead(_ c: MailContacts.Candidate) async throws -> String {
+        guard !c.lastName.trimmingCharacters(in: .whitespaces).isEmpty else { throw AppError("Enter the last name of \(c.address) first.") }
+        guard !c.organization.trimmingCharacters(in: .whitespaces).isEmpty else { throw AppError("Enter the company of \(c.address) first.") }
         if let existing = try await salesforce.findPeople(email: c.address).first {
-            guard existing.kind == .contact, let v = visit else {
-                removeMailContactRow(c.address)
-                throw AppError("\(existing.name) already exists as \(existing.kind.displayName) — nothing created.")
-            }
-            try await salesforce.addContactRole(opportunityId: v.id, contactId: existing.id)
-            markLinked(existing.id, visitId: v.id, address: c.address)
-            return "\(existing.name) already existed — related to \(v.label)"
+            removeMailContactRow(c.address)
+            throw AppError("\(existing.name) already exists as \(existing.kind.displayName) — nothing created.")
         }
-
-        var accountId = visit?.accountId
-        if accountId == nil, !c.isPrivateAddress {
-            accountId = try await salesforce.findAccounts(name: "", domain: c.domain).first?.id
-        }
-        let org = c.organization.trimmingCharacters(in: .whitespaces)
-        if accountId == nil, !org.isEmpty {
-            accountId = try await salesforce.findAccounts(name: org, domain: nil)
-                .first { $0.name.caseInsensitiveCompare(org) == .orderedSame }?.id
-        }
-        if accountId == nil {
-            var fields: [String: Any] = ["Name": org.isEmpty ? (c.isPrivateAddress ? "\(first) \(last)".trimmingCharacters(in: .whitespaces) : c.domain) : org]
-            if !c.isPrivateAddress { fields["Website"] = c.domain }
-            accountId = try await salesforce.create("Account", fields)
-        }
-        var contact: [String: Any] = ["FirstName": first, "LastName": last, "Email": c.address, "AccountId": accountId!]
-        let title = c.title.trimmingCharacters(in: .whitespaces)
-        if !title.isEmpty { contact["Title"] = String(title.prefix(128)) }
-        if try await salesforce.fieldNames(of: "Contact").contains(SFMap["contact.greeting"]) {
-            contact[SFMap["contact.greeting"]] = String(Assistant.defaultGreeting(suggested: nil, firstName: first).prefix(100))
-        }
-        let id = try await salesforce.create("Contact", contact)
+        let tourName = tour.campaignName.isEmpty ? tour.name : tour.campaignName
+        let fields = MailContacts.leadFields(c, tourName: tourName,
+                                             leadSource: (SFMap["member.leadSource"], SFMap["member.leadSourceValue"]))
+        _ = try await salesforce.create("Lead", fields)
         senderCache[c.address] = nil
-        if let v = visit {
-            try await salesforce.addContactRole(opportunityId: v.id, contactId: id)
-            markLinked(id, visitId: v.id, address: c.address)
-            return "\(first) \(last) added and related to \(v.label)"
-        }
         removeMailContactRow(c.address)
-        return "\(first) \(last) added"
+        return "\(c.firstName) \(c.lastName) added as lead"
     }
 
     /// Relates an existing Contact to the chosen host visit.

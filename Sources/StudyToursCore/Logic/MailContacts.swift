@@ -34,6 +34,9 @@ public enum MailContacts {
         public var mails: Int
         public var lastDate: Date
         public var lastSubject: String
+        /// The newest mail this person sent (its signature tells name, organization and job title).
+        public var sentMessageId: String?
+        var sentDate = Date.distantPast
     }
 
     /// A row in the review list; names, organization and the chosen visit are edited by the user.
@@ -56,6 +59,12 @@ public enum MailContacts {
         public var reason: String = ""
         /// Included in "Add selected".
         public var selected: Bool = false
+        /// The newest mail this person sent (read for the signature).
+        public var sentMessageId: String?
+        /// Host visit whose organization matches (a hint for converting the lead in Salesforce).
+        public var hostVisit: String = ""
+        /// Set by the AI: the address belongs to a function or office, not a person (info@, reception@).
+        public var isFunctionAddress = false
 
         public init(address: String, displayName: String, mails: Int, lastDate: Date, lastSubject: String) {
             self.address = address; self.displayName = displayName; self.mails = mails
@@ -63,6 +72,11 @@ public enum MailContacts {
         }
 
         public var domain: String { MailContacts.domain(of: address) }
+        /// Last name and company present, a person's work address — ticked for "Add selected".
+        public var isReadyAsLead: Bool {
+            !lastName.trimmingCharacters(in: .whitespaces).isEmpty && !organization.trimmingCharacters(in: .whitespaces).isEmpty
+                && !isPrivateAddress && !isFunctionAddress
+        }
         public var isPrivateAddress: Bool { EmailRules.freemailDomains.contains(domain) }
     }
 
@@ -122,6 +136,7 @@ public enum MailContacts {
         let skipAddresses = Set(excludeAddresses.map { $0.lowercased() })
         let skipDomains = Set(excludeDomains.map { $0.lowercased() })
         for m in messages {
+            let sender = EmailRules.address(from: m.from)
             var parts: [(String, String)] = []
             for header in [m.from, m.to, m.cc] where !header.isEmpty {
                 for piece in split(header) {
@@ -136,14 +151,14 @@ public enum MailContacts {
                 if skipAddresses.contains(a) || Assistant.isAutomated(a) { continue }
                 if skipDomains.contains(where: { d == $0 || d.hasSuffix("." + $0) }) { continue }
                 if serviceDomains.contains(where: { d == $0 || d.hasSuffix("." + $0) }) { continue }
-                if var s = seen[a] {
-                    s.mails += 1
-                    if s.displayName.isEmpty || (s.displayName.contains("@") && !name.isEmpty) { s.displayName = name }
-                    if m.date > s.lastDate { s.lastDate = m.date; s.lastSubject = m.subject }
-                    seen[a] = s
-                } else {
-                    seen[a] = Sighting(address: a, displayName: name, mails: 1, lastDate: m.date, lastSubject: m.subject)
+                var s = seen[a] ?? Sighting(address: a, displayName: name, mails: 0, lastDate: m.date, lastSubject: m.subject)
+                s.mails += 1
+                if s.displayName.isEmpty || (s.displayName.contains("@") && !name.isEmpty) { s.displayName = name }
+                if m.date >= s.lastDate { s.lastDate = m.date; s.lastSubject = m.subject }
+                if a == sender, s.sentMessageId == nil || m.date >= s.sentDate {
+                    s.sentMessageId = m.id; s.sentDate = m.date
                 }
+                seen[a] = s
             }
         }
         return seen.values.sorted { ($0.mails, $0.lastDate) > ($1.mails, $1.lastDate) }
@@ -176,11 +191,13 @@ public enum MailContacts {
             if records.isEmpty {
                 let n = splitName(displayName: s.displayName, address: s.address)
                 c.firstName = n.first; c.lastName = n.last
-                if let (v, reason) = suggestVisit(address: s.address, accountId: nil, visits: visits) {
-                    c.visitId = v.id; c.reason = reason; c.organization = v.organization; c.selected = true
+                c.sentMessageId = s.sentMessageId
+                if let (v, _) = suggestVisit(address: s.address, accountId: nil, visits: visits) {
+                    c.hostVisit = v.label; c.organization = v.organization
                 } else {
                     c.organization = organizationGuess(domain: c.domain)
                 }
+                c.selected = c.isReadyAsLead
                 new.append(c)
             } else if records.contains(where: { $0.kind == .user }) {
                 continue   // a colleague with a database login
@@ -197,7 +214,8 @@ public enum MailContacts {
         }
         // suggested matches first, then by number of mails
         func order(_ a: Candidate, _ b: Candidate) -> Bool {
-            if (a.visitId != nil) != (b.visitId != nil) { return a.visitId != nil }
+            let am = a.visitId != nil || !a.hostVisit.isEmpty, bm = b.visitId != nil || !b.hostVisit.isEmpty
+            if am != bm { return am }
             if a.isPrivateAddress != b.isPrivateAddress { return !a.isPrivateAddress }
             return (a.mails, a.lastDate) > (b.mails, b.lastDate)
         }
@@ -224,6 +242,91 @@ public enum MailContacts {
             return (v, "mail domain")
         }
         return nil
+    }
+
+    // MARK: AI: names, organization and job title from the signature
+
+    public struct Extracted: Codable, Sendable {
+        public var email: String
+        public var firstName: String?
+        public var lastName: String?
+        public var company: String?
+        public var jobTitle: String?
+        public var isPerson: Bool?
+    }
+    struct ExtractedList: Codable { var people: [Extracted] }
+
+    /// The end of a mail without the quoted thread — where the signature is (at most `limit` characters).
+    public static func signatureExcerpt(_ body: String, limit: Int = 900) -> String {
+        let own = MailBody.stripQuoted(body).trimmingCharacters(in: .whitespacesAndNewlines)
+        let lines = own.split(separator: "\n", omittingEmptySubsequences: false).suffix(30).joined(separator: "\n")
+        return String(lines.suffix(limit))
+    }
+
+    /// One request for many people: display name, address, the host organization the domain matches, and the
+    /// signature of their latest mail (`excerpts` by address; redacted by the caller if configured).
+    public static func extractionPrompt(_ candidates: [Candidate], excerpts: [String: String], tour: Tour) -> (system: String, prompt: String) {
+        let system = """
+        You extract contact details for a CRM from email headers and signatures. The emails are about the Fulbright \
+        study tour "\(tour.campaignName.isEmpty ? tour.name : tour.campaignName)" to \(tour.city.isEmpty ? "a European city" : tour.city): \
+        the organizers correspond with institutions, embassies, restaurants and their officials or staff.
+        For every person return firstName, lastName (family name only, properly capitalized, no titles such as Dr. or \
+        Ambassador), company (the full official name of their organization as written in the signature; else derived \
+        from the mail domain; empty if a private address), jobTitle (as in the signature, in its language; empty if \
+        unknown) and isPerson (false for function or office addresses such as info@, reception, protocol office, \
+        newsletters). Use only the given information; leave a field empty rather than guess a name.
+        Reply as JSON: {"people": [{"email", "firstName", "lastName", "company", "jobTitle", "isPerson"}]} with one entry per input, same email.
+        """
+        let items = candidates.map { c -> String in
+            var s = "email: \(c.address)\ndisplay name: \(c.displayName.isEmpty ? "(none)" : c.displayName)"
+            if !c.hostVisit.isEmpty { s += "\nmail domain matches host organization: \(c.organization)" }
+            if let e = excerpts[c.address], !e.isEmpty { s += "\nend of their latest mail:\n\(e)" }
+            return s
+        }
+        return (system, items.joined(separator: "\n\n---\n\n"))
+    }
+
+    /// Applies the model's answer; fields the model left empty keep what was parsed from the header.
+    public static func apply(_ answer: String, to candidates: inout [Candidate]) -> Int {
+        guard let list = Assistant.decode(ExtractedList.self, from: answer) else { return 0 }
+        var n = 0
+        for e in list.people {
+            guard let i = candidates.firstIndex(where: { $0.address == e.email.lowercased() }) else { continue }
+            func clean(_ v: String?) -> String? {
+                let t = (v ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return t.isEmpty ? nil : t
+            }
+            var c = candidates[i]
+            if let v = clean(e.firstName) { c.firstName = Names.normalize(v) }
+            if let v = clean(e.lastName) { c.lastName = Names.normalize(v) }
+            if let v = clean(e.company), !c.isPrivateAddress || c.organization.isEmpty { c.organization = v }
+            if let v = clean(e.jobTitle) { c.title = v }
+            c.isFunctionAddress = e.isPerson == false
+            c.selected = c.isReadyAsLead
+            candidates[i] = c
+            n += 1
+        }
+        return n
+    }
+
+    /// The Lead for a person from the mails; converted to Contact (and related to the host visit) in Salesforce.
+    public static func leadFields(_ c: Candidate, tourName: String, leadSource: (field: String, value: String)?) -> [String: Any] {
+        let last = c.lastName.trimmingCharacters(in: .whitespaces)
+        let company = c.organization.trimmingCharacters(in: .whitespaces)
+        var f: [String: Any] = [
+            "FirstName": String(c.firstName.trimmingCharacters(in: .whitespaces).prefix(40)),
+            "LastName": String((last.isEmpty ? c.address : last).prefix(80)),
+            "Email": c.address,
+            "Company": String((company.isEmpty ? "[not provided]" : company).prefix(255)),
+        ]
+        let title = c.title.trimmingCharacters(in: .whitespaces)
+        if !title.isEmpty { f["Title"] = String(title.prefix(128)) }
+        if !c.isPrivateAddress { f["Website"] = c.domain }
+        var note = "Found in the emails of \(tourName) (\(c.mails) mail\(c.mails == 1 ? "" : "s"), latest: \(c.lastSubject))."
+        if !c.hostVisit.isEmpty { note += " Host visit: \(c.hostVisit) — convert to a contact of this organization and add as contact role." }
+        f["Description"] = String(note.prefix(32000))
+        if let ls = leadSource, !ls.field.isEmpty { f[ls.field] = ls.value }
+        return f
     }
 
     // MARK: Helpers

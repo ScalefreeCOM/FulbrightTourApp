@@ -26,6 +26,8 @@ final class MailContactsTests: XCTestCase {
         XCTAssertEqual(s[0].mails, 2)
         XCTAssertEqual(s[0].lastSubject, "Agenda")
         XCTAssertEqual(s[0].displayName, "Doe, Jane")
+        XCTAssertEqual(s[0].sentMessageId, mails[0].id)   // the mail Jane sent, not the one she received
+        XCTAssertNil(s[1].sentMessageId)
     }
 
     func testClassifySplitsNewAndUnlinkedAndSuggestsVisits() {
@@ -52,12 +54,13 @@ final class MailContactsTests: XCTestCase {
 
         XCTAssertEqual(r.newPeople.map(\.address), ["jane.doe@court.example.lu", "john.roe@ministry.example.lu", "info@other.example.net"])
         let jane = r.newPeople[0]
-        XCTAssertEqual([jane.firstName, jane.lastName, jane.visitId, jane.organization], ["Jane", "Doe", "006A", "Example Court"])
+        XCTAssertEqual([jane.firstName, jane.lastName, jane.hostVisit, jane.organization], ["Jane", "Doe", "Example Court", "Example Court"])
+        XCTAssertNil(jane.visitId)
         XCTAssertTrue(jane.selected)
         let john = r.newPeople[1]
-        XCTAssertEqual([john.firstName, john.lastName, john.visitId], ["John", "Roe", "006B"])
+        XCTAssertEqual([john.firstName, john.lastName, john.hostVisit], ["John", "Roe", "Example Ministry"])
         let info = r.newPeople[2]
-        XCTAssertNil(info.visitId)
+        XCTAssertEqual(info.hostVisit, "")
         XCTAssertFalse(info.selected)
         XCTAssertEqual(info.lastName, "")
 
@@ -113,6 +116,47 @@ final class MailContactsTests: XCTestCase {
         XCTAssertTrue(GoogleClient.isRateLimit(APIError(service: "Google", status: 403, body: "Quota exceeded for quota metric 'Total Query Cost'")))
         XCTAssertTrue(GoogleClient.isRateLimit(APIError(service: "Google", status: 429, body: "")))
         XCTAssertFalse(GoogleClient.isRateLimit(APIError(service: "Google", status: 403, body: "Insufficient Permission")))
+    }
+
+    func testAIAnswerFillsTheRows() {
+        var rows = [MailContacts.Candidate(address: "jane.doe@court.example.lu", displayName: "jdoe", mails: 2, lastDate: Date(), lastSubject: "Visit"),
+                    MailContacts.Candidate(address: "info@court.example.lu", displayName: "", mails: 1, lastDate: Date(), lastSubject: "Visit")]
+        let answer = """
+        ```json
+        {"people": [{"email": "Jane.Doe@court.example.lu", "firstName": "jane", "lastName": "DOE", "company": "Example Court of Justice",
+                     "jobTitle": "Head of Protocol", "isPerson": true},
+                    {"email": "info@court.example.lu", "firstName": "", "lastName": "", "company": "Example Court of Justice", "isPerson": false}]}
+        ```
+        """
+        XCTAssertEqual(MailContacts.apply(answer, to: &rows), 2)
+        XCTAssertEqual([rows[0].firstName, rows[0].lastName, rows[0].organization, rows[0].title], ["Jane", "Doe", "Example Court of Justice", "Head of Protocol"])
+        XCTAssertTrue(rows[0].selected)
+        XCTAssertTrue(rows[1].isFunctionAddress)
+        XCTAssertFalse(rows[1].selected)
+        XCTAssertEqual(MailContacts.apply("not json", to: &rows), 0)
+    }
+
+    func testPromptCarriesSignatureAndHostHint() {
+        var c = MailContacts.Candidate(address: "jane.doe@court.example.lu", displayName: "Jane Doe", mails: 1, lastDate: Date(), lastSubject: "x")
+        c.hostVisit = "Example Court"; c.organization = "Example Court"
+        let tour = Tour(name: "2027.04 Luxembourg Study Tour", startDate: Date(), endDate: Date())
+        let p = MailContacts.extractionPrompt([c], excerpts: [c.address: "Jane Doe\nHead of Protocol"], tour: tour)
+        XCTAssertTrue(p.prompt.contains("Head of Protocol"))
+        XCTAssertTrue(p.prompt.contains("host organization: Example Court"))
+        XCTAssertTrue(p.system.contains("2027.04 Luxembourg Study Tour"))
+    }
+
+    func testLeadFields() {
+        var c = MailContacts.Candidate(address: "jane.doe@court.example.lu", displayName: "Jane Doe", mails: 3, lastDate: Date(), lastSubject: "Agenda")
+        c.firstName = "Jane"; c.lastName = "Doe"; c.organization = "Example Court"; c.title = "Head of Protocol"; c.hostVisit = "Example Court"
+        let f = MailContacts.leadFields(c, tourName: "2027.04 Luxembourg Study Tour", leadSource: ("LeadSource", "Other"))
+        XCTAssertEqual(f["LastName"] as? String, "Doe")
+        XCTAssertEqual(f["Company"] as? String, "Example Court")
+        XCTAssertEqual(f["Title"] as? String, "Head of Protocol")
+        XCTAssertEqual(f["Website"] as? String, "court.example.lu")
+        XCTAssertEqual(f["LeadSource"] as? String, "Other")
+        XCTAssertTrue((f["Description"] as? String ?? "").contains("Host visit: Example Court"))
+        XCTAssertNil(f["CampaignId"])
     }
 
     func testIgnoredAddressesSurviveDecoding() throws {
