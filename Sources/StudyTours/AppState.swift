@@ -122,6 +122,8 @@ final class AppState {
     var feedbackSummary: Feedback.Summary?
     /// Form id the two values above belong to (they are ignored after switching to another tour).
     var feedbackLoadedFor = ""
+    /// Result of the last automatic fill of the feedback form (shown on the card).
+    var lastFormFill: FormAutoFill.Plan?
     #if os(macOS)
     var hostListDrafts: [String: HostListDraft] = [:]     // Opportunity Id → draft (contains passport data; memory only)
     #endif
@@ -678,13 +680,63 @@ final class AppState {
         }
         let name = DriveStructure.feedbackFormName(program: tour.name)
         let copy = try await google.copyFile(feedbackFormTemplateId, name: name, parent: tour.driveFolderId)
-        try await google.prepareForm(copy, title: "Feedback: \(tour.name)")
+        // the template's own title is kept when it has placeholders ({{tour}}, {{city}} …); they are filled below
+        let templateTitle = ((try? await google.form(copy))?["info"] as? [String: Any])?["title"] as? String ?? ""
+        try await google.prepareForm(copy, title: templateTitle.contains("{{") ? nil : "Feedback: \(tour.name)")
+        lastFormFill = try? await fillFeedbackForm(copy)
         try await salesforce.setFeedbackFormURL(programId: tour.campaignId, url: DriveStructure.formEditURL(copy))
         tour.feedbackFormId = copy
         feedbackForm = Feedback.parseForm(try await google.form(copy))
         feedbackSummary = nil
         feedbackLoadedFor = copy
         return true
+    }
+
+    /// Fills the tour's details into the form: {{city}}, {{tour}}, {{dates}} … and one grid row or question per
+    /// confirmed visit / public session. Refused once the form has responses (questions would no longer match them).
+    @discardableResult
+    func fillFeedbackForm(_ formId: String) async throws -> FormAutoFill.Plan {
+        if !(try await google.formResponses(formId)).isEmpty {
+            throw AppError("The form already has responses — change it by hand in Google Forms.")
+        }
+        let form = try await google.form(formId)
+        let template = feedbackFormTemplateId.isEmpty ? nil : try? await google.form(feedbackFormTemplateId)
+        let plan = FormAutoFill.plan(form: form, template: template, values: formValues())
+        try await google.updateForm(formId, requests: plan.requests)
+        if !plan.isEmpty, formId == tour.feedbackFormId {
+            feedbackForm = Feedback.parseForm(try await google.form(formId)); feedbackLoadedFor = formId
+        }
+        return plan
+    }
+
+    /// The tour's details for the feedback form (confirmed visits from the database, public sessions from the agenda).
+    func formValues() -> FormAutoFill.Values {
+        let visits = hostVisits.filter(\.isConfirmed).sorted { ($0.visitStart ?? .distantFuture) < ($1.visitStart ?? .distantFuture) }
+            .map { (name: $0.organization.isEmpty ? $0.name : $0.organization, date: $0.visitStart) }
+        let sessions = tour.agenda.filter { $0.publicItem && $0.kind != .visit }.sorted { $0.start < $1.start }
+            .map { (title: $0.title, date: $0.start) }
+        return FormAutoFill.values(tourName: tour.name, city: tour.city, start: tour.startDate, end: tour.endDate,
+                                   visits: visits, sessions: sessions)
+    }
+
+    /// Button: refresh the tour's details in the form (e.g. after more visits were confirmed).
+    func updateFeedbackFormFromTour() {
+        run("Filling the tour into the feedback form…") {
+            guard !self.tour.feedbackFormId.isEmpty else { throw AppError("This tour has no feedback form yet.") }
+            if self.hostVisits.isEmpty, !self.tour.campaignId.isEmpty {
+                self.hostVisits = (try? await self.salesforce.hostVisits(programId: self.tour.campaignId)) ?? []
+            }
+            let plan = try await self.fillFeedbackForm(self.tour.feedbackFormId)
+            self.lastFormFill = plan
+            if plan.isEmpty && plan.waiting.isEmpty {
+                self.flash("Nothing to fill — the form has no placeholders (see the README for {{city}}, {{visits}} …)")
+            } else if plan.waiting.isEmpty {
+                self.flash("Form updated: " + plan.filled.joined(separator: "; "))
+            } else {
+                self.lastError = "Form updated" + (plan.filled.isEmpty ? "" : ": " + plan.filled.joined(separator: "; "))
+                    + ". Still open: " + plan.waiting.joined(separator: "; ")
+            }
+        }
     }
 
     /// Reads the form and its responses and summarises them (ratings, consented quotes).

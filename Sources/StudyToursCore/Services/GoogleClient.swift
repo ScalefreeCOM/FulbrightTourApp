@@ -305,13 +305,22 @@ public final class GoogleClient: @unchecked Sendable {
     public func form(_ id: String) async throws -> [String: Any] { try await forms("GET", id) }
 
     /// Sets the title respondents see, and makes sure the form is published and accepting responses.
-    public func prepareForm(_ id: String, title: String) async throws {
-        _ = try await forms("POST", "\(id):batchUpdate",
-                            json: ["requests": [["updateFormInfo": ["info": ["title": title], "updateMask": "title"]]]])
+    /// `title` nil keeps the form's title (e.g. when the template's title has placeholders filled separately).
+    public func prepareForm(_ id: String, title: String?) async throws {
+        if let title {
+            _ = try await forms("POST", "\(id):batchUpdate",
+                                json: ["requests": [["updateFormInfo": ["info": ["title": title], "updateMask": "title"]]]])
+        }
         // Forms created before Google's publish settings existed reject this call — they are always published.
         _ = try? await forms("POST", "\(id):setPublishSettings",
                              json: ["publishSettings": ["publishState": ["isPublished": true, "isAcceptingResponses": true]],
                                     "updateMask": "publishState"])
+    }
+
+    /// Applies Forms API requests (createItem, updateItem, deleteItem, updateFormInfo) in one batch.
+    public func updateForm(_ id: String, requests: [[String: Any]]) async throws {
+        guard !requests.isEmpty else { return }
+        _ = try await forms("POST", "\(id):batchUpdate", json: ["requests": requests, "includeFormInResponse": false])
     }
 
     /// All responses of a form (raw API objects).

@@ -272,6 +272,23 @@ of type `Email` (`program.followUpTypeValue` in the mapping), for sending a camp
 
 Clicking again adds people who were added since (existing members stay). The app never sends these emails itself.
 
+**Placeholders in the feedback form template.** When the app creates a tour's form — and when you click *Fill tour
+into form* while the form has no responses yet — it fills in the tour:
+
+| Placeholder | Where | Becomes |
+|---|---|---|
+| `{{city}}` | anywhere (form title and description, questions, answer options, grid rows/columns, section headers) | the program's *Study Tour City* (`Study_Tour_City__c`) |
+| `{{tour}}` | anywhere | the program name, e.g. "2027.09 Brussels Study Tour" |
+| `{{year}}`, `{{dates}}`, `{{start}}`, `{{end}}` | anywhere | "2027", "13–17 September 2027", "13 September 2027", "17 September 2027" |
+| `{{visits}}` | title of a **grid** question | one row per confirmed host visit ("Example Ministry – 14 September"); the marker is removed |
+| `{{visit}}` | title of any other question | the question is repeated once per confirmed visit, with its name in place of the marker |
+| `{{sessions}}`, `{{session}}` | as above | the public agenda entries that are not host visits (e.g. a welcome dinner) |
+
+Spacing and case inside the braces do not matter (`{{ City }}`). If no visit is confirmed yet, the list markers stay
+and are filled on the next click. Filled questions are recognised again by comparing with the template, so the
+button works from every Mac; once the form has responses it refuses, because changed questions would no longer
+match the answers.
+
 The template needs a **consent question** asking whether answers may be quoted. The app finds it by its wording
 (quote, publish, consent, zitieren, veröffentlichen … — or the words in `feedbackConsentKeywords`) and shows which
 question it uses. Answers are read conservatively:

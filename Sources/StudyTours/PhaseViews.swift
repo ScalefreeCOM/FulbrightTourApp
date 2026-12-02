@@ -715,10 +715,21 @@ struct FeedbackFormCard: View {
                 }
             } else {
                 let loaded = state.feedbackLoadedFor == state.tour.feedbackFormId
-                if !loaded || (state.feedbackSummary?.responseCount ?? 0) == 0 {
-                    Label("Before sending: open the form and adjust it to this tour — the visits and sessions of the agenda, dates and names in the questions. The copy still contains the template's (or last year's) content.",
+                let noResponses = !loaded || (state.feedbackSummary?.responseCount ?? 0) == 0
+                if noResponses {
+                    Label("Before sending: check the form. The app fills in the tour's details ({{city}}, {{tour}}, {{dates}} …) and one row or question per confirmed visit ({{visits}}, {{visit}}) — everything else is the template's text. Fill in again after more visits are confirmed.",
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Fill tour into form") { state.updateFeedbackFormFromTour() }
+                            .disabled(!state.googleConnected || state.busy != nil)
+                            .help("Replaces the placeholders and the lists of visits and sessions — only while the form has no responses")
+                        if let p = state.lastFormFill {
+                            Text((p.filled + p.waiting.map { "open: \($0)" }).joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer()
+                    }
                 }
                 HStack {
                     if let u = URL(string: DriveStructure.formEditURL(state.tour.feedbackFormId)) { Link("Edit form", destination: u) }
