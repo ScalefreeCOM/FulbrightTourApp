@@ -34,8 +34,11 @@ public struct BillConversation: Codable, Equatable, Sendable {
     public var tokens = 0
     /// Tool call id → what happened.
     public var activities: [String: ToolActivity] = [:]
+    /// Ids of the optional integrations this conversation was started with (nil in chats saved before there
+    /// were any = none). Fixed for the conversation, so the tool list stays the same.
+    public var optionalIntegrations: [String]?
 
-    public init() {}
+    public init(optionalIntegrations: [String] = []) { self.optionalIntegrations = optionalIntegrations }
 
     public var isEmpty: Bool { !messages.contains { $0.role != .system } }
 

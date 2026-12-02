@@ -213,6 +213,16 @@ public struct ToolRegistry: Sendable {
 
     public init(_ integrations: [any AssistantIntegration]) { self.integrations = integrations }
 
+    /// The base integrations plus those optional ones whose id is in `enabled` (order kept). Optional integrations
+    /// (e.g. LinkedIn) exist only where set up; a conversation keeps the set it started with, so its tool list
+    /// never changes.
+    public init(_ base: [any AssistantIntegration], optional: [any AssistantIntegration], enabled: [String]) {
+        self.integrations = base + optional.filter { enabled.contains($0.id) }
+    }
+
+    /// Whether a system is part of this registry and connected right now — for features that exist only with it.
+    public func has(_ id: String) -> Bool { integration(id: id) != nil }
+
     public var connected: [any AssistantIntegration] { integrations.filter(\.isConnected) }
 
     /// Tools offered to the model: those of every registered integration, connected or not. The list must stay

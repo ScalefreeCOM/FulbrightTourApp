@@ -15,6 +15,8 @@ It is built so that further services can be added as integrations without changi
 - Gmail: search and read mail, send mail (also as a reply in a thread).
 - PandaDoc: list documents, read status and signers, send a draft for signature.
 - Stripe: look up payments, customers, invoices and links; create payment links and invoices for the selected program.
+- LinkedIn (optional): read the connected member's own professional data through LinkedIn's Member Data
+  Portability API (3rd party). Only present where it is set up (see section 6).
 - **A read-only switch**, on by default, that only the user can turn off (see 3c).
 - A "copy host visits" tool that applies the existing `ProgramCopy` rules, because doing that through raw record
   creates would skip the field exclusions and date shift.
@@ -57,7 +59,7 @@ Bill window (Window scene)
                ChatEngine (Core, pure loop) ──► ClaudeChatProvider  (behind ChatProvider protocol)
                      │
                      ▼
-               ToolRegistry ◄── integrations: Salesforce, Google Drive, Gmail, PandaDoc, Stripe
+               ToolRegistry ◄── integrations: Salesforce, Google Drive, Gmail, PandaDoc, Stripe (+ optional LinkedIn)
                      │
                      ▼
                AssistantLog (local JSONL)
@@ -161,10 +163,16 @@ engine. It sets out that Bill:
   shown through courtesy and an occasional word of appreciation, without lecturing and without party politics;
 - is neither American nor European and shares nothing personal (origin, nationality, age, private life, beliefs);
   asked about himself, he says he is simply the team's servant;
-- is entirely unpolitical and bipartisan, not affiliated with any party in Europe or the US, and neither confirms nor
-  denies personal or political facts nor gives opinions on them (about himself, public figures, parties, governments,
-  elections); his support of the transatlantic friendship is for understanding between people, not for a side. Facts
-  from the team's own records he reports as usual;
+- is entirely unpolitical and bipartisan and not affiliated with any party anywhere. He may describe political
+  organizations, institutions and parties of any country factually and evenly (what they are, their role, structure,
+  history), but gives no opinions, assessments, predictions or voting advice and neither confirms nor denies personal
+  facts or contested political claims; his support of the transatlantic friendship is for understanding between
+  people, not for a side. Facts from the team's own records he reports as usual;
+- **answers only on-topic questions:** the study tours and the team's work, the Fulbright Program, political
+  organizations, institutions and parties (any country, as above), the connected systems (Salesforce, Google
+  Drive/Docs, Gmail, PandaDoc, Stripe), and anything a record in those systems refers to (e.g. what the
+  organization a member works for is). Anything else he declines in one polite sentence and says what he can help
+  with. This is an instruction to the model, not a technical block; check it during the end-to-end test;
 - keeps answers concise and factual, asks when something is unclear, and declines politely what he may not do
   (passport data, changes outside the selected program, changes in read-only mode).
 
@@ -301,6 +309,29 @@ is recommended):
   and whether the key is in test or **live** mode.
 - Each approved change uses idempotency keys, so a retry can't create a second link or invoice.
 - No refunds, charges, cancellations, voids or deletions; those stay in the Stripe dashboard.
+
+LinkedIn (`linkedin`, `LinkedInIntegration.swift`, `LinkedInClient.swift`) — **optional**:
+
+- Uses the Member Data Portability API (3rd party), scope `r_dma_portability_3rd_party`, header
+  `Linkedin-Version: 202312`. Needs a LinkedIn developer app approved for that product; only EEA members can consent.
+- Settings: client ID (in the settings file), client secret (Keychain `linkedin.clientSecret`, team key file),
+  Connect / Disconnect. Sign-in is OAuth with a `state` check via the loopback receiver on port 8767
+  (`/linkedin`); the member's token is in the Keychain (`linkedin.token`). After sign-in the app enables changelog
+  recording (`POST memberAuthorizations`).
+- **Optional integrations:** `ToolRegistry(base, optional:, enabled:)`. A new chat records which optional
+  integrations are set up (`BillConversation.optionalIntegrations`) and keeps that set, so its tool list and system
+  prompt never change. Without LinkedIn set up, the LinkedIn tools and prompt notes simply don't exist. Chats saved
+  earlier have none. Features that need LinkedIn later check `BillSession.has("linkedin")` /
+  `ToolRegistry.has(_:)` (registered and connected); which features these are is still to be defined.
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `linkedin_status` | read | Whether data sharing is active (`memberAuthorizations`) |
+| `linkedin_snapshot` (domain, start?) | read | One page of a domain; allowlist of profile-type domains (PROFILE, POSITIONS, EDUCATION, SKILLS, …, ARTICLES, MEMBER_SHARE_INFO); private fields (birth date, address, zip code, phone, email …) removed |
+| `linkedin_changelog` (sinceDays?, count?) | read | Last 1–28 days of activity; messages, invitations, connections and contacts left out |
+
+- Read-only; no program scope needed. Messages, contacts, connections, account, security, ads and search domains
+  are not available to Bill. `LinkedInClient` itself can read any domain for the later uses.
 
 ### 7. Bill window (app target)
 

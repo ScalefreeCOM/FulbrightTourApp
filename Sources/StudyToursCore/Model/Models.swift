@@ -484,9 +484,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var cleansing = CleansingSettings()
     public var webRemote = WebRemoteSettings()
     public var letters = InvitationLetterSettings()
+    public var linkedIn = LinkedInSettings()
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing, webRemote, letters }
+    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing, webRemote, letters, linkedIn }
 
     /// Tolerates settings saved by older versions (missing keys keep their defaults).
     public init(from decoder: Decoder) throws {
@@ -500,7 +501,16 @@ public struct AppSettings: Codable, Hashable, Sendable {
         cleansing = try c.decodeIfPresent(CleansingSettings.self, forKey: .cleansing) ?? CleansingSettings()
         webRemote = (try? c.decodeIfPresent(WebRemoteSettings.self, forKey: .webRemote)) ?? WebRemoteSettings()
         letters = (try? c.decodeIfPresent(InvitationLetterSettings.self, forKey: .letters)) ?? InvitationLetterSettings()
+        linkedIn = (try? c.decodeIfPresent(LinkedInSettings.self, forKey: .linkedIn)) ?? LinkedInSettings()
     }
+}
+
+/// LinkedIn Member Data Portability (3rd party) — optional. Needs a LinkedIn developer app that LinkedIn has
+/// approved for the product; the client secret is in the Keychain.
+public struct LinkedInSettings: Codable, Hashable, Sendable {
+    public var clientId: String = ""
+    public var callbackPort: Int = 8767
+    public init() {}
 }
 
 /// Web remote control (Mac only): HTTPS page in the browser, signed in with the Mac user's password.

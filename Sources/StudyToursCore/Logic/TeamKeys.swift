@@ -20,6 +20,7 @@ public enum TeamKeys {
         (Keychain.Key.googleSecret, "Google OAuth client secret"),
         (Keychain.Key.pandaDocKey, "PandaDoc API key"),
         (Keychain.Key.stripeKey, "Stripe API key"),
+        (Keychain.Key.linkedInSecret, "LinkedIn client secret"),
     ]
 
     struct Envelope: Codable {

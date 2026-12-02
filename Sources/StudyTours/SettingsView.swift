@@ -123,6 +123,18 @@ struct ConnectionsSettings: View {
                 Text("Use a restricted key (Stripe → Developers → API keys → Create restricted key) with read access, plus write access to Products, Prices, Payment Links, Customers and Invoices if Bill may create payment links and invoices. A test key (rk_test_…) only touches test data. It is stored in the Keychain and can be shared with the team key file.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("LinkedIn (optional, used by Bill)") {
+                MaskedField(title: "Client ID", text: $state.settings.linkedIn.clientId)
+                SecretField(title: "Client secret", key: Keychain.Key.linkedInSecret)
+                Text("Optional. Needs a LinkedIn developer app that LinkedIn has approved for the product “Member Data Portability API (3rd Party)”; only members in the EEA can connect. Redirect URL to register: http://localhost:\(state.settings.linkedIn.callbackPort)/linkedin · scope r_dma_portability_3rd_party. Without it, Bill has no LinkedIn functions. Bill reads only the connected member's professional data (no messages or contacts). New chats include LinkedIn once it is set up.")
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                if state.linkedInConfigured {
+                    status(state.linkedInConnected, state.linkedIn.connectedUntil.map { "until \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "") {
+                        state.connectLinkedIn()
+                    } disconnect: { state.disconnectLinkedIn() }
+                }
+            }
+            .onChange(of: state.settings.linkedIn.clientId) { state.refreshConnectionState() }
             Section("Team chat (Google Chat)") {
                 ChatSpaceSettings()
             }

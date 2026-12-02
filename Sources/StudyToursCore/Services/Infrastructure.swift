@@ -153,6 +153,9 @@ public enum Keychain {
         public static let claudeKey = "claude.apiKey"
         public static let pandaDocKey = "pandadoc.apiKey"
         public static let stripeKey = "stripe.apiKey"
+        public static let linkedInSecret = "linkedin.clientSecret"
+        /// JSON: access token, expiry and (if LinkedIn issued one) refresh token of the signed-in member.
+        public static let linkedInToken = "linkedin.token"
     }
 }
 

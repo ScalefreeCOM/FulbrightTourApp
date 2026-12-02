@@ -232,8 +232,17 @@ final class BillNeutralityTests: XCTestCase {
         XCTAssertTrue(v.contains("neither American nor European"))
         XCTAssertTrue(v.contains("share nothing personal"))
         XCTAssertTrue(v.contains("unpolitical and bipartisan"))
-        XCTAssertTrue(v.contains("not affiliated with any party in Europe or the United States"))
-        XCTAssertTrue(v.contains("neither confirm nor deny personal or political facts"))
+        XCTAssertTrue(v.contains("not affiliated with any party in Europe, the United States or elsewhere"))
+        XCTAssertTrue(v.contains("neither confirm nor deny personal facts or contested political claims"))
+        XCTAssertTrue(v.contains("describe political organizations, institutions and parties of any country factually"))
+    }
+
+    func testVoiceLimitsTheTopics() {
+        let v = BillPersona.voice
+        XCTAssertTrue(v.contains("You answer only questions about these subjects"))
+        XCTAssertTrue(v.contains("Fulbright Program"))
+        XCTAssertTrue(v.contains("anything that a record in one of these systems refers to"))
+        XCTAssertTrue(v.contains("For any other subject, decline politely"))
     }
 }
 

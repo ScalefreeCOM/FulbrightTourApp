@@ -117,6 +117,9 @@ final class AppState {
     /// Signed in, but the last attempt to reach Salesforce failed (shown in the footer, offers "Reconnect").
     var salesforceProblem: String?
     private(set) var googleConnected = false
+    /// LinkedIn (optional): app set up in Settings / a member signed in.
+    private(set) var linkedInConfigured = false
+    private(set) var linkedInConnected = false
     private(set) var geminiConfigured = false
     /// The saved Gemini key is the sponsored one (footer: "Gemini AI is sponsored by Scalefree").
     private(set) var geminiSponsored = false
@@ -154,6 +157,8 @@ final class AppState {
     let ai: AIService
     /// E-signatures for the invitation letters.
     let pandaDoc = PandaDocClient()
+    /// LinkedIn Member Data Portability — optional; Bill has LinkedIn tools only when it is set up.
+    let linkedIn: LinkedInClient
     /// Invitation letters of the selected tour's host visits (see InvitationLettersState.swift).
     var letters = LetterState()
 
@@ -183,6 +188,7 @@ final class AppState {
         data = d
         salesforce = SalesforceClient(settings: d.settings.salesforce)
         google = GoogleClient(settings: d.settings.google)
+        linkedIn = LinkedInClient(settings: d.settings.linkedIn)
         gemini = GeminiClient(settings: d.settings.gemini)
         claude = ClaudeClient(settings: d.settings.claude)
         ai = AIService(gemini: gemini, claude: claude, provider: d.settings.aiProvider)
@@ -240,6 +246,7 @@ final class AppState {
             data.settings = newValue
             salesforce.settings = newValue.salesforce
             google.settings = newValue.google
+            linkedIn.settings = newValue.linkedIn
             gemini.settings = newValue.gemini
             claude.settings = newValue.claude
             ai.provider = newValue.aiProvider
@@ -377,9 +384,24 @@ final class AppState {
     func disconnectSalesforce() { salesforce.disconnect(); refreshConnectionState() }
     func disconnectGoogle() { google.disconnect(); refreshConnectionState() }
 
+    func connectLinkedIn() {
+        let port = settings.linkedIn.callbackPort
+        run("Connecting to LinkedIn…") {
+            defer { self.endSignIn() }
+            try await self.linkedIn.connect(openURL: self.showSignIn("LinkedIn", port: port))
+            try? await self.linkedIn.enableChangelog()   // start recording activity; harmless if already on
+            self.refreshConnectionState()
+            self.flash("LinkedIn connected")
+        }
+    }
+
+    func disconnectLinkedIn() { linkedIn.disconnect(); refreshConnectionState() }
+
     func refreshConnectionState() {
         salesforceConnected = salesforce.isConnected
         googleConnected = google.isConnected
+        linkedInConfigured = linkedIn.isConfigured
+        linkedInConnected = linkedIn.isConnected
         geminiConfigured = ai.isConfigured
         geminiSponsored = settings.aiProvider == .gemini && AppConfig.geminiKeyIsSponsored
     }

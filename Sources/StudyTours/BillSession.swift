@@ -35,24 +35,40 @@ final class BillSession {
     @ObservationIgnored private var approval: CheckedContinuation<ApprovalDecision, Never>?
     @ObservationIgnored private var provider: ClaudeChatProvider
     @ObservationIgnored private let log = AssistantLog()
-    @ObservationIgnored let registry: ToolRegistry
-    /// Fixed for the whole conversation (Claude's prompt prefix must not change).
-    @ObservationIgnored private let systemPrompt: String
+    @ObservationIgnored private let base: [any AssistantIntegration]
+    @ObservationIgnored private let optional: [any AssistantIntegration]
+    /// Tools and system prompt are fixed for the whole conversation (Claude's prompt prefix must not change);
+    /// both are rebuilt when a new chat starts.
+    @ObservationIgnored private(set) var registry: ToolRegistry
+    @ObservationIgnored private var systemPrompt: String
 
     init(app: AppState) {
         self.app = app
-        let sf = app.salesforce, google = app.google, pandaDoc = app.pandaDoc, stripe = StripeClient()
-        registry = ToolRegistry([
+        let sf = app.salesforce, google = app.google, pandaDoc = app.pandaDoc, stripe = StripeClient(), linkedIn = app.linkedIn
+        base = [
             SalesforceIntegration(api: sf, isConnected: { sf.isConnected }),
             GoogleDriveIntegration(api: google, isConnected: { google.isConnected }),
             GmailIntegration(api: google, isConnected: { google.isConnected }),
             PandaDocIntegration(api: pandaDoc, salesforce: sf, isConnected: { pandaDoc.isConfigured }),
             StripeIntegration(api: stripe, isConnected: { stripe.isConfigured }),
-        ])
+        ]
+        optional = [
+            LinkedInIntegration(api: linkedIn, isConnected: { linkedIn.isConfigured && linkedIn.isConnected }),
+        ]
+        let c = BillConversation.load() ?? BillConversation(optionalIntegrations: Self.available(app))
+        conversation = c
+        registry = ToolRegistry(base, optional: optional, enabled: c.optionalIntegrations ?? [])
         systemPrompt = BillPersona.systemPrompt(integrations: registry.integrations)
         provider = ClaudeChatProvider(client: app.claude)
-        conversation = BillConversation.load() ?? BillConversation()
     }
+
+    /// Optional integrations that are set up on this Mac; a new chat includes exactly these.
+    private static func available(_ app: AppState) -> [String] {
+        app.linkedIn.isConfigured ? [LinkedInIntegration.integrationId] : []
+    }
+
+    /// Whether a system is available in this chat right now (e.g. LinkedIn), for features that need it.
+    func has(_ integrationId: String) -> Bool { registry.has(integrationId) }
 
     // MARK: Situation
 
@@ -166,7 +182,9 @@ final class BillSession {
     func newChat() {
         stop()
         isRunning = false; task = nil
-        conversation = BillConversation()
+        conversation = BillConversation(optionalIntegrations: Self.available(app))
+        registry = ToolRegistry(base, optional: optional, enabled: conversation.optionalIntegrations ?? [])
+        systemPrompt = BillPersona.systemPrompt(integrations: registry.integrations)
         provider = ClaudeChatProvider(client: app.claude)
         streaming = ""; error = nil; draft = ""
         BillConversation.delete()
