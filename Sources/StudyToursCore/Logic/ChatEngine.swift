@@ -36,6 +36,9 @@ public struct ChatEngine: Sendable {
     public var registry: ToolRegistry
     public var log: AssistantLog?
     public var chatId: UUID
+    /// The program selected when the message was sent. Reads are unrestricted; changes are only allowed to
+    /// records of this program (checked in Swift before the user is asked). Nil = no changes at all.
+    public var scope: ProgramScope?
     /// Model requests per user message.
     public var maxRounds = 15
     /// Longer tool results are cut, with a note asking the model to narrow the request.
@@ -46,10 +49,11 @@ public struct ChatEngine: Sendable {
     public var approve: @Sendable (_ tool: String, _ plan: ActionPlan) async -> ApprovalDecision
     public var onEvent: @Sendable (ChatEvent) -> Void
 
-    public init(provider: any ChatProvider, registry: ToolRegistry, log: AssistantLog? = nil, chatId: UUID = UUID(),
+    public init(provider: any ChatProvider, registry: ToolRegistry, scope: ProgramScope?, log: AssistantLog? = nil,
+                chatId: UUID = UUID(),
                 approve: @escaping @Sendable (_ tool: String, _ plan: ActionPlan) async -> ApprovalDecision,
                 onEvent: @escaping @Sendable (ChatEvent) -> Void = { _ in }) {
-        self.provider = provider; self.registry = registry; self.log = log; self.chatId = chatId
+        self.provider = provider; self.registry = registry; self.scope = scope; self.log = log; self.chatId = chatId
         self.approve = approve; self.onEvent = onEvent
     }
 
@@ -135,6 +139,16 @@ public struct ChatEngine: Sendable {
                 guard let makePlan = tool.plan else { throw AppError("This tool cannot describe its change.") }
                 let plan = try await makePlan(arguments)
                 await log?.record(chatId: chatId, .plan, tool: name, summary: sanitize(Self.describe(plan)))
+                let violations = try await registry.scopeViolations(of: plan, in: scope)
+                guard violations.isEmpty else {
+                    let program = scope.map { "\"\($0.programName)\"" } ?? "none"
+                    return await finish(["error": "outside_selected_program",
+                                         "selected_program": .string(program),
+                                         "reasons": .array(violations.map { .string($0) }),
+                                         "note": "Only records of the selected program can be changed; everything else is read-only. To change another program, the user must select it in the app first."],
+                                        summary: "Blocked: outside the selected program (\(violations.count) record\(violations.count == 1 ? "" : "s"))",
+                                        isError: true)
+                }
                 let decision = Task.isCancelled ? .rejected : await approve(name, plan)
                 await log?.record(chatId: chatId, .decision, tool: name, decision: decision)
                 guard decision == .approved else {

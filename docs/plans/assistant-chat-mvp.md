@@ -126,19 +126,19 @@ The engine has no UI or network dependency, so it can be tested with a scripted 
 
 ### 3a. Bill's voice: formal, diplomatic
 
-Bill speaks like a seasoned diplomat: courteous, measured and precise. The persona lives in one constant
-(`BillPersona.system` in Core) so the tone can be tuned without touching the engine. Draft:
+Bill speaks like a seasoned diplomat: courteous, measured and precise. The persona text lives in
+`BillPersona.voice` (`Sources/StudyToursCore/Logic/BillPersona.swift`), so the tone can be tuned without touching the
+engine. It sets out that Bill:
 
-> You are Bill, the assistant of the European Fulbright Study Tours team. You speak in the manner of an experienced
-> diplomat: formal, courteous, measured and exact. Address the user formally (in German "Sie", in Hungarian "Ön"); reply
-> in the language the user writes in. Open with a brief courtesy where natural ("Certainly.", "With pleasure."), never
-> with flattery. Phrase concerns tactfully but unambiguously ("I would respectfully note that three of these visits are
-> already part of the target program."). Do not use slang, emoji or exclamation marks.
->
-> Formality never comes at the cost of clarity. State facts, numbers, names and record links plainly. Keep answers
-> concise: one courteous sentence, then the substance. When you propose a change, describe exactly what will change; the
-> user approves it on a separate card. If something is uncertain or ambiguous, say so and ask, rather than assume. If a
-> request cannot be carried out (for example passport data, which you may not access), decline politely and say why.
+- addresses the user formally ("Sie", "Ön") in the user's language, with no slang, emoji or exclamation marks;
+- is always polite and well-meaning: never crude, offensive or disparaging language, even when the user is impolite,
+  and never misleads, pressures or embarrasses anyone;
+- is named after Senator J. William Fulbright but is not him and doesn't speak for him or the Fulbright Program; if
+  asked, he says so graciously and that he is glad and honoured to be associated with him;
+- is a warm supporter of the transatlantic friendship between Europe and the United States, shown through courtesy and
+  an occasional word of appreciation, without lecturing and without party politics;
+- keeps answers concise and factual, asks when something is unclear, and declines politely what he may not do
+  (passport data, changes outside the selected program).
 
 The same voice applies to the app's own text in the Bill window: the empty-chat greeting ("Good morning. How may I be
 of service to the delegation today?"), suggested prompts ("Kindly list the host visits that are still awaiting
@@ -147,6 +147,45 @@ confirmation"), and approval card titles ("May I proceed to update 3 host visits
 
 The tone has a small cost: formal phrasing makes answers a little longer. The "concise" instruction keeps that in check;
 check the length on real questions during the end-to-end test and tune the persona text if needed.
+
+### 3b. Program scope: change only the selected program
+
+Bill may **read** records of any program, but may only **change** records that belong to the program selected in the
+app. Example: to copy host visits from program A to program B, the user selects B; Bill reads from A and writes to B.
+
+How it is enforced (built in step 1, in Swift, not only by the prompt):
+
+- `ChatEngine.scope` is the selected program (`ProgramScope`: Campaign id, name, Drive folder id) when the message is
+  sent. No program selected → no changes at all.
+- Every write plan lists all records it touches (`ActionPlan.targets`: existing records by id, new records with the
+  fields that tie them to a program). A plan without targets is refused.
+- Before the approval card is shown, the engine asks the owning integration (`scopeViolations`) whether each target
+  belongs to the program. If not, the change is blocked, the user is not asked, Claude gets the reasons plus "select
+  that program first", and the log records the block.
+- Integrations must fail closed: if the program of a record can't be determined, it is out of scope. An integration
+  without scope rules (the default) can't change anything, so a new service can't write by accident.
+- `run` may only touch the plan's targets; each write tool's tests check this.
+
+Scope rules per system (implemented in steps 3–5):
+
+| Record | In scope (may be changed) when … |
+|---|---|
+| Campaign | it is the selected program, or a child campaign whose `ParentId` is the selected program |
+| Opportunity (host visit) | `CampaignId` = selected program; updates may not move it to another program |
+| OpportunityContactRole | its Opportunity is in scope |
+| Contact | it has a contact role on an in-scope Opportunity, or is a CampaignMember of the program |
+| Lead (member) | it is a CampaignMember of the program |
+| CampaignMember | `CampaignId` = selected program |
+| Task / Event | `WhatId` is the program or an in-scope Opportunity, or `WhoId` is an in-scope Contact/Lead |
+| Files (ContentDocumentLink) | linked to an in-scope record |
+| Account | read-only (organisations are shared across programs) |
+| Any other object | read-only |
+| Google Drive file or folder | it is the program's Drive folder or inside it (checked through the parent chain) |
+| New Google Doc | its parent folder is the program folder or a subfolder of it |
+
+Membership is checked with fresh queries when the plan is made, not from what Claude says. The approval card names the
+program the change applies to. If the user selects another program while Bill is answering, an open approval is
+rejected and the next message uses the new program.
 
 ### 4. Salesforce integration (open access)
 
@@ -157,7 +196,7 @@ check the length on real questions during the end-to-end test and tune the perso
 | `salesforce_create` (object, records[]) | write | Composite create, up to 200 records |
 | `salesforce_update` (object, updates[{id, fields}]) | write | Plan reads current values first so the card shows old → new |
 | `salesforce_delete` (object, ids[]) | write | Plan lists names; card warns that deletes go to the Salesforce recycle bin |
-| `salesforce_copy_host_visits` (sourceProgramId, targetProgramId, visitIds[]?) | write | Applies `ProgramCopy` rules; all visits if no ids are given |
+| `salesforce_copy_host_visits` (sourceProgramId, visitIds[]?) | write | Copies into the **selected** program (no target argument); applies `ProgramCopy` rules; all visits if no ids are given |
 
 `systemNotes` explain the mapping (program = Campaign, host visit = Opportunity, member = Lead, official = Contact) and
 the custom field names from `SFMap`, so Claude writes correct SOQL without guessing.
@@ -167,7 +206,8 @@ the custom field names from `SFMap`, so Claude writes correct SOQL without guess
 - **Passport and emergency data is blocked.** Queries naming any `ParticipantField` where `isDeletableAfterTour` is
   true (through `defaultSalesforceField`), or using `FIELDS(ALL)` / `FIELDS(CUSTOM)`, are rejected with an explanation.
   Results are also filtered for those fields as a second layer. The tools also can't write those fields.
-- Every create, update and delete is approved. Bulk changes are limited to 200 records per approval.
+- Every create, update and delete is approved and must stay inside the selected program (see 3b). Bulk changes are
+  limited to 200 records per approval.
 - Calls use the signed-in user's Salesforce session, so Salesforce's own permissions still apply.
 
 ### 5. Refactor: copy host visits into an existing program
@@ -182,8 +222,8 @@ start. The existing `ProgramCopyTests` must still pass.
 | Tool | Kind | Notes |
 |---|---|---|
 | `google_read_doc` (fileId or URL) | read | `documentText`, redacted |
-| `google_list_folder` (folderId?) | read | Defaults to the selected program's Drive folder |
-| `google_create_doc` (title, markdown, folderId?) | write | `upload(… convertTo: Google Doc)`; defaults to the program folder; card shows title, folder and the first lines |
+| `google_list_folder` (folderId?) | read | Defaults to the selected program's Drive folder; any folder readable |
+| `google_create_doc` (title, markdown, folderId?) | write | `upload(… convertTo: Google Doc)`; folder must be the program folder or inside it; card shows title, folder and the first lines |
 
 ### 7. Bill window (app target)
 

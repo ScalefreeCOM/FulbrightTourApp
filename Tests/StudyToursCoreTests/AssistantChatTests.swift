@@ -43,7 +43,31 @@ private struct FakeIntegration: AssistantIntegration {
     var isConnected = true
     var systemNotes = "Fake notes: programs are called Campaigns."
     var tools: [AssistantTool]
+
+    /// Test rule: existing records belong to a program when their id starts with the program id;
+    /// new records when their CampaignId is the program id.
+    func scopeViolations(_ targets: [RecordTarget], in scope: ProgramScope) async throws -> [String] {
+        targets.compactMap { t in
+            switch t {
+            case let .existing(_, object, id):
+                return id.hasPrefix(scope.programId) ? nil : "\(object) \(id) belongs to another program"
+            case let .new(_, object, fields):
+                return fields["CampaignId"]?.string == scope.programId ? nil : "new \(object) would belong to another program"
+            }
+        }
+    }
 }
+
+/// An integration that defines no scope rules (uses the fail-closed default).
+private struct RulelessIntegration: AssistantIntegration {
+    var id = "plain"
+    var displayName = "Plain System"
+    var isConnected = true
+    var systemNotes = ""
+    var tools: [AssistantTool]
+}
+
+private let programB = ProgramScope(programId: "701B", programName: "2027.09 Brussels Study Tour", driveFolderId: "folderB")
 
 private let objectSchema: JSONValue = ["type": "object", "properties": [:]]
 
@@ -65,11 +89,12 @@ private func tempLog() -> AssistantLog {
 
 final class ChatEngineTests: XCTestCase {
 
-    private func engine(_ provider: ScriptedProvider, tools: [AssistantTool], log: AssistantLog? = nil,
+    private func engine(_ provider: ScriptedProvider, tools: [AssistantTool], scope: ProgramScope? = programB,
+                        log: AssistantLog? = nil,
                         decision: ApprovalDecision = .approved,
                         approvals: Recorder<ActionPlan>? = nil,
                         events: Recorder<ChatEvent>? = nil) -> ChatEngine {
-        ChatEngine(provider: provider, registry: ToolRegistry([FakeIntegration(tools: tools)]), log: log,
+        ChatEngine(provider: provider, registry: ToolRegistry([FakeIntegration(tools: tools)]), scope: scope, log: log,
                    approve: { _, plan in approvals?.add(plan); return decision },
                    onEvent: { events?.add($0) })
     }
@@ -138,7 +163,8 @@ final class ChatEngineTests: XCTestCase {
                    ActionPlan(title: BillPersona.approvalTitle("update 1 host visit"),
                               rows: [ChangeRow(object: "Opportunity", record: "Example Ministry", field: "StageName",
                                                old: "Identified", new: args["stage"]?.string)],
-                              payload: ["id": "006A"])
+                              targets: [.existing(system: "fake", object: "Opportunity", id: args["id"]?.string ?? "701B-006A")],
+                              payload: ["id": args["id"] ?? "701B-006A"])
                },
                run: { _, plan in
                    runs.add(plan)
@@ -247,7 +273,7 @@ final class ChatEngineTests: XCTestCase {
                 throw AppError("Claude: overloaded")
             }
         }
-        let e = ChatEngine(provider: Broken(), registry: ToolRegistry([]), approve: { _, _ in .rejected })
+        let e = ChatEngine(provider: Broken(), registry: ToolRegistry([]), scope: nil, approve: { _, _ in .rejected })
         let out = await e.respond(system: "", history: [.user("Hi")])
         XCTAssertEqual(out.end, .failed("Claude: overloaded"))
     }
@@ -284,6 +310,108 @@ final class ChatEngineTests: XCTestCase {
         XCTAssertTrue(content.contains("[REDACTED]"))
         XCTAssertTrue(content.contains("Result truncated after 200 characters"))
         XCTAssertLessThan(content.count, 400)
+    }
+
+    // MARK: Program scope
+
+    private func createVisitsTool(runs: Recorder<ActionPlan>) -> AssistantTool {
+        .write("fake_create_visits", "Creates host visits in a program", schema: objectSchema,
+               plan: { args in
+                   let program = args["programId"]?.string ?? ""
+                   return ActionPlan(title: BillPersona.approvalTitle("create 2 host visits"),
+                                     targets: [.new(system: "fake", object: "Opportunity", fields: ["CampaignId": .string(program)]),
+                                               .new(system: "fake", object: "Opportunity", fields: ["CampaignId": .string(program)])])
+               },
+               run: { _, plan in
+                   runs.add(plan)
+                   return ToolOutput(content: ["created": 2], summary: "Created 2 Opportunities")
+               })
+    }
+
+    private func blocked(_ out: ChatOutcome) -> JSONValue? {
+        guard out.messages.count > 1, let r = results(out.messages[1]).first, r.isError else { return nil }
+        let v = JSONValue.parse(r.content)
+        return v["error"] == "outside_selected_program" ? v : nil
+    }
+
+    func testCopyFromOtherProgramIntoSelectedProgramIsAllowed() async {
+        // Program B is selected: read visits of program A, create them in B.
+        let readA = AssistantTool.read("fake_list_visits", "Lists visits", schema: objectSchema) { args in
+            ToolOutput(content: ["program": args["programId"] ?? .null, "visits": ["701A-006X", "701A-006Y"]],
+                       summary: "Read 2 visits of program A")
+        }
+        let runs = Recorder<ActionPlan>()
+        let approvals = Recorder<ActionPlan>()
+        let p = ScriptedProvider([
+            ChatTurn(parts: [call("r", "fake_list_visits", ["programId": "701A"])], stop: .toolCalls),
+            ChatTurn(parts: [call("w", "fake_create_visits", ["programId": "701B"])], stop: .toolCalls),
+            ChatTurn(parts: [.text("The two visits have been copied.")], stop: .done),
+        ])
+        let out = await engine(p, tools: [readA, createVisitsTool(runs: runs)], approvals: approvals)
+            .respond(system: "", history: [.user("Copy the visits from A.")])
+        XCTAssertEqual(out.end, .completed)
+        XCTAssertFalse(results(out.messages[1])[0].isError, "reading another program is allowed")
+        XCTAssertEqual(approvals.items.count, 1)
+        XCTAssertEqual(runs.items.count, 1)
+    }
+
+    func testWritingToAnotherProgramIsBlockedBeforeApproval() async {
+        let runs = Recorder<ActionPlan>()
+        let approvals = Recorder<ActionPlan>()
+        let log = tempLog()
+        let p = ScriptedProvider([
+            ChatTurn(parts: [call("w", "fake_create_visits", ["programId": "701A"])], stop: .toolCalls),
+            ChatTurn(parts: [.text("I would respectfully note that program A must be selected first.")], stop: .done),
+        ])
+        let out = await engine(p, tools: [createVisitsTool(runs: runs)], log: log, approvals: approvals)
+            .respond(system: "", history: [.user("Create them in A.")])
+        let b = blocked(out)
+        XCTAssertNotNil(b)
+        XCTAssertEqual(b?["selected_program"], "\"2027.09 Brussels Study Tour\"")
+        XCTAssertEqual(b?["reasons"]?.array?.count, 2)
+        XCTAssertTrue(approvals.items.isEmpty, "the user is not even asked")
+        XCTAssertTrue(runs.items.isEmpty)
+        let entries = await log.entries()
+        XCTAssertEqual(entries.map(\.event), [.toolCall, .plan, .error])
+    }
+
+    func testUpdatingARecordOfAnotherProgramIsBlocked() async {
+        let runs = Recorder<ActionPlan>()
+        let p = ScriptedProvider([ChatTurn(parts: [call("w", "fake_update", ["id": "701A-006Z", "stage": "Confirmed"])], stop: .toolCalls)])
+        let out = await engine(p, tools: [updateTool(runs: runs)]).respond(system: "", history: [.user("Confirm it.")])
+        XCTAssertNotNil(blocked(out))
+        XCTAssertTrue(runs.items.isEmpty)
+    }
+
+    func testNoSelectedProgramMeansNoChanges() async {
+        let runs = Recorder<ActionPlan>()
+        let p = ScriptedProvider([ChatTurn(parts: [call("w", "fake_update", ["stage": "Confirmed"])], stop: .toolCalls)])
+        let out = await engine(p, tools: [updateTool(runs: runs)], scope: nil).respond(system: "", history: [.user("Go")])
+        XCTAssertTrue(blocked(out)?["reasons"]?.array?.first?.string?.contains("No program is selected") ?? false)
+        XCTAssertTrue(runs.items.isEmpty)
+    }
+
+    func testPlansWithoutTargetsOrUnknownSystemsAreBlocked() async {
+        let runs = Recorder<ActionPlan>()
+        func tool(_ name: String, _ targets: [RecordTarget]) -> AssistantTool {
+            .write(name, "", schema: objectSchema,
+                   plan: { _ in ActionPlan(title: "x", targets: targets) },
+                   run: { _, p in runs.add(p); return ToolOutput(content: .null, summary: "") })
+        }
+        let p = ScriptedProvider([ChatTurn(parts: [call("a", "fake_none"), call("b", "fake_elsewhere")], stop: .toolCalls)])
+        let out = await engine(p, tools: [tool("fake_none", []),
+                                          tool("fake_elsewhere", [.existing(system: "stripe", object: "Invoice", id: "701B-in")])])
+            .respond(system: "", history: [.user("Go")])
+        let r = results(out.messages[1])
+        XCTAssertTrue(r[0].content.contains("does not say which records"))
+        XCTAssertTrue(r[1].content.contains("stripe is not connected"))
+        XCTAssertTrue(runs.items.isEmpty)
+    }
+
+    func testIntegrationWithoutScopeRulesCannotChangeAnything() async throws {
+        let plan = ActionPlan(title: "x", targets: [.existing(system: "plain", object: "Thing", id: "701B-1")])
+        let reasons = try await ToolRegistry([RulelessIntegration(tools: [])]).scopeViolations(of: plan, in: programB)
+        XCTAssertEqual(reasons, ["Thing 701B-1: Plain System has no rules for changing records yet"])
     }
 }
 
@@ -366,12 +494,19 @@ final class BillPersonaTests: XCTestCase {
         XCTAssertTrue(s.contains("Monday, 15 March 2027"))
         XCTAssertTrue(s.contains("Jane Doe"))
         XCTAssertTrue(s.contains("# Fake System\nFake notes"))
+        XCTAssertTrue(s.contains("you are not him"))
+        XCTAssertTrue(s.contains("glad and honoured"))
+        XCTAssertTrue(s.contains("transatlantic friendship"))
+        XCTAssertTrue(s.contains("never use crude, offensive or disparaging language"))
+        XCTAssertTrue(s.contains("Everything else is read-only"))
+        XCTAssertTrue(s.contains("Only this program's records can be changed"))
     }
 
     func testSystemPromptWithoutProgramOrSystems() {
         let s = BillPersona.systemPrompt(BillPersona.Context(), integrations: [])
         XCTAssertTrue(s.contains("No program is selected"))
         XCTAssertTrue(s.contains("No systems are connected"))
+        XCTAssertTrue(s.contains("Nothing can be changed until a program is selected"))
     }
 
     func testGreetingByTimeOfDay() {

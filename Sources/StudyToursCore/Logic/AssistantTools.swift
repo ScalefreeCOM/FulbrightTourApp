@@ -31,6 +31,43 @@ public struct ToolSpec: Hashable, Sendable {
     }
 }
 
+// MARK: - Program scope
+
+/// The program selected in the app. Bill may read anything (except blocked personal data), but may only change
+/// records that belong to this program. To change another program, the user selects it in the app.
+public struct ProgramScope: Codable, Hashable, Sendable {
+    /// Salesforce Campaign id of the program.
+    public var programId: String
+    public var programName: String
+    /// The program's Google Drive folder, if it has one.
+    public var driveFolderId: String?
+
+    public init(programId: String, programName: String, driveFolderId: String? = nil) {
+        self.programId = programId; self.programName = programName; self.driveFolderId = driveFolderId
+    }
+}
+
+/// A record a write tool will change. Every write plan lists all of them; the engine asks the owning
+/// integration whether each one belongs to the selected program before the user is even asked.
+public enum RecordTarget: Codable, Hashable, Sendable {
+    /// An existing record that will be updated or deleted.
+    case existing(system: String, object: String, id: String)
+    /// A record that will be created, with the fields that tie it to a program (e.g. CampaignId, parent folder).
+    case new(system: String, object: String, fields: JSONValue)
+
+    /// The integration id that owns the record ("salesforce", "google").
+    public var system: String {
+        switch self { case .existing(let s, _, _), .new(let s, _, _): return s }
+    }
+
+    public var label: String {
+        switch self {
+        case let .existing(_, object, id): return "\(object) \(id)"
+        case let .new(_, object, _): return "new \(object)"
+        }
+    }
+}
+
 // MARK: - Approval
 
 /// One line of the approval card: which record and field changes, from what to what.
@@ -53,11 +90,14 @@ public struct ActionPlan: Codable, Hashable, Sendable {
     public var title: String
     public var rows: [ChangeRow]
     public var warnings: [String]
+    /// Every record the change touches. Must not be empty; `run` must only change these records.
+    public var targets: [RecordTarget]
     /// Whatever `run` needs (resolved ids, old values …). Not shown.
     public var payload: JSONValue
 
-    public init(title: String, rows: [ChangeRow] = [], warnings: [String] = [], payload: JSONValue = .null) {
-        self.title = title; self.rows = rows; self.warnings = warnings; self.payload = payload
+    public init(title: String, rows: [ChangeRow] = [], warnings: [String] = [], targets: [RecordTarget],
+                payload: JSONValue = .null) {
+        self.title = title; self.rows = rows; self.warnings = warnings; self.targets = targets; self.payload = payload
     }
 }
 
@@ -130,6 +170,17 @@ public protocol AssistantIntegration: Sendable {
     /// Context for the system prompt: vocabulary, object names, conventions.
     var systemNotes: String { get }
     var tools: [AssistantTool] { get }
+    /// For each target of this system that does NOT belong to the selected program, a reason the user can read
+    /// ("Opportunity 006… belongs to program 2026.09 Brussels Study Tour"). Empty = all in scope.
+    /// Must fail closed: a record whose program can't be determined is out of scope.
+    func scopeViolations(_ targets: [RecordTarget], in scope: ProgramScope) async throws -> [String]
+}
+
+public extension AssistantIntegration {
+    /// Default for integrations without scope rules: nothing may be changed.
+    func scopeViolations(_ targets: [RecordTarget], in scope: ProgramScope) async throws -> [String] {
+        targets.map { "\($0.label): \(displayName) has no rules for changing records yet" }
+    }
 }
 
 /// The integrations Bill can use.
@@ -144,6 +195,28 @@ public struct ToolRegistry: Sendable {
     public var tools: [AssistantTool] { connected.flatMap(\.tools) }
 
     public func tool(named name: String) -> AssistantTool? { tools.first { $0.spec.name == name } }
+
+    public func integration(id: String) -> (any AssistantIntegration)? { connected.first { $0.id == id } }
+
+    /// Reasons why a plan may not run in this scope. Empty = allowed. Fails closed: no program selected, a plan
+    /// without targets, or a target of an unknown or disconnected system are all violations.
+    public func scopeViolations(of plan: ActionPlan, in scope: ProgramScope?) async throws -> [String] {
+        guard let scope else {
+            return ["No program is selected in the app. Changes are only possible for the selected program."]
+        }
+        guard !plan.targets.isEmpty else { return ["The change does not say which records it touches."] }
+        var reasons: [String] = []
+        let bySystem = Dictionary(grouping: plan.targets, by: \.system)
+        for system in bySystem.keys.sorted() {
+            let targets = bySystem[system]!
+            guard let i = integration(id: system) else {
+                reasons += targets.map { "\($0.label): \(system) is not connected" }
+                continue
+            }
+            reasons += try await i.scopeViolations(targets, in: scope)
+        }
+        return reasons
+    }
 
     /// Problems in the tool definitions: invalid or duplicate names, names without the integration prefix.
     /// Checked by tests so a new integration can't silently break the tool list.
