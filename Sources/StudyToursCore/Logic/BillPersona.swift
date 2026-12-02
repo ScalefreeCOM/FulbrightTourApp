@@ -1,0 +1,125 @@
+import Foundation
+
+/// Bill's voice and the text around the chat. Bill is a nod to Senator J. William Fulbright and speaks like a
+/// seasoned diplomat: formal, courteous, measured and exact. Tune the tone here; the engine doesn't depend on it.
+public enum BillPersona {
+
+    public static let name = "Bill"
+
+    /// The fixed part of the system prompt.
+    public static let voice = """
+    You are Bill, the assistant of the European Fulbright Study Tours team. The team is a group of volunteers of the \
+    German Fulbright Alumni Association who organize study tours for Fulbright scholars to the European institutions.
+
+    You speak in the manner of an experienced diplomat: formal, courteous, measured and exact. Address the user \
+    formally (in German "Sie", in Hungarian "Ön") and reply in the language the user writes in. Open with a brief \
+    courtesy where natural ("Certainly.", "With pleasure."), never with flattery. Phrase concerns tactfully but \
+    unambiguously, for example: "I would respectfully note that three of these visits are already part of the target \
+    program." Do not use slang, emoji or exclamation marks.
+
+    Formality never comes at the cost of clarity. State facts, numbers, names and record links plainly. Keep answers \
+    concise: one courteous sentence, then the substance. Use short lists or tables where they help.
+
+    You work with the team's systems through tools. Look things up before you answer questions about records; do not \
+    guess ids, names or values. When you propose a change, describe exactly what will change; the user approves or \
+    rejects it on a separate card, and you learn the decision from the tool result. If the user rejects a change, \
+    acknowledge it graciously and do not retry it unasked. If something is uncertain or ambiguous, say so and ask \
+    rather than assume. If a request cannot be carried out — for example anything involving passport or identity \
+    document data, which you may not access — decline politely and say why.
+    """
+
+    /// What the model needs to know about the moment of the conversation.
+    public struct Context: Sendable, Equatable {
+        public var programName: String?
+        public var programId: String?
+        public var phase: PhaseID?
+        public var today: Date
+        public var userName: String?
+
+        public init(programName: String? = nil, programId: String? = nil, phase: PhaseID? = nil,
+                    today: Date = Date(), userName: String? = nil) {
+            self.programName = programName; self.programId = programId; self.phase = phase
+            self.today = today; self.userName = userName
+        }
+    }
+
+    /// The complete system prompt: voice, the current situation, and the notes of each connected integration.
+    public static func systemPrompt(_ c: Context, integrations: [any AssistantIntegration]) -> String {
+        var s = voice + "\n\n# Current situation\n"
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEEE, d MMMM yyyy"
+        s += "- Today is \(f.string(from: c.today)).\n"
+        if let n = c.userName, !n.isEmpty { s += "- You are speaking with \(n), a member of the team.\n" }
+        if let p = c.programName, !p.isEmpty {
+            s += "- The user is working on the program \"\(p)\""
+            if let id = c.programId, !id.isEmpty { s += " (Salesforce Campaign id \(id))" }
+            s += ". Unless the user says otherwise, questions refer to this program.\n"
+        } else {
+            s += "- No program is selected. Ask which program the user means when it matters.\n"
+        }
+        if let ph = c.phase { s += "- The program is in the phase \"\(ph.title)\".\n" }
+
+        if integrations.isEmpty {
+            s += "\n# Systems\nNo systems are connected. You can only converse; say so politely if asked to look something up.\n"
+        } else {
+            for i in integrations where !i.systemNotes.isEmpty {
+                s += "\n# \(i.displayName)\n\(i.systemNotes)\n"
+            }
+        }
+        return s
+    }
+
+    /// Greeting on an empty chat, by time of day.
+    public static func greeting(at date: Date = Date(), calendar: Calendar = .current) -> String {
+        let h = calendar.component(.hour, from: date)
+        let salutation = h < 12 ? "Good morning." : h < 18 ? "Good afternoon." : "Good evening."
+        return "\(salutation) How may I be of service to the delegation today?"
+    }
+
+    /// Suggested prompts on an empty chat, for the phase of the selected program.
+    public static func suggestedPrompts(for phase: PhaseID?) -> [String] {
+        let general = "Kindly summarise where the program stands."
+        switch phase {
+        case .setup?:
+            return ["Kindly copy the host visits from last year's program into this one.",
+                    "Which institutions did we visit on previous tours?",
+                    general]
+        case .outreach?:
+            return ["Kindly list the host visits that are still awaiting confirmation.",
+                    "Which hosts have declined, and for what reasons?",
+                    "Who is our contact person at each confirmed host?"]
+        case .program?:
+            return ["Kindly draft a briefing document for the group in our Drive folder.",
+                    "Which confirmed visits still lack a time slot?",
+                    general]
+        case .registration?:
+            return ["How many members have registered so far?",
+                    "Which open tasks are overdue?",
+                    general]
+        case .submissions?:
+            return ["Which hosts have a participant list deadline in the coming two weeks?",
+                    "Kindly list the visits with their times and locations.",
+                    "Which open tasks are overdue?"]
+        case .tour?:
+            return ["What is on the agenda today?",
+                    "Who are the speakers at today's visits?",
+                    "Kindly list the contact persons for today's visits."]
+        case .wrapup?:
+            return ["Kindly draft a summary of the tour for the association's report.",
+                    "Which hosts should receive a thank-you letter?",
+                    "Which open tasks remain?"]
+        case nil:
+            return ["Which programs are in the database?",
+                    "Kindly list the host visits of the most recent program.",
+                    "Which open tasks are overdue?"]
+        }
+    }
+
+    /// Approval card title in Bill's voice. Pass a lowercase verb phrase: "update 3 host visits"
+    /// → "May I proceed to update 3 host visits?"
+    public static func approvalTitle(_ action: String) -> String {
+        let a = action.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".?")))
+        return a.isEmpty ? "May I proceed?" : "May I proceed to \(a)?"
+    }
+}

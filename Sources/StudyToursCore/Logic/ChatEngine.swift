@@ -1,0 +1,174 @@
+import Foundation
+
+/// What the chat window hears while Bill answers.
+public enum ChatEvent: Sendable {
+    /// Streamed answer text.
+    case textDelta(String)
+    /// A message was added to the conversation (Bill's reply, or the tool results sent back).
+    case message(AssistantMessage)
+    case toolStarted(id: String, name: String)
+    case toolFinished(id: String, name: String, summary: String, links: [ToolLink], isError: Bool)
+}
+
+/// How a reply ended.
+public enum ChatEnd: Equatable, Sendable {
+    case completed
+    case cancelled
+    /// Bill used the maximum number of tool rounds for one message.
+    case roundLimit
+    case refused
+    case truncated
+    case failed(String)
+}
+
+public struct ChatOutcome: Sendable {
+    /// Messages added to the conversation, in order. Always leaves the history valid for the next request:
+    /// every tool call has a result.
+    public var messages: [AssistantMessage]
+    public var end: ChatEnd
+    public var tokens: Int
+}
+
+/// The tool loop: ask the model, run the tools it asks for (write tools only after approval), send the results
+/// back, until the model is done. No UI and no network of its own, so it is tested with a scripted provider.
+public struct ChatEngine: Sendable {
+    public var provider: any ChatProvider
+    public var registry: ToolRegistry
+    public var log: AssistantLog?
+    public var chatId: UUID
+    /// Model requests per user message.
+    public var maxRounds = 15
+    /// Longer tool results are cut, with a note asking the model to narrow the request.
+    public var maxResultCharacters = 30_000
+    /// Applied to every tool result and logged argument (masks passport-like numbers).
+    public var sanitize: @Sendable (String) -> String = Assistant.redact
+    /// Asks the user. Return `.rejected` if the chat is stopped while waiting.
+    public var approve: @Sendable (_ tool: String, _ plan: ActionPlan) async -> ApprovalDecision
+    public var onEvent: @Sendable (ChatEvent) -> Void
+
+    public init(provider: any ChatProvider, registry: ToolRegistry, log: AssistantLog? = nil, chatId: UUID = UUID(),
+                approve: @escaping @Sendable (_ tool: String, _ plan: ActionPlan) async -> ApprovalDecision,
+                onEvent: @escaping @Sendable (ChatEvent) -> Void = { _ in }) {
+        self.provider = provider; self.registry = registry; self.log = log; self.chatId = chatId
+        self.approve = approve; self.onEvent = onEvent
+    }
+
+    /// Answers the last user message of `history`.
+    public func respond(system: String, history: [AssistantMessage]) async -> ChatOutcome {
+        let tools = registry.tools
+        var messages = history
+        var added: [AssistantMessage] = []
+        var tokens = 0
+
+        func add(_ m: AssistantMessage) {
+            messages.append(m); added.append(m); onEvent(.message(m))
+        }
+        func outcome(_ end: ChatEnd) -> ChatOutcome { ChatOutcome(messages: added, end: end, tokens: tokens) }
+
+        for _ in 0..<maxRounds {
+            if Task.isCancelled { return outcome(.cancelled) }
+            let turn: ChatTurn
+            do {
+                turn = try await provider.send(system: system, messages: messages, tools: tools.map(\.spec),
+                                               onText: { [onEvent] in onEvent(.textDelta($0)) })
+            } catch is CancellationError {
+                return outcome(.cancelled)
+            } catch let e as URLError where e.code == .cancelled {
+                return outcome(.cancelled)
+            } catch {
+                return outcome(.failed(error.localizedDescription))
+            }
+            tokens += turn.tokens
+
+            // A cut-off reply may hold incomplete tool calls; keep only its text so the history stays valid.
+            var parts = turn.parts
+            if turn.stop == .truncated || turn.stop == .refused {
+                parts = parts.filter { if case .toolCall = $0 { return false }; return true }
+            }
+            let reply = AssistantMessage(role: .assistant, parts: parts)
+            if !parts.isEmpty { add(reply) }
+
+            let calls = reply.toolCalls
+            switch turn.stop {
+            case .refused: return outcome(.refused)
+            case .truncated: return outcome(.truncated)
+            case .done where calls.isEmpty, .toolCalls where calls.isEmpty: return outcome(.completed)
+            case .done, .toolCalls: break
+            }
+
+            var results: [ChatPart] = []
+            var cancelled = false
+            for call in calls {
+                if cancelled || Task.isCancelled {
+                    cancelled = true
+                    results.append(.toolResult(id: call.id, content: #"{"error":"Stopped by the user before this ran."}"#, isError: true))
+                    continue
+                }
+                results.append(await execute(id: call.id, name: call.name, arguments: call.arguments))
+            }
+            add(AssistantMessage(role: .user, parts: results))
+            if cancelled || Task.isCancelled { return outcome(.cancelled) }
+        }
+        return outcome(.roundLimit)
+    }
+
+    // MARK: Tools
+
+    private func execute(id: String, name: String, arguments: JSONValue) async -> ChatPart {
+        onEvent(.toolStarted(id: id, name: name))
+        let args = sanitize(arguments.jsonString)
+
+        func finish(_ content: JSONValue, summary: String, links: [ToolLink] = [], isError: Bool) async -> ChatPart {
+            onEvent(.toolFinished(id: id, name: name, summary: summary, links: links, isError: isError))
+            await log?.record(chatId: chatId, isError ? .error : .result, tool: name, summary: sanitize(summary))
+            return .toolResult(id: id, content: cap(sanitize(content.jsonString)), isError: isError)
+        }
+
+        guard let tool = registry.tool(named: name) else {
+            return await finish(["error": .string("Unknown tool \(name).")], summary: "Unknown tool \(name)", isError: true)
+        }
+        await log?.record(chatId: chatId, .toolCall, tool: name, arguments: args)
+
+        do {
+            var approved: ActionPlan?
+            if tool.spec.kind == .write {
+                guard let makePlan = tool.plan else { throw AppError("This tool cannot describe its change.") }
+                let plan = try await makePlan(arguments)
+                await log?.record(chatId: chatId, .plan, tool: name, summary: sanitize(Self.describe(plan)))
+                let decision = Task.isCancelled ? .rejected : await approve(name, plan)
+                await log?.record(chatId: chatId, .decision, tool: name, decision: decision)
+                guard decision == .approved else {
+                    return await finish(["status": "rejected_by_user",
+                                         "note": "The user declined this change. Do not retry it unless asked."],
+                                        summary: "Declined: \(plan.title)", isError: false)
+                }
+                approved = plan
+            }
+            let out = try await tool.run(arguments, approved)
+            return await finish(out.content, summary: out.summary, links: out.links, isError: false)
+        } catch is CancellationError {
+            return await finish(["error": "Stopped by the user."], summary: "Stopped", isError: true)
+        } catch {
+            let msg = error.localizedDescription
+            return await finish(["error": .string(msg)], summary: msg, isError: true)
+        }
+    }
+
+    func cap(_ s: String) -> String {
+        guard s.count > maxResultCharacters else { return s }
+        return String(s.prefix(maxResultCharacters))
+            + "\n[Result truncated after \(maxResultCharacters) characters. Narrow the request (fewer fields, a filter or a LIMIT) to see the rest.]"
+    }
+
+    /// One line for the log: title plus the changed records.
+    static func describe(_ p: ActionPlan) -> String {
+        let rows = p.rows.prefix(50).map { r -> String in
+            var s = "\(r.object) \(r.record)"
+            if let f = r.field { s += ".\(f)" }
+            if r.old != nil || r.new != nil { s += ": \(r.old ?? "—") → \(r.new ?? "—")" }
+            return s
+        }
+        let more = p.rows.count > 50 ? ["… \(p.rows.count - 50) more"] : []
+        return ([p.title] + rows + more).joined(separator: "; ")
+    }
+}
