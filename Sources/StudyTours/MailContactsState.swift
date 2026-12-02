@@ -32,8 +32,10 @@ extension AppState {
             }
             let sightings = MailContacts.collect(messages, excludeAddresses: skip, excludeDomains: skipDomains)
             let people = try await self.salesforce.people(emails: sightings.map(\.address))
+            let leadIds = people.values.flatMap { $0 }.filter { $0.kind == .lead }.map(\.id)
+            let skipLeads = leadIds.isEmpty ? [] : try await self.salesforce.participantOrConvertedLeadIds(leadIds)
             self.mailContacts = MailContacts.classify(sightings, people: people, visits: visits,
-                                                      ignored: self.allIgnoredMailAddresses, query: query,
+                                                      ignored: self.allIgnoredMailAddresses, skipLeadIds: skipLeads, query: query,
                                                       scannedMails: messages.count)
             self.mailContactsTourId = tour.id
             let read = try await self.readContactDetailsWithAI(tour: tour)
@@ -132,11 +134,83 @@ extension AppState {
             lastError = "Choose the host visit for \(contact.name) first."
             return
         }
+        if contact.kind == .lead {
+            run("Converting \(contact.name) and relating to \(v.label)…") {
+                let contactId = try await self.convertMailLead(contact.id, visit: v)
+                try await self.salesforce.addContactRole(opportunityId: v.id, contactId: contactId)
+                self.senderCache[address] = nil
+                self.markLinked(contactId, visitId: v.id, address: address)
+                self.flash("\(contact.name) converted to a contact of \(v.label) and related to the visit")
+            }
+            return
+        }
         run("Relating \(contact.name) to \(v.label)…") {
             try await self.salesforce.addContactRole(opportunityId: v.id, contactId: contact.id)
             self.markLinked(contact.id, visitId: v.id, address: address)
             self.flash("\(contact.name) related to \(v.label)")
         }
+    }
+
+    /// Converts a lead from the mails into a Contact at the host visit's organization. The Contact is created first
+    /// (the org requires a greeting, which leads do not have) and the lead is then converted into it, so the lead
+    /// shows as converted with its history. An existing Contact with the address is used instead of a new one.
+    /// If the conversion fails, a Contact created here is deleted again. Returns the Contact id.
+    private func convertMailLead(_ leadId: String, visit v: MailContacts.Visit) async throws -> String {
+        let lead = try await salesforce.lead(leadId)
+        if lead["IsConverted"] as? Bool == true {
+            if let c = lead["ConvertedContactId"] as? String { return c }
+            throw AppError("The lead was already converted.")
+        }
+        func text(_ k: String) -> String { (lead[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let email = text("Email").lowercased()
+        let domain = MailContacts.domain(of: email)
+        let isPrivate = EmailRules.freemailDomains.contains(domain)
+
+        // the organization: the host visit's, else one with the mail domain or the lead's company, else a new one
+        var accountId = v.accountId
+        if accountId == nil, !isPrivate, !domain.isEmpty {
+            accountId = try await salesforce.findAccounts(name: "", domain: domain).first?.id
+        }
+        let company = text("Company")
+        if accountId == nil, !company.isEmpty {
+            accountId = try await salesforce.findAccounts(name: company, domain: nil)
+                .first { $0.name.caseInsensitiveCompare(company) == .orderedSame }?.id
+        }
+        if accountId == nil {
+            var fields: [String: Any] = ["Name": company.isEmpty ? (isPrivate ? text("LastName") : domain) : company]
+            if !isPrivate, !domain.isEmpty { fields["Website"] = domain }
+            accountId = try await salesforce.create("Account", fields)
+        }
+
+        // the contact: an existing one with this address, else a new one with greeting
+        var contactId = email.isEmpty ? nil
+            : try await salesforce.people(emails: [email])[email]?.first { $0.kind == .contact }?.id
+        var created = false
+        if contactId == nil {
+            let first = text("FirstName")
+            var fields: [String: Any] = ["FirstName": first, "LastName": text("LastName").isEmpty ? email : text("LastName"),
+                                         "Email": email, "AccountId": accountId!]
+            if !text("Title").isEmpty { fields["Title"] = text("Title") }
+            if try await salesforce.fieldNames(of: "Contact").contains(SFMap["contact.greeting"]) {
+                fields[SFMap["contact.greeting"]] = String(Assistant.defaultGreeting(suggested: nil, firstName: first).prefix(100))
+            }
+            contactId = try await salesforce.create("Contact", fields)
+            created = true
+        }
+        let contactAccount = created ? accountId! : (try await salesforce.query(
+            "SELECT AccountId FROM Contact WHERE Id = '\(SalesforceClient.esc(contactId!))'").first?["AccountId"] as? String ?? accountId!)
+
+        let result: SalesforceSOAP.ConvertResult
+        do { result = try await salesforce.convertLead(leadId, accountId: contactAccount, contactId: contactId) }
+        catch {
+            if created { try? await salesforce.delete("Contact", contactId!) }
+            throw error
+        }
+        guard result.success else {
+            if created { try? await salesforce.delete("Contact", contactId!) }
+            throw AppError("The lead could not be converted: " + (result.errors.first ?? "unknown error"))
+        }
+        return result.contactId ?? contactId!
     }
 
     /// All ignored addresses: this Mac's list plus the ones dismissed per tour by earlier versions.

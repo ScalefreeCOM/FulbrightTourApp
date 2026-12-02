@@ -74,7 +74,7 @@ struct MailContactsCard: View {
 
     @ViewBuilder private func unlinkedSection(_ r: MailContacts.Result) -> some View {
         Text("In the database, not on any host visit (\(r.unlinked.count))").bold()
-        Text("Contacts from the mails who are not a contact role on any of this tour's host visits. Relate them where they belong — host visits without contacts are listed first.")
+        Text("Contacts from the mails who are not a contact role on any of this tour's host visits, and leads that are no program participants (e.g. added above). Relate them where they belong — a lead is converted into a contact of the host organization first. Host visits without contacts are listed first.")
             .font(.caption).foregroundStyle(.secondary)
         if r.unlinked.isEmpty {
             Text("Nothing to relate.").font(.caption).foregroundStyle(.secondary)
@@ -196,6 +196,11 @@ struct UnlinkedContactRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(candidate.existing?.name ?? candidate.displayName).bold()
+                    if candidate.existing?.kind == .lead {
+                        Text("lead").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Theme.fbMid.opacity(0.75), in: Capsule())
+                            .help("A lead that is no program participant — it becomes a contact when related")
+                    }
                     if !candidate.organization.isEmpty { Text(candidate.organization).font(.caption).foregroundStyle(.secondary) }
                     if let id = candidate.existing?.id, let u = state.salesforce.recordURL(id) { Link("Open", destination: u).font(.caption) }
                 }
@@ -209,9 +214,11 @@ struct UnlinkedContactRow: View {
             }
             Spacer()
             VStack(alignment: .trailing) {
-                Button("Relate") { state.linkMailContact(candidate.address) }
+                Button(candidate.existing?.kind == .lead ? "Convert & relate" : "Relate") { state.linkMailContact(candidate.address) }
                     .disabled(candidate.visitId == nil || state.busy != nil)
-                    .help("Adds the contact to the host visit as contact role")
+                    .help(candidate.existing?.kind == .lead
+                          ? "Converts the lead into a contact of the host organization and adds it to the host visit as contact role"
+                          : "Adds the contact to the host visit as contact role")
                 Button("Ignore") { state.ignoreMailContact(candidate.address) }
                     .buttonStyle(.borderless).font(.caption)
             }

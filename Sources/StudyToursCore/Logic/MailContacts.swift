@@ -179,8 +179,11 @@ public enum MailContacts {
 
     /// Splits the sightings into people missing in the database and Contacts not on any host visit, and
     /// suggests the host visit for each. `people`: database records per address (Contacts, members, users).
+    /// `skipLeadIds`: leads that must not be related to a host visit — program participants (campaign members)
+    /// and converted leads.
     public static func classify(_ sightings: [Sighting], people: [String: [SFRecordRef]], visits: [Visit],
-                                ignored: Set<String> = [], query: String = "", scannedMails: Int = 0) -> Result {
+                                ignored: Set<String> = [], skipLeadIds: Set<String> = [],
+                                query: String = "", scannedMails: Int = 0) -> Result {
         let linked = Set(visits.flatMap(\.contactIds))
         let ignored = Set(ignored.map { $0.lowercased() })
         var new: [Candidate] = [], unlinked: [Candidate] = []
@@ -209,8 +212,17 @@ public enum MailContacts {
                     c.visitId = v.id; c.reason = reason; c.selected = true
                 }
                 unlinked.append(c)
+            } else if let lead = records.first(where: { $0.kind == .lead && !skipLeadIds.contains($0.id) }),
+                      !records.contains(where: { $0.kind == .lead && skipLeadIds.contains($0.id) }) {
+                // a lead that is no participant (e.g. added from these mails): converted to a contact when related
+                c.existing = lead
+                c.organization = lead.accountName ?? ""
+                if let (v, reason) = suggestVisit(address: s.address, accountId: nil, visits: visits) {
+                    c.visitId = v.id; c.reason = reason; c.selected = true
+                }
+                unlinked.append(c)
             }
-            // members (Leads) are attendees — they belong to the program, not to a host visit
+            // participants (leads on a program) belong to the program, not to a host visit
         }
         // suggested matches first, then by number of mails
         func order(_ a: Candidate, _ b: Candidate) -> Bool {

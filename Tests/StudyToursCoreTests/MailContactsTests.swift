@@ -50,7 +50,8 @@ final class MailContactsTests: XCTestCase {
             "member@gmail.com": [ref(.lead, "00QA", "member@gmail.com")],
             "staff@fulbright.example.org": [ref(.user, "005A", "staff@fulbright.example.org")],
         ]
-        let r = MailContacts.classify(sightings, people: people, visits: [court, ministry, declined], ignored: ["ignored@court.example.lu"])
+        let r = MailContacts.classify(sightings, people: people, visits: [court, ministry, declined], ignored: ["ignored@court.example.lu"],
+                                      skipLeadIds: ["00QA"])   // the member is a program participant
 
         XCTAssertEqual(r.newPeople.map(\.address), ["jane.doe@court.example.lu", "john.roe@ministry.example.lu", "info@other.example.net"])
         let jane = r.newPeople[0]
@@ -162,6 +163,44 @@ final class MailContactsTests: XCTestCase {
                                         allowed: ["FirstName", "LastName", "Email", "Company", "Title", "LeadSource"])
         XCTAssertNil(g["Description"]); XCTAssertNil(g["Website"])
         XCTAssertEqual(g["Company"] as? String, "Example Court")
+    }
+
+    func testLeadsThatAreNoParticipantsCanBeRelated() {
+        let sightings = ["official@ministry.example.lu", "member@ministry.example.lu", "done@ministry.example.lu"].map {
+            MailContacts.Sighting(address: $0, displayName: "X Y", mails: 1, lastDate: Date(), lastSubject: "s")
+        }
+        let people: [String: [SFRecordRef]] = [
+            "official@ministry.example.lu": [SFRecordRef(kind: .lead, id: "00QA", name: "Jane Doe", email: "official@ministry.example.lu",
+                                                          accountId: nil, accountName: "Example Ministry")],
+            "member@ministry.example.lu": [SFRecordRef(kind: .lead, id: "00QB", name: "John Roe", email: "member@ministry.example.lu",
+                                                        accountId: nil, accountName: "Example Ministry")],
+            "done@ministry.example.lu": [SFRecordRef(kind: .lead, id: "00QC", name: "Max Muster", email: "done@ministry.example.lu",
+                                                      accountId: nil, accountName: "Example Ministry")],
+        ]
+        let r = MailContacts.classify(sightings, people: people, visits: [court, ministry], skipLeadIds: ["00QB", "00QC"])
+        XCTAssertTrue(r.newPeople.isEmpty)
+        XCTAssertEqual(r.unlinked.map(\.address), ["official@ministry.example.lu"])
+        XCTAssertEqual(r.unlinked[0].existing?.kind, .lead)
+        XCTAssertEqual(r.unlinked[0].visitId, "006B")
+        XCTAssertEqual(r.unlinked[0].organization, "Example Ministry")
+    }
+
+    func testConvertLeadEnvelopeAndResult() {
+        let x = SalesforceSOAP.convertLeadEnvelope(sessionId: "tok&en", leadId: "00QA", accountId: "001A", contactId: "003A", convertedStatus: "Qualified")
+        XCTAssertTrue(x.contains("<urn:sessionId>tok&amp;en</urn:sessionId>"))
+        XCTAssertTrue(x.contains("<urn:accountId>001A</urn:accountId><urn:contactId>003A</urn:contactId><urn:convertedStatus>Qualified</urn:convertedStatus><urn:doNotCreateOpportunity>true</urn:doNotCreateOpportunity><urn:leadId>00QA</urn:leadId>"))
+        let ok = """
+        <soapenv:Envelope><soapenv:Body><convertLeadResponse><result><accountId>001A</accountId><contactId>003A</contactId>        <leadId>00QA</leadId><opportunityId xsi:nil="true"/><success>true</success></result></convertLeadResponse></soapenv:Body></soapenv:Envelope>
+        """
+        XCTAssertEqual(SalesforceSOAP.parseConvertResult(ok), .init(success: true, contactId: "003A", accountId: "001A", errors: []))
+        let failed = """
+        <soapenv:Envelope><soapenv:Body><convertLeadResponse><result><accountId xsi:nil="true"/><contactId xsi:nil="true"/>        <errors><message>Required fields are missing: [Greeting__c]</message><statusCode>REQUIRED_FIELD_MISSING</statusCode></errors>        <success>false</success></result></convertLeadResponse></soapenv:Body></soapenv:Envelope>
+        """
+        let f = SalesforceSOAP.parseConvertResult(failed)
+        XCTAssertFalse(f.success); XCTAssertNil(f.contactId)
+        XCTAssertEqual(f.errors, ["Required fields are missing: [Greeting__c]"])
+        let fault = "<soapenv:Fault><faultcode>sf:INVALID_SESSION_ID</faultcode><faultstring>INVALID_SESSION_ID: Invalid Session ID</faultstring></soapenv:Fault>"
+        XCTAssertEqual(SalesforceSOAP.parseConvertResult(fault).errors, ["INVALID_SESSION_ID: Invalid Session ID"])
     }
 
     func testIgnoredAddressesSurviveDecoding() throws {

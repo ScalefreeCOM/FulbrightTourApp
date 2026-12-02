@@ -1029,6 +1029,69 @@ public final class SalesforceClient: @unchecked Sendable {
         return out
     }
 
+    /// Of these leads, the ones never to relate to a host visit: members of any campaign (program participants)
+    /// and leads that were converted already.
+    public func participantOrConvertedLeadIds(_ leadIds: [String]) async throws -> Set<String> {
+        var out: Set<String> = []
+        let ids = Array(Set(leadIds)).sorted()
+        for start in stride(from: 0, to: ids.count, by: 150) {
+            let list = ids[start..<min(start + 150, ids.count)].map { "'\(Self.esc($0))'" }.joined(separator: ",")
+            for r in try await query("SELECT LeadId FROM CampaignMember WHERE LeadId IN (\(list))") {
+                if let id = r["LeadId"] as? String { out.insert(id) }
+            }
+            for r in try await query("SELECT Id FROM Lead WHERE Id IN (\(list)) AND IsConverted = true") {
+                if let id = r["Id"] as? String { out.insert(id) }
+            }
+        }
+        return out
+    }
+
+    public func lead(_ id: String) async throws -> [String: Any] {
+        guard let r = try await query("SELECT Id, FirstName, LastName, Email, Company, Title, Website, IsConverted, ConvertedContactId FROM Lead WHERE Id = '\(Self.esc(id))'").first else {
+            throw AppError("The lead was not found — it may have been deleted or merged.")
+        }
+        return r
+    }
+
+    public func delete(_ type: String, _ id: String) async throws {
+        try await call("DELETE", "/sobjects/\(type)/\(id)")
+    }
+
+    private var convertedStatusCache: String?
+    /// The lead status that marks a lead as converted (e.g. "Qualified").
+    func convertedLeadStatus() async throws -> String {
+        if let s = convertedStatusCache { return s }
+        guard let r = try await query("SELECT ApiName, MasterLabel FROM LeadStatus WHERE IsConverted = true ORDER BY SortOrder LIMIT 1").first,
+              let s = (r["ApiName"] as? String) ?? (r["MasterLabel"] as? String) else {
+            throw AppError("The database has no lead status for converted leads.")
+        }
+        convertedStatusCache = s
+        return s
+    }
+
+    /// Converts a lead into the given account and (existing) contact, without creating an opportunity.
+    /// Lead conversion exists only in the SOAP API; it is called with the same OAuth session.
+    public func convertLead(_ leadId: String, accountId: String, contactId: String?, retry: Bool = true) async throws -> SalesforceSOAP.ConvertResult {
+        if accessToken == nil { try await refresh() }
+        let status = try await convertedLeadStatus()
+        let version = settings.apiVersion.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+        guard let url = URL(string: "\(instanceURL)/services/Soap/u/\(version)") else { throw AppError("Bad Salesforce URL") }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("text/xml; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        req.setValue("\"\"", forHTTPHeaderField: "SOAPAction")
+        req.httpBody = Data(SalesforceSOAP.convertLeadEnvelope(sessionId: accessToken ?? "", leadId: leadId, accountId: accountId,
+                                                               contactId: contactId, convertedStatus: status).utf8)
+        let (data, _) = try await URLSession.shared.data(for: req)
+        let xml = String(data: data, encoding: .utf8) ?? ""
+        let result = SalesforceSOAP.parseConvertResult(xml)
+        if !result.success, retry, result.errors.contains(where: { $0.contains("INVALID_SESSION_ID") }) {
+            try await refresh()
+            return try await convertLead(leadId, accountId: accountId, contactId: contactId, retry: false)
+        }
+        return result
+    }
+
     /// Relates a Contact to a host visit (contact role); does nothing if it is already there.
     public func addContactRole(opportunityId: String, contactId: String) async throws {
         let existing = try await count("SELECT COUNT() FROM OpportunityContactRole WHERE OpportunityId = '\(Self.esc(opportunityId))' AND ContactId = '\(Self.esc(contactId))'")

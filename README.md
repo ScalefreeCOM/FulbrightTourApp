@@ -292,7 +292,12 @@ the calendar guests, the tour team and Salesforce users. Two lists, each row rev
   converted one) or a user is never listed, and the addresses are checked again right before each insert. The leads are not added to the program and are **converted in Salesforce by hand** — into a
   contact of the host organization, with the contact role on the host visit. Private addresses (gmail.com, …) are
   hidden unless switched on.
-- *In the database, not on any host visit* — existing Contacts from the mails; *Relate* adds them as contact role.
+- *In the database, not on any host visit* — existing Contacts from the mails, and leads that are no program
+  participants (not a member of any campaign, not converted — e.g. the leads added above). *Relate* adds a contact as
+  contact role. *Convert & relate* converts a lead in Salesforce: the app creates the Contact at the host visit's
+  organization (with the greeting the org requires; an existing Contact with the address is used instead), converts
+  the lead into it (status "converted", no opportunity) and adds the contact role. If the conversion fails, the new
+  Contact is deleted again.
   Host visits without any contacts are listed first in the picker and named above the lists.
 
 *Check all* / *Uncheck all* tick the rows shown (only those with last name and company). *Ignore* hides an
