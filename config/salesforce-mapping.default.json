@@ -48,6 +48,7 @@
     "feedbackForm" : "Feedback_Form__c",
     "feedbackReport" : "Feedback_Report__c",
     "feedbackResponses" : "Feedback_Responses__c",
+    "followUpTypeValue" : "Email",
     "knowledgeBase" : "Knowledge_Base__c",
     "studyTourTypeValue" : "Study Tour",
     "type" : "Type"

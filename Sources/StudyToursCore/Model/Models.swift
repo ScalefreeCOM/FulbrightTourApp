@@ -412,6 +412,9 @@ public struct GoogleSettings: Codable, Hashable, Sendable {
     /// Team chat space ("spaces/…"), chosen in Settings. Empty = default from the config file.
     public var chatSpace: String = ""
     public var chatSpaceTitle: String = ""
+    /// Google Form copied for each tour's feedback form, chosen in Settings. Empty = config file value.
+    public var feedbackFormTemplateId: String = ""
+    public var feedbackFormTemplateName: String = ""
     public init() {}
 
     /// Tolerant: settings saved by older versions lack newer keys.
@@ -424,6 +427,8 @@ public struct GoogleSettings: Codable, Hashable, Sendable {
         importantLabel = try c.decodeIfPresent(String.self, forKey: .importantLabel) ?? d.importantLabel
         answeredLabel = try c.decodeIfPresent(String.self, forKey: .answeredLabel) ?? d.answeredLabel
         chatSpace = try c.decodeIfPresent(String.self, forKey: .chatSpace) ?? d.chatSpace
+        feedbackFormTemplateId = try c.decodeIfPresent(String.self, forKey: .feedbackFormTemplateId) ?? d.feedbackFormTemplateId
+        feedbackFormTemplateName = try c.decodeIfPresent(String.self, forKey: .feedbackFormTemplateName) ?? d.feedbackFormTemplateName
         chatSpaceTitle = try c.decodeIfPresent(String.self, forKey: .chatSpaceTitle) ?? d.chatSpaceTitle
     }
 

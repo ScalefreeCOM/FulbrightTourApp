@@ -559,6 +559,7 @@ struct WrapUpTools: View {
     var body: some View {
         FeedbackFormCard()
         ReportCard()
+        FollowUpCampaignsCard()
         ThankYouTools()
         if state.isSalesforceAdmin { OrgWideScrub() }
         Card(title: "Scrub passport data — this program") {
@@ -592,6 +593,44 @@ struct WrapUpTools: View {
     }
 }
 
+/// After the tour: campaigns for the campaign emails, each a child of the program.
+struct FollowUpCampaignsCard: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        Card(title: "Campaigns for the follow-up emails") {
+            Text("Each campaign is created under this tour's program (\(state.tour.campaignName.isEmpty ? "not selected" : state.tour.campaignName)) and used to send a campaign email. Clicking again adds people who were added since; nobody is emailed by the app.")
+                .font(.caption).foregroundStyle(.secondary)
+            row(.thankYou, detail: "Everyone on the host visits — contact roles of the opportunities and the attendee-list recipients (declined visits left out). Not the tour members.")
+            Divider()
+            row(.survey, detail: "The program members attending the tour — to send them the feedback survey.")
+            if state.tour.feedbackFormId.isEmpty {
+                Text("No feedback form linked yet — create or choose one above so its link can go into the survey email.")
+                    .font(.caption).foregroundStyle(Theme.warnOnDark)
+            }
+        }
+    }
+
+    private func row(_ kind: FollowUpCampaign.Kind, detail: String) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(kind.title).bold()
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                if let p = state.followUpCampaign(kind) {
+                    HStack {
+                        Label(p.name, systemImage: "checkmark.circle").font(.caption)
+                        if let u = state.salesforce.recordURL(p.id) { Link("Open", destination: u).font(.caption) }
+                    }
+                }
+            }
+            Spacer()
+            Button(state.followUpCampaign(kind) == nil ? "Create campaign" : "Update members") { state.createFollowUpCampaign(kind) }
+                .disabled(!state.salesforceConnected || state.tour.campaignId.isEmpty || state.busy != nil)
+                .fixedSize()
+        }
+    }
+}
+
 struct ThankYouTools: View {
     @Environment(AppState.self) private var state
     @State private var drafts: [String: String] = [:]
@@ -599,14 +638,6 @@ struct ThankYouTools: View {
 
     var body: some View {
         Card(title: "Thank-you emails to officials") {
-            HStack {
-                if let p = state.tour.programs.first(where: { $0.purpose.contains("Thank") }) {
-                    Label("Program: \(p.name)", systemImage: "checkmark.circle")
-                } else {
-                    Button("Create thank-you program") { state.createThankYouProgram() }.disabled(!state.salesforceConnected)
-                }
-                Spacer()
-            }
             TextField("Subject", text: $subject)
             // confirmed visits (Opportunities) → their attendee-list recipient; logged on the Opportunity
             ForEach(state.hostVisits.filter { $0.isConfirmed && !$0.recipientEmail.isEmpty }.map { v -> (Host, HostContact) in
@@ -698,18 +729,21 @@ struct FeedbackFormCard: View {
 
     var body: some View {
         Card(title: "Feedback form") {
-            Text("Each tour gets its own copy of the feedback form template in the tour folder; the link is saved on the program in the database. Quotes are only used from attendees who agreed in the form to be quoted.")
+            Text("Each tour gets its own copy of the feedback form template in the tour folder — or choose an existing form below; the link is saved on the program in the database. Quotes are only used from attendees who agreed in the form to be quoted.")
                 .font(.caption).foregroundStyle(.secondary)
             if state.tour.feedbackFormId.isEmpty {
                 HStack {
                     Button("Create feedback form") { state.createFeedbackForm() }
                         .disabled(!state.googleConnected || !state.salesforceConnected || state.tour.driveFolderId.isEmpty
-                                  || DriveStructure.feedbackFormTemplateId.isEmpty)
+                                  || state.feedbackFormTemplateId.isEmpty)
                     Spacer()
                 }
-                if DriveStructure.feedbackFormTemplateId.isEmpty {
-                    Label("No feedback form template configured (feedbackFormTemplateId in the config file).", systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
+                if state.feedbackFormTemplateId.isEmpty {
+                    HStack {
+                        Label("No feedback form template chosen yet.", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange)
+                        Button("Choose in Settings…") { state.selection = .settings }.font(.caption)
+                    }
                 } else if state.tour.driveFolderId.isEmpty {
                     Text("Create the tour folder first (Setup phase).").font(.caption).foregroundStyle(.secondary)
                 }
@@ -726,6 +760,7 @@ struct FeedbackFormCard: View {
                 }
                 if loaded, let s = state.feedbackSummary { FeedbackSummaryView(summary: s) }
             }
+            LinkedFileRow(kind: .feedbackForm)
             LinkedFileRow(kind: .feedbackResponses)
         }
         .task(id: state.tour.feedbackFormId) {
@@ -815,7 +850,7 @@ struct LinkedFileRow: View {
         let notDeployed = state.storageMissingFields.contains("Campaign.\(field)")
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Image(systemName: kind == .feedbackResponses ? "tablecells" : "doc.richtext")
+                Image(systemName: kind == .feedbackForm ? "list.bullet.clipboard" : kind == .feedbackResponses ? "tablecells" : "doc.richtext")
                 Text(kind.title).font(.callout.bold())
                 if !id.isEmpty, let u = URL(string: kind.url(id)) {
                     Link("Open", destination: u)
@@ -845,6 +880,12 @@ struct DriveFilePicker: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     let kind: DriveStructure.LinkedFile
+    /// Set to use the picker for something other than linking on the program (e.g. choosing a template).
+    var heading: String? = nil
+    var explanation: String? = nil
+    var actionTitle = "Link to program"
+    var currentId: String? = nil
+    var onPick: ((DriveStructure.DriveFile) -> Void)? = nil
     @State private var query = ""
     @State private var files: [DriveStructure.DriveFile] = []
     @State private var selection: String?
@@ -853,8 +894,8 @@ struct DriveFilePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Link \(kind.title.lowercased())").font(.title2.bold())
-            Text("Recently used \(kind == .feedbackResponses ? "Google Sheets" : "Google Docs") of your Google account, newest first. The link is saved on the program “\(state.tour.name)” for the whole team.")
+            Text(heading ?? "Link \(kind.title.lowercased())").font(.title2.bold())
+            Text(explanation ?? "Recently used \(kind == .feedbackForm ? "Google Forms" : kind == .feedbackResponses ? "Google Sheets" : "Google Docs") of your Google account, newest first. The link is saved on the program “\(state.tour.name)” for the whole team.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextField("Search by name", text: $query).textFieldStyle(.roundedBorder)
             ZStack {
@@ -881,8 +922,10 @@ struct DriveFilePicker: View {
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Link to program") {
-                    if let f = files.first(where: { $0.id == selection }) { state.linkFile(kind, f) }
+                Button(actionTitle) {
+                    if let f = files.first(where: { $0.id == selection }) {
+                        if let onPick { onPick(f) } else { state.linkFile(kind, f) }
+                    }
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -899,7 +942,7 @@ struct DriveFilePicker: View {
             defer { loading = false }
             do {
                 files = try await state.recentFiles(for: kind, nameContains: query)
-                if selection == nil { selection = files.first { $0.id == state.linkedFileId(kind) }?.id }
+                if selection == nil { selection = files.first { $0.id == (currentId ?? state.linkedFileId(kind)) }?.id }
             } catch is CancellationError {
             } catch {
                 self.error = error.localizedDescription
