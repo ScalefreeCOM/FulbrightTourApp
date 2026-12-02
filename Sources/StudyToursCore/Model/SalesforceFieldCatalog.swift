@@ -38,7 +38,7 @@ public enum SFFieldCatalog {
     }
 
     static let objects = ["member": "Lead", "programMember": "CampaignMember", "program": "Campaign",
-                          "task": "Task", "hostVisit": "Opportunity", "contact": "Contact"]
+                          "task": "Task", "hostVisit": "Opportunity", "contact": "Contact", "user": "User"]
 
     /// Every mapping key that names a field (the others are picklist values or relationship names).
     public static var specs: [Spec] {
@@ -100,9 +100,31 @@ public enum SFFieldCatalog {
             Spec(key: "hostVisit.recipient", label: "Attendee List Recipient",
                  kind: .lookup(to: "Contact", relationshipName: relName, relationshipLabel: "Attendee Lists (Study Tours)"),
                  description: "Contact who receives the filled attendee form."),
+            Spec(key: "hostVisit.letterStatus", label: "Invitation Letter Status", kind: .picklist(InvitationLetter.Status.picklistValues),
+                 description: "Where the invitation letter stands: draft, in review, accepted, sent for signature, signed."),
+            Spec(key: "hostVisit.letterDocument", label: "Invitation Letter", kind: .url,
+                 description: "Google Doc of the invitation letter (in the tour folder's letters sub-folder)."),
+            Spec(key: "hostVisit.letterAddressee", label: "Invitation Letter Addressee",
+                 kind: .lookup(to: "Contact", relationshipName: "Invitation_Letters", relationshipLabel: "Invitation Letters (Study Tours)"),
+                 description: "VIP contact the invitation letter is addressed to."),
+            Spec(key: "hostVisit.letterAddresseeChecked", label: "Invitation Letter Addressee Checked", kind: .dateTime,
+                 description: "When a team member confirmed that the addressee currently holds the office."),
+            Spec(key: "hostVisit.letterSigner1", label: "Invitation Letter Signer 1",
+                 kind: .lookup(to: "User", relationshipName: "Invitation_Letters_Signer_1", relationshipLabel: "Invitation Letters (Signer 1)"),
+                 description: "First teammate who signs the invitation letter."),
+            Spec(key: "hostVisit.letterSigner2", label: "Invitation Letter Signer 2",
+                 kind: .lookup(to: "User", relationshipName: "Invitation_Letters_Signer_2", relationshipLabel: "Invitation Letters (Signer 2)"),
+                 description: "Second teammate who signs the invitation letter."),
+            Spec(key: "hostVisit.letterSigningId", label: "Invitation Letter Signing Id", kind: .text(64),
+                 description: "PandaDoc document id of the letter sent for signature."),
             // Contact
             Spec(key: "contact.greeting", label: "Greeting", kind: .text(100), description: "Salutation used in letters and emails."),
             Spec(key: "contact.vip", label: "VIP", kind: .checkbox, description: "Official role or the person visited (not assistants)."),
+            // User (signers of invitation letters)
+            Spec(key: "user.signatureRole", label: "Signature Role", kind: .text(120),
+                 description: "Role printed under the signature on invitation letters, e.g. Executive Director."),
+            Spec(key: "user.sponsoringOrganization", label: "Sponsoring Organization", kind: .text(120),
+                 description: "Sponsoring organization the user represents when signing invitation letters."),
         ]
     }
 

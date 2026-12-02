@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Signature_Role__c</fullName>
+    <label>Signature Role</label>
+    <description>Role printed under the signature on invitation letters, e.g. Executive Director.</description>
+    <inlineHelpText>Role shown under your signature on study tour invitation letters.</inlineHelpText>
+    <type>Text</type>
+    <length>120</length>
+    <required>false</required>
+    <unique>false</unique>
+    <externalId>false</externalId>
+</CustomField>

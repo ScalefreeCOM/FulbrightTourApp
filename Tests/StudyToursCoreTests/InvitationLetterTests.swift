@@ -1,0 +1,222 @@
+import XCTest
+@testable import StudyToursCore
+
+final class InvitationLetterTests: XCTestCase {
+
+    private func addressee(title: String = "Ambassador", greeting: String = "Dear Ambassador Doe:",
+                           modified: Date? = Date(), account: String = "001000000000001AAA") -> InvitationLetter.Addressee {
+        var a = InvitationLetter.Addressee(id: "003000000000001AAA", name: "Jane Doe")
+        a.firstName = "Jane"; a.lastName = "Doe"; a.title = title; a.greeting = greeting
+        a.accountId = account; a.accountName = "Example Embassy"; a.lastModified = modified
+        return a
+    }
+
+    private func visit() -> HostVisit {
+        var v = HostVisit(id: "006000000000001AAA", name: "Example Embassy – Visit", stage: "Qualification",
+                          accountId: "001000000000001", organization: "Example Embassy",
+                          visitStart: date("2027-05-12T09:30:00Z"), visitEnd: date("2027-05-12T11:00:00Z"), listDeadline: nil,
+                          recipientId: nil, recipientName: "", recipientEmail: "", recipientGreeting: "")
+        v.location = "Example Street 1, 10117 Berlin"
+        return v
+    }
+
+    private func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
+
+    // MARK: Status
+
+    func testStatusRoundTripsThroughThePicklist() {
+        for s in InvitationLetter.Status.allCases where s != .none {
+            XCTAssertEqual(InvitationLetter.Status(salesforceValue: s.salesforceValue), s)
+        }
+        XCTAssertEqual(InvitationLetter.Status(salesforceValue: "in REVIEW"), .inReview)
+        XCTAssertEqual(InvitationLetter.Status(salesforceValue: nil), InvitationLetter.Status.none)
+        XCTAssertEqual(InvitationLetter.Status(salesforceValue: "Something else"), InvitationLetter.Status.none)
+        XCTAssertEqual(InvitationLetter.Status.picklistValues, ["Draft", "In review", "Accepted", "Sent for signature", "Signed"])
+        XCTAssertLessThan(InvitationLetter.Status.accepted.stepIndex, InvitationLetter.Status.signed.stepIndex)
+    }
+
+    // MARK: Addressee check
+
+    func testCurrentOfficialHasNoConcerns() {
+        XCTAssertEqual(InvitationLetter.concerns(for: addressee(), vipCount: 1, visitAccountId: "001000000000001"), [])
+    }
+
+    func testFormerAmbassadorIsFlagged() {
+        for t in ["Former Ambassador", "Ambassador (ret.) – retired", "Ehemaliger Botschafter", "Botschafter a. D.", "Ex-Minister", "Minister bis 2025"] {
+            let c = InvitationLetter.concerns(for: addressee(title: t), vipCount: 1, visitAccountId: nil)
+            XCTAssertTrue(c.contains { if case .formerTitle = $0 { return true }; return false }, t)
+        }
+        let acting = InvitationLetter.concerns(for: addressee(title: "Acting Director"), vipCount: 1, visitAccountId: nil)
+        XCTAssertTrue(acting.contains { if case .provisionalTitle = $0 { return true }; return false })
+        // "Pastor" must not count as "past"
+        XCTAssertEqual(InvitationLetter.concerns(for: addressee(title: "Pastor"), vipCount: 1, visitAccountId: nil), [])
+    }
+
+    func testOtherConcerns() {
+        let old = Calendar.current.date(byAdding: .day, value: -500, to: Date())!
+        let c = InvitationLetter.concerns(for: addressee(title: "", greeting: "", modified: old, account: "001000000000999AAA"),
+                                          vipCount: 2, visitAccountId: "001000000000001")
+        XCTAssertTrue(c.contains(.noTitle))
+        XCTAssertTrue(c.contains(.noGreeting))
+        XCTAssertTrue(c.contains(.severalVIPs(2)))
+        XCTAssertTrue(c.contains(.otherOrganization("Example Embassy")))
+        XCTAssertTrue(c.contains(.stale(old)))
+        XCTAssertFalse(c.contains(where: \.isBlocking))
+        XCTAssertEqual(InvitationLetter.concerns(for: nil, vipCount: 0, visitAccountId: nil), [.noAddressee])
+        XCTAssertTrue(InvitationLetter.Concern.noAddressee.isBlocking)
+    }
+
+    func testProposedAddressee() {
+        var a = addressee(); a.id = "003A"
+        var b = addressee(); b.id = "003B"; b.isPrimary = true
+        XCTAssertEqual(InvitationLetter.proposedAddressee([a, b], saved: nil)?.id, "003B")
+        XCTAssertEqual(InvitationLetter.proposedAddressee([a, b], saved: "003A")?.id, "003A")
+        XCTAssertEqual(InvitationLetter.proposedAddressee([a], saved: "003X")?.id, "003A")
+        XCTAssertNil(InvitationLetter.proposedAddressee([], saved: nil))
+    }
+
+    // MARK: Signers
+
+    func testDefaultSigners() {
+        let users = [
+            InvitationLetter.Signer(id: "005A", name: "Jane Doe", email: "jane.doe@example.com"),
+            InvitationLetter.Signer(id: "005B", name: "Jörg Example", email: "joerg@example.com"),
+            InvitationLetter.Signer(id: "005C", name: "John Doe", email: "john.doe@example.com"),
+        ]
+        // config names: first name without accents, and an email
+        XCTAssertEqual(InvitationLetter.defaultSigners(users: users, preferredIds: [], names: ["jorg", "john.doe@example.com"]).map(\.id), ["005B", "005C"])
+        // Settings win
+        XCTAssertEqual(InvitationLetter.defaultSigners(users: users, preferredIds: ["005C", "005A"], names: ["Jörg"]).map(\.id), ["005C", "005A"])
+        // one from Settings, the second from the config
+        XCTAssertEqual(InvitationLetter.defaultSigners(users: users, preferredIds: ["005A"], names: ["Jane", "John"]).map(\.id), ["005A", "005C"])
+        XCTAssertEqual(InvitationLetter.defaultSigners(users: users, preferredIds: [], names: []), [])
+        XCTAssertEqual(users[1].firstName, "Jörg"); XCTAssertEqual(users[1].lastName, "Example")
+    }
+
+    // MARK: Placeholders and Docs requests
+
+    private func context(body: String = "We would be delighted to welcome {{tour}}.") -> InvitationLetter.Context {
+        let signers = [InvitationLetter.Signer(id: "005A", name: "Jane Doe", email: "jane.doe@example.com", role: "Executive Director", organization: "Example Commission"),
+                       InvitationLetter.Signer(id: "005C", name: "John Doe", email: "john.doe@example.com", role: "Program Manager", organization: "Example Foundation")]
+        return InvitationLetter.Context(tourName: "Study Tour Berlin 2027", city: "Berlin", tourStart: date("2027-05-10T08:00:00Z"),
+                                        tourEnd: date("2027-05-14T08:00:00Z"), visit: visit(), addressee: addressee(),
+                                        address: "Example Street 1\n10117 Berlin", signers: signers, body: body,
+                                        date: date("2027-02-01T10:00:00Z"))
+    }
+
+    func testValues() {
+        let v = InvitationLetter.values(context())
+        XCTAssertEqual(v["recipient_name"], "Jane Doe")
+        XCTAssertEqual(v["greeting"], "Dear Ambassador Doe:")
+        XCTAssertEqual(v["organization"], "Example Embassy")
+        XCTAssertEqual(v["dates"], "10–14 May 2027")
+        XCTAssertEqual(v["date"], "1 February 2027")
+        XCTAssertEqual(v["date_de"], "1. Februar 2027")
+        XCTAssertEqual(v["visit_date"], "12 May 2027")
+        XCTAssertEqual(v["signer2_organization"], "Example Foundation")
+        XCTAssertEqual(v["signature1"], "[signature:signer1________________________]")
+        XCTAssertFalse(v["visit_time"]!.isEmpty)
+    }
+
+    func testDateRange() {
+        XCTAssertEqual(InvitationLetter.dateRange(date("2027-04-30T08:00:00Z"), date("2027-05-03T08:00:00Z")), "30 April – 3 May 2027")
+        XCTAssertEqual(InvitationLetter.dateRange(date("2027-05-10T08:00:00Z"), date("2027-05-10T18:00:00Z")), "10 May 2027")
+    }
+
+    func testFillRequestsReplaceBodyFirstAndAddSignatureBlock() {
+        let v = InvitationLetter.values(context())
+        let r = InvitationLetter.fillRequests(values: v, documentText: "Hello {{recipient_name}}\n{{body}}\n")
+        XCTAssertNotNil(r.first?["insertText"], "signature block appended when the template has none")
+        let replaced = r.compactMap { ($0["replaceAllText"] as? [String: Any]).flatMap { ($0["containsText"] as? [String: Any])?["text"] as? String } }
+        XCTAssertEqual(replaced.first, "{{body}}", "body first: it contains placeholders itself")
+        XCTAssertTrue(replaced.contains("{{signature2}}"))
+        XCTAssertEqual(replaced.count, v.count)
+        let withBlock = InvitationLetter.fillRequests(values: v, documentText: "{{body}} {{signature1}} {{signature2}}")
+        XCTAssertNil(withBlock.first?["insertText"])
+        XCTAssertNotNil(try JSONSerialization.data(withJSONObject: ["requests": r]))
+    }
+
+    func testUnfilledPlaceholdersAndMissingTags() {
+        XCTAssertEqual(InvitationLetter.unfilledPlaceholders(in: "Dear {{greting}}, {{ city }} {{greting}}"), ["{{greting}}", "{{ city }}"])
+        XCTAssertEqual(InvitationLetter.missingSignatureTags(in: "x [signature:signer1___] y"), ["signer2"])
+        XCTAssertEqual(InvitationLetter.missingSignatureTags(in: InvitationLetter.signatureTag(0) + InvitationLetter.signatureTag(1)), [])
+    }
+
+    func testHideTagRequestsUseUTF16Indexes() throws {
+        let tag = InvitationLetter.signatureTag(1)
+        let doc: [String: Any] = ["body": ["content": [
+            ["paragraph": ["elements": [["startIndex": 1, "textRun": ["content": "Grüße 👋 \(tag)\n"]]]]],
+            ["table": ["tableRows": [["tableCells": [["content": [
+                ["paragraph": ["elements": [["startIndex": 60, "textRun": ["content": InvitationLetter.signatureTag(0)]]]]],
+            ]]]]]]],
+        ]]]
+        let r = InvitationLetter.hideTagRequests(doc)
+        XCTAssertEqual(r.count, 2)
+        let range = try XCTUnwrap((r[0]["updateTextStyle"] as? [String: Any])?["range"] as? [String: Int])
+        // "Grüße 👋 " = 6 + 2 (emoji is two UTF-16 units) + 1 = 9 units
+        XCTAssertEqual(range["startIndex"], 1 + 9)
+        XCTAssertEqual(range["endIndex"], 1 + 9 + tag.utf16.count)
+        XCTAssertEqual(((r[1]["updateTextStyle"] as? [String: Any])?["range"] as? [String: Int])?["startIndex"], 60)
+        XCTAssertTrue(InvitationLetter.plainText(doc).contains(tag))
+    }
+
+    // MARK: AI
+
+    func testPromptsAndParsing() {
+        let p = InvitationLetter.bodyPrompt(sample: "Sample {{organization}}", values: InvitationLetter.values(context()), notes: "Mention the panel")
+        XCTAssertTrue(p.prompt.contains("organization: Example Embassy"))
+        XCTAssertFalse(p.prompt.contains("signature1"), "signature tags are not facts")
+        XCTAssertTrue(p.prompt.contains("Mention the panel"))
+        XCTAssertEqual(InvitationLetter.parseBody("```json\n{\"body\": \"Text\\n\\nMore\"}\n```"), "Text\n\nMore")
+        XCTAssertNil(InvitationLetter.parseBody("no json"))
+
+        let c = InvitationLetter.checkPrompt(addressee(), organization: "Example Embassy")
+        XCTAssertTrue(c.prompt.contains("Jane Doe") && c.prompt.contains("Ambassador"))
+        let check = InvitationLetter.parseCheck(#"{"status": "former", "explanation": "Left in 2026.", "current_holder": "John Doe"}"#)
+        XCTAssertEqual(check?.isCurrent, false)
+        XCTAssertEqual(check?.currentHolder, "John Doe")
+    }
+
+    // MARK: PandaDoc
+
+    func testPandaDocRequestAndStatus() throws {
+        let signers = context().signers
+        let d = InvitationLetter.pandaDocCreateData(name: "Letter", signers: signers, opportunityId: "006X")
+        let recipients = try XCTUnwrap(d["recipients"] as? [[String: Any]])
+        XCTAssertEqual(recipients.map { $0["role"] as? String }, ["signer1", "signer2"])
+        XCTAssertEqual(recipients.map { $0["signing_order"] as? Int }, [1, 2])
+        XCTAssertEqual(recipients.first?["last_name"] as? String, "Doe")
+        XCTAssertEqual(d["parse_form_fields"] as? Bool, false)
+        XCTAssertFalse(InvitationLetter.signerRoles.contains { $0.contains("_") }, "PandaDoc roles may not contain underscores")
+        XCTAssertNotNil(try JSONSerialization.data(withJSONObject: d))
+
+        XCTAssertEqual(InvitationLetter.status(fromPandaDoc: "document.completed"), .signed)
+        XCTAssertEqual(InvitationLetter.status(fromPandaDoc: "document.viewed"), .sentForSignature)
+        XCTAssertNil(InvitationLetter.status(fromPandaDoc: "document.draft"))
+        XCTAssertTrue(InvitationLetter.isStopped(pandaDoc: "document.declined"))
+    }
+
+    func testNamesAndAddress() {
+        let n = InvitationLetter.documentName(program: "Study Tour Berlin 2027", organization: "Example Embassy")
+        XCTAssertEqual(n, "Study Tour Berlin 2027 – Invitation letter – Example Embassy")
+        XCTAssertEqual(InvitationLetter.signedFileName(documentName: n), "\(n) (signed).pdf")
+        XCTAssertEqual(InvitationLetter.postalAddress(street: "Example Street 1", postalCode: "10117", city: "Berlin", country: ""),
+                       "Example Street 1\n10117 Berlin")
+    }
+
+    func testSettingsDecodeOlderData() throws {
+        let s = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"aiProvider": "Claude"}"#.utf8))
+        XCTAssertEqual(s.letters.effectiveFolderName, "Invitation letters")
+        XCTAssertTrue(s.letters.adaptWithAI)
+        let l = try JSONDecoder().decode(InvitationLetterSettings.self, from: Data(#"{"folderName": "  "}"#.utf8))
+        XCTAssertEqual(l.effectiveFolderName, "Invitation letters")
+    }
+
+    func testLetterFieldsAreInTheCatalog() {
+        let ids = Set(SFFieldCatalog.fields.map(\.id))
+        for f in ["Opportunity.Invitation_Letter_Status__c", "Opportunity.Invitation_Letter_Signer_1__c",
+                  "User.Signature_Role__c", "User.Sponsoring_Organization__c"] {
+            XCTAssertTrue(ids.contains(f), f)
+        }
+    }
+}

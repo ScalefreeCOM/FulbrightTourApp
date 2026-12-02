@@ -111,6 +111,12 @@ struct ConnectionsSettings: View {
             }
             Section("Templates") {
                 FeedbackTemplateSettings()
+                InvitationLetterSettingsView()
+            }
+            Section("PandaDoc (signatures for invitation letters)") {
+                SecretField(title: "PandaDoc API key", key: Keychain.Key.pandaDocKey)
+                Text("Create the key in PandaDoc → Settings → API and Integrations (a sandbox key works for testing). It is stored in the Keychain and can be shared with the team key file.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Team chat (Google Chat)") {
                 ChatSpaceSettings()

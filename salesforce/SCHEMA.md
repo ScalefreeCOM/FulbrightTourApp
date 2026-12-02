@@ -78,6 +78,13 @@ The app always writes the English **API values** of the country picklists (e.g. 
 | `List_Deadline__c` | Date | Package | Deadline for the attendee list | `hostVisit.listDeadline` |
 | `Attendee_List_Recipient__c` | Lookup (Contact) | Package | Receives the filled attendee form | `hostVisit.recipient`, `hostVisit.recipientRelationship` |
 | Attached Excel file | File (ContentDocumentLink) | Standard | The host's own registration form (`.xlsx`) | — |
+| `Invitation_Letter_Status__c` | Picklist (restricted): `Draft`, `In review`, `Accepted`, `Sent for signature`, `Signed` | Package | Where the invitation letter stands | `hostVisit.letterStatus` |
+| `Invitation_Letter__c` | URL | Package | Google Doc of the letter (tour folder → "Invitation letters") | `hostVisit.letterDocument` |
+| `Invitation_Letter_Addressee__c` | Lookup (Contact) | Package | VIP the letter is addressed to | `hostVisit.letterAddressee` |
+| `Invitation_Letter_Checked__c` | Date/Time | Package | When a teammate confirmed the addressee is currently in office | `hostVisit.letterAddresseeChecked` |
+| `Invitation_Letter_Signer_1__c`, `Invitation_Letter_Signer_2__c` | Lookup (User) | Package | The two teammates who sign | `hostVisit.letterSigner1`, `hostVisit.letterSigner2` |
+| `Invitation_Letter_Signing_Id__c` | Text (64) | Package | PandaDoc document id while the letter is out for signature | `hostVisit.letterSigningId` |
+| Signed letter | File (ContentVersion) | Standard | The signed PDF from PandaDoc, attached to the visit | — |
 
 | Stage value | Meaning in the app | Mapping key |
 |---|---|---|
@@ -95,6 +102,13 @@ The app always writes the English **API values** of the country picklists (e.g. 
 | `Contact.Greeting__c` | Text (100), **required** | Prerequisites | Salutation in letters; set when the app creates a contact (suggested by the assistant, default `Dear <first name>:`) | `contact.greeting` |
 | `Contact.VIP__c` | Checkbox | Prerequisites | Officials who hold the role themselves or are the person visited (not assistants). Suggested by the assistant for new contacts; VIPs get a crown icon and are listed first | `contact.vip` |
 | `Account.Name`, `Account.Website` | Standard | Standard | Host organisation; matching by email domain | — |
+
+## User — signers of invitation letters
+
+| Field | Type | Provided by | Used for | Mapping key |
+|---|---|---|---|---|
+| `Signature_Role__c` | Text (120) | Package | Role under the signature, e.g. `Executive Director` | `user.signatureRole` |
+| `Sponsoring_Organization__c` | Text (120) | Package | Sponsoring organization the signer represents | `user.sponsoringOrganization` |
 
 ## Task — checklist items and email activities
 
@@ -118,7 +132,7 @@ Standard fields `Subject`, `StartDateTime`, `EndDateTime`, `Location`, `Descript
 
 | Object | Fields | Used for |
 |---|---|---|
-| `User` | `Id`, `Name`, `Email`, `IsActive`, `UserType` | Task owners; recognising organisers' emails |
+| `User` | `Id`, `Name`, `Email`, `IsActive`, `UserType` | Task owners; recognising organisers' emails; signers of invitation letters |
 | `PermissionSetAssignment` | `AssigneeId`, `PermissionSet.PermissionsModifyAllData` | Shows the org-wide passport deletion to administrators only |
 | `ContentDocumentLink`, `ContentVersion` | Standard | Downloading the host's Excel form from the Opportunity |
 

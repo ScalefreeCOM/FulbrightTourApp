@@ -1,0 +1,313 @@
+import SwiftUI
+import StudyToursCore
+
+/// Host outreach: one invitation letter per host visit — check the addressee, create the Doc, review, sign via PandaDoc.
+struct InvitationLettersCard: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let visits = state.hostVisits.filter { !$0.isDeclined }
+        Card(title: "Invitation letters") {
+            HStack(alignment: .top) {
+                Text("For each visit: check the VIP who receives the letter (currently in office?), create the letter from the template in the tour folder → “\(state.settings.letters.effectiveFolderName)”, review it in Google Docs, accept it, and send it via PandaDoc to the two signers. The signed PDF is saved next to the Doc and attached to the visit.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Reload") { state.loadLetters(force: true) }
+                    .disabled(!state.salesforceConnected || state.tour.campaignId.isEmpty)
+            }
+            if state.letterTemplateId.isEmpty {
+                setupHint("No letter template chosen yet.")
+            }
+            if !state.pandaDoc.isConfigured {
+                setupHint("No PandaDoc API key yet — needed to send letters for signature.")
+            }
+            if !state.letters.missingFields.isEmpty {
+                HStack {
+                    Label("Missing on the host visit: \(state.letters.missingFields.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(Theme.warnOnDark)
+                    Spacer()
+                    CreateFieldsButton(prominent: false)
+                }
+            }
+            if visits.isEmpty {
+                Text(state.tour.campaignId.isEmpty ? "Select the program first." : "No host visits yet.").foregroundStyle(.secondary)
+            }
+            ForEach(visits) { v in
+                InvitationLetterRow(visit: v)
+                if v.id != visits.last?.id { Divider() }
+            }
+        }
+        .task(id: "\(state.tour.campaignId)|\(state.hostVisits.count)") {
+            if state.salesforceConnected && !state.hostVisits.isEmpty { state.loadLetters() }
+        }
+    }
+
+    private func setupHint(_ text: String) -> some View {
+        HStack {
+            Label(text, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+            Button("Settings…") { state.selection = .settings }.font(.caption)
+        }
+    }
+}
+
+struct InvitationLetterRow: View {
+    @Environment(AppState.self) private var state
+    let visit: HostVisit
+    @State private var expanded = false
+    @State private var confirmSend = false
+    @State private var confirmRecreate = false
+
+    var body: some View {
+        let rec = state.letters.record(visit.id)
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 10) {
+                addresseeSection
+                Divider()
+                signersSection
+                Divider()
+                letterSection(rec)
+            }
+            .padding(.top, 6)
+        } label: {
+            HStack {
+                Text(visit.organization.isEmpty ? visit.name : visit.organization).bold()
+                if let s = visit.visitStart { Text(s.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
+                Spacer()
+                StepDots(current: rec.status)
+                Text(rec.status.label).font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 2)
+                    .background((rec.status == .signed ? Color.green : rec.status == .none ? Color.gray : Theme.fbMid).opacity(0.75), in: Capsule())
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { expanded.toggle() }
+        }
+        .confirmationDialog("Send the letter to \(state.letterSigners(visit.id).map(\.name).joined(separator: " and ")) for signature?",
+                            isPresented: $confirmSend) {
+            Button("Send via PandaDoc") { state.sendLetterForSignature(visit) }
+        } message: { Text("PandaDoc emails both signers (in this order). The accepted Google Doc is sent as PDF.") }
+        .confirmationDialog("Create a new letter? The current Doc stays in the folder but is no longer linked.", isPresented: $confirmRecreate) {
+            Button("Create new letter") { state.createLetter(visit) }
+        }
+    }
+
+    // MARK: 1 Addressee
+
+    @ViewBuilder private var addresseeSection: some View {
+        let vips = state.letters.addressees[visit.id] ?? []
+        let a = state.letters.addressee(for: visit.id)
+        let confirmed = state.letters.addresseeConfirmed(visit.id)
+        let concerns = InvitationLetter.concerns(for: a, vipCount: vips.count, visitAccountId: visit.accountId)
+        Text("1 · Addressee (VIP of the visit)").font(.subheadline.bold())
+        if vips.count > 1 {
+            Picker("Addressee", selection: Binding(get: { a?.id ?? "" }, set: { state.letters.chosenAddressee[visit.id] = $0 })) {
+                ForEach(vips) { v in Text(v.title.isEmpty ? v.name : "\(v.name) — \(v.title)").tag(v.id) }
+            }
+            .frame(maxWidth: 520)
+        }
+        if let a {
+            VStack(alignment: .leading, spacing: 2) {
+                Text([a.salutation, a.name].filter { !$0.isEmpty }.joined(separator: " ")).bold()
+                Text(a.title.isEmpty ? "No title" : a.title).font(.callout)
+                Text([a.accountName, a.email, a.greeting.isEmpty ? nil : "Greeting: \(a.greeting)"].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+                if let m = a.lastModified {
+                    Text("Contact last updated \(m.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 8) {
+                if let u = state.salesforce.recordURL(a.id) { Link("Open contact", destination: u).font(.caption) }
+                if let u = URL(string: "https://www.google.com/search?q=" + "\(a.title) \(visit.organization)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!) {
+                    Link("Search the web for the office holder", destination: u).font(.caption)
+                }
+            }
+        }
+        ForEach(concerns, id: \.self) { c in
+            Label(c.message, systemImage: c.isBlocking ? "xmark.octagon" : "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(c.isBlocking ? Theme.alertOnDark : .orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let a, let check = state.letters.aiChecks[a.id] {
+            Label("\(state.ai.name): \(check.status) — \(check.explanation)\((check.currentHolder ?? "").isEmpty ? "" : " Current holder: \(check.currentHolder!).")",
+                  systemImage: check.isCurrent ? "checkmark.seal" : "questionmark.diamond")
+                .font(.caption).foregroundStyle(check.isCurrent ? Color.secondary : Color.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        HStack {
+            if confirmed, let d = state.letters.record(visit.id).addresseeCheckedAt {
+                Label("Confirmed in office on \(d.formatted(date: .abbreviated, time: .omitted))", systemImage: "checkmark.circle.fill")
+                    .font(.caption).foregroundStyle(.green)
+            }
+            Spacer()
+            Button("Ask \(state.ai.name)") { state.aiCheckAddressee(visit) }
+                .disabled(a == nil || !state.ai.isConfigured)
+                .help("Asks the AI whether this person still holds the office. From the AI's knowledge — may be outdated; check yourself.")
+            Button(confirmed ? "Confirm again" : "I checked: currently in office") { state.confirmAddressee(visit) }
+                .disabled(a == nil || concerns.contains(where: \.isBlocking) || !state.letters.missingFields.isEmpty)
+                .help("Saves the addressee and the date of the check on the host visit")
+        }
+    }
+
+    // MARK: 2 Signers
+
+    @ViewBuilder private var signersSection: some View {
+        let signers = state.letterSigners(visit.id)
+        Text("2 · Signers").font(.subheadline.bold())
+        ForEach(0..<2, id: \.self) { i in
+            let s = i < signers.count ? signers[i] : nil
+            HStack {
+                Picker("Signer \(i + 1)", selection: Binding(get: { s?.id ?? "" }, set: { state.setLetterSigner(visit.id, index: i, userId: $0) })) {
+                    Text("Choose…").tag("")
+                    ForEach(state.letters.users) { u in Text(u.name).tag(u.id) }
+                }
+                .frame(width: 260)
+                TextField("Role", text: Binding(get: { s?.role ?? "" }, set: { state.editLetterSigner(visit.id, index: i, role: $0) }))
+                    .disabled(s == nil)
+                TextField("Sponsoring organization", text: Binding(get: { s?.organization ?? "" },
+                                                                  set: { state.editLetterSigner(visit.id, index: i, organization: $0) }))
+                    .disabled(s == nil)
+                if let s, let saved = state.letters.users.first(where: { $0.id == s.id }), saved.role != s.role || saved.organization != s.organization {
+                    Button("Save as default") { state.saveSignerDefaults(s) }
+                        .help("Saves role and organization on \(s.name)'s user record in the database")
+                }
+            }
+        }
+    }
+
+    // MARK: 3 Letter
+
+    @ViewBuilder private func letterSection(_ rec: InvitationLetter.Record) -> some View {
+        Text("3 · Letter").font(.subheadline.bold())
+        if rec.status == .none || rec.status == .draft {
+            TextField("Notes for the AI (optional), e.g. “mention the panel on transatlantic research”",
+                      text: Binding(get: { state.letters.notes[visit.id] ?? "" }, set: { state.letters.notes[visit.id] = $0 }), axis: .vertical)
+                .font(.caption)
+        }
+        HStack {
+            if let doc = rec.documentId, let u = URL(string: DriveStructure.docURL(doc)) { Link("Open in Google Docs", destination: u) }
+            if !rec.signingId.isEmpty, rec.status == .sentForSignature, let u = PandaDocClient.appURL(rec.signingId) { Link("Open in PandaDoc", destination: u) }
+            Spacer()
+            switch rec.status {
+            case .none:
+                Button("Create letter") { state.createLetter(visit) }.glassButton(prominent: true)
+                    .disabled(!canCreate)
+            case .draft:
+                Button("Create again") { confirmRecreate = true }.disabled(!canCreate)
+                Button("Ask team to review") { state.requestLetterReview(visit) }.glassButton(prominent: true)
+            case .inReview:
+                Button("Back to draft") { state.reopenLetter(visit) }
+                Button("Check comments") { state.loadLetterComments(visit) }
+                Button("Accept") { state.acceptLetter(visit) }.glassButton(prominent: true)
+            case .accepted:
+                Button("Back to draft") { state.reopenLetter(visit) }
+                Button("Send for signature…") { confirmSend = true }.glassButton(prominent: true)
+                    .disabled(!state.pandaDoc.isConfigured || state.letterSigners(visit.id).count < 2)
+            case .sentForSignature:
+                Button("Stop and rework") { state.reopenLetter(visit) }
+                    .help("Sets the letter back to draft. Void the document in PandaDoc as well.")
+                Button("Check signature status") { state.refreshSignature(visit) }.glassButton(prominent: true)
+                    .disabled(!state.pandaDoc.isConfigured)
+            case .signed:
+                Label("Signed — PDF in Drive and on the visit", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                if visit.stage == SFMap["hostVisit.stageIdentified"] {
+                    Button("Mark as letter sent") { state.markLetterSent(visit) }
+                        .help("Sets the visit's stage to “letter sent” once you sent the signed letter to the host")
+                }
+            }
+        }
+        if rec.status == .none && !state.letters.addresseeConfirmed(visit.id) {
+            Text("Confirm the addressee first.").font(.caption).foregroundStyle(.secondary)
+        }
+        if let s = state.letters.pandaStatus[visit.id], rec.status == .sentForSignature {
+            Text("PandaDoc: \(s.replacingOccurrences(of: "document.", with: ""))")
+                .font(.caption).foregroundStyle(InvitationLetter.isStopped(pandaDoc: s) ? Theme.alertOnDark : .secondary)
+        }
+        if rec.status == .inReview, let comments = state.letters.openComments[visit.id] {
+            if comments.isEmpty {
+                Label("No open comments in the Doc", systemImage: "checkmark.bubble").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Label("\(comments.count) open comment\(comments.count == 1 ? "" : "s") — resolve them before accepting", systemImage: "exclamationmark.bubble")
+                    .font(.caption).foregroundStyle(.orange)
+                ForEach(comments.prefix(8), id: \.self) { Text("• \($0)").font(.caption).lineLimit(2) }
+            }
+        }
+        let files = visit.documents.filter { $0.title.localizedCaseInsensitiveContains("invitation letter") }
+        ForEach(files) { f in
+            if let u = state.salesforce.recordURL(f.documentId) {
+                Link(destination: u) { Label("\(f.title).\(f.fileExtension)", systemImage: "doc.richtext") }.font(.caption)
+            }
+        }
+    }
+
+    private var canCreate: Bool {
+        state.letters.addresseeConfirmed(visit.id) && !state.letterTemplateId.isEmpty && state.googleConnected
+            && !state.tour.driveFolderId.isEmpty && state.letterSigners(visit.id).count == 2 && state.letters.missingFields.isEmpty
+    }
+}
+
+/// Five dots: draft → in review → accepted → sent for signature → signed.
+struct StepDots: View {
+    let current: InvitationLetter.Status
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(InvitationLetter.Status.steps.enumerated()), id: \.offset) { i, s in
+                Circle().fill(i <= current.stepIndex ? Color.green : Color.gray.opacity(0.35)).frame(width: 7)
+                    .help(s.label)
+            }
+        }
+    }
+}
+
+/// Settings → Templates: the letter template, the sample text, the folder name and the default signers.
+struct InvitationLetterSettingsView: View {
+    @Environment(AppState.self) private var state
+    @State private var choosing = false
+
+    var body: some View {
+        @Bindable var state = state
+        let l = state.settings.letters
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "envelope.open")
+                Text("Invitation letter template").bold()
+                Spacer()
+                if !state.letterTemplateId.isEmpty, let u = URL(string: DriveStructure.docURL(state.letterTemplateId)) { Link("Open", destination: u) }
+                Button(state.letterTemplateId.isEmpty ? "Choose…" : "Change…") { choosing = true }.disabled(!state.googleConnected)
+            }
+            Text(!l.templateId.isEmpty ? l.templateName
+                 : !AppConfig.current.invitationLetterTemplateId.isEmpty ? "From the config file" : "Not chosen — needed for “Create letter” (host outreach)")
+                .font(.caption).foregroundStyle(state.letterTemplateId.isEmpty ? Theme.warnOnDark : .secondary)
+            Text("A Google Doc with placeholders: {{date}}, {{recipient_name}}, {{recipient_title}}, {{greeting}}, {{organization}}, {{address}}, {{visit_date}}, {{visit_time}}, {{tour}}, {{city}}, {{dates}}, {{body}}, {{signer1_name}}, {{signer1_role}}, {{signer1_organization}} (same for signer2) and {{signature1}} / {{signature2}} where the signatures go (added at the end if missing).")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text("Sample text (goes where the template has {{body}}; adapted per visit by the AI)").font(.caption.bold())
+            TextEditor(text: $state.settings.letters.sampleText)
+                .font(.callout).frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
+            Toggle("Let the AI adapt the sample text to each visit", isOn: $state.settings.letters.adaptWithAI)
+            TextField("Sub-folder in the tour folder", text: $state.settings.letters.folderName)
+            HStack {
+                ForEach(0..<2, id: \.self) { i in
+                    Picker("Default signer \(i + 1)", selection: Binding(
+                        get: { i < l.defaultSignerIds.count ? l.defaultSignerIds[i] : "" },
+                        set: { v in
+                            var ids = state.settings.letters.defaultSignerIds
+                            while ids.count <= i { ids.append("") }
+                            ids[i] = v
+                            state.settings.letters.defaultSignerIds = ids
+                        })) {
+                        Text(i < AppConfig.current.invitationLetterSigners.count ? "From config: \(AppConfig.current.invitationLetterSigners[i])" : "None").tag("")
+                        ForEach(state.letters.users.isEmpty ? state.users.map { InvitationLetter.Signer(id: $0.id, name: $0.name, email: $0.email) } : state.letters.users) {
+                            Text($0.name).tag($0.id)
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $choosing) {
+            DriveFilePicker(kind: .report, heading: "Choose the invitation letter template",
+                            explanation: "Recently used Google Docs of your Google account, newest first. The template is saved in this Mac's settings.",
+                            actionTitle: "Use as template", currentId: state.letterTemplateId) { f in
+                state.settings.letters.templateId = f.id
+                state.settings.letters.templateName = f.name
+                state.flash("Letter template: \(f.name)")
+            }
+        }
+    }
+}

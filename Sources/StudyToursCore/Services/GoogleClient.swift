@@ -94,7 +94,7 @@ public final class GoogleClient: @unchecked Sendable {
     }
 
     @discardableResult
-    private func call(_ method: String, _ url: String, json: Any? = nil, body: Data? = nil,
+    func call(_ method: String, _ url: String, json: Any? = nil, body: Data? = nil,
                       contentType: String? = nil, retry: Bool = true) async throws -> Any {
         if accessToken == nil { try await refresh() }
         var req = URLRequest(url: URL(string: url)!)
@@ -112,6 +112,19 @@ public final class GoogleClient: @unchecked Sendable {
         } catch let e as APIError where e.status == 401 && retry {
             try await refresh()
             return try await call(method, url, json: json, body: body, contentType: contentType, retry: false)
+        }
+    }
+
+    /// GET that returns the raw bytes (file exports, e.g. a Doc as PDF).
+    func data(_ url: String, retry: Bool = true) async throws -> Data {
+        if accessToken == nil { try await refresh() }
+        var req = URLRequest(url: URL(string: url)!)
+        req.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
+        do {
+            return try await HTTP.send(req, service: "Google")
+        } catch let e as APIError where e.status == 401 && retry {
+            try await refresh()
+            return try await data(url, retry: false)
         }
     }
 

@@ -144,6 +144,10 @@ final class AppState {
     let claude: ClaudeClient
     /// The AI chosen in Settings (Gemini or Claude) — all assistant features go through this.
     let ai: AIService
+    /// E-signatures for the invitation letters.
+    let pandaDoc = PandaDocClient()
+    /// Invitation letters of the selected tour's host visits (see InvitationLettersState.swift).
+    var letters = LetterState()
 
     // knowledge base (Google Doc referenced by the program's knowledge base field)
     var knowledgeBaseURL = KnowledgeBase.defaultURL

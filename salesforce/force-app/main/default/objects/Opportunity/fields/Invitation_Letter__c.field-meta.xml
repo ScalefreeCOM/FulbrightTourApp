@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Invitation_Letter__c</fullName>
+    <label>Invitation Letter</label>
+    <description>Google Doc of the invitation letter (in the tour folder's letters sub-folder). Maintained by the Fulbright Study Tours app.</description>
+    <inlineHelpText>Link to the invitation letter in Google Docs.</inlineHelpText>
+    <type>Url</type>
+    <required>false</required>
+    <externalId>false</externalId>
+    <trackHistory>false</trackHistory>
+</CustomField>

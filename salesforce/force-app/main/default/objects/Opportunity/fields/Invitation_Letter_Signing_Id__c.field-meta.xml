@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Invitation_Letter_Signing_Id__c</fullName>
+    <label>Invitation Letter Signing Id</label>
+    <description>PandaDoc document id of the letter sent for signature.</description>
+    <inlineHelpText>Set by the app when the letter is sent for signature.</inlineHelpText>
+    <type>Text</type>
+    <length>64</length>
+    <required>false</required>
+    <unique>false</unique>
+    <externalId>false</externalId>
+    <trackHistory>false</trackHistory>
+</CustomField>
