@@ -77,6 +77,7 @@ final class AppState {
     // central storage (Salesforce program) & team sync
     var syncStatus = "Local only"
     var showNewProgram = false
+    var showCopyProgram = false
     var currentUserId: String?
     /// First name of the signed-in Salesforce user, used to sign drafts.
     var signOffName: String { Assistant.signOffName(userName: users.first { $0.id == currentUserId }?.name) }
@@ -427,6 +428,28 @@ final class AppState {
             try await self.createDefaultChecklist()
             if self.google.isConnected { try await self.setUpDrive() }
             self.flash("Program “\(name)” created")
+        }
+    }
+
+    /// Next year's tour from an earlier one: copies the program and its host visits with their contacts
+    /// (not attendees or documents), then sets up the checklist and the Drive folder like a new program.
+    func copyProgramTour(from sourceId: String, name: String, start: Date, end: Date) {
+        run("Copying the program…") {
+            let r = try await self.salesforce.copyProgram(sourceId, name: name, start: start, end: end)
+            let city = (try? await self.salesforce.loadProgram(r.programId).city) ?? nil
+            var t = Tour(name: name, startDate: start, endDate: end)
+            t.city = city ?? ""; t.campaignId = r.programId; t.campaignName = name; t.tasks = []
+            self.data.tours.append(t)
+            self.data.selectedTourId = t.id
+            self.programsInOrg.insert((id: r.programId, name: name), at: 0)
+            self.participants = []; self.report = nil; self.memberCount = nil; self.incompletePassports = nil; self.inbox = []; self.hostVisits = []
+            self.lastSavedBasics[r.programId] = Basics(t)
+            try await self.createDefaultChecklist()
+            if self.google.isConnected { try await self.setUpDrive() }
+            self.hostVisits = (try? await self.salesforce.hostVisits(programId: r.programId)) ?? []
+            let summary = "Program “\(name)” created: \(r.visits) host visits with \(r.contactRoles) contacts copied"
+            if r.failed.isEmpty { self.flash(summary) }
+            else { self.lastError = summary + ". \(r.failed.count) problems: " + r.failed.prefix(3).joined(separator: " | ") }
         }
     }
 

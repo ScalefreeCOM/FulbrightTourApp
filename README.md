@@ -189,6 +189,22 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
 | 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
+**Copying a tour** (*Copy…* in the sidebar, or *File → Copy Study Tour…*). A tour that repeats — the same city next
+year — starts from the earlier one. You choose the program to copy, the new dates (default: one year later) and the
+name (default: "2026.09 Brussels Study Tour" → "2027.09 Brussels Study Tour"); the dialog shows what will be copied.
+
+- **Copied:** the program's fields (city, type, parent program, owner, budget …), its campaign member statuses, and
+  **every host visit** (Opportunity) — declined ones too — with **all its contacts** (contact roles), organization,
+  meeting address and attendee-list recipient. Visit names get the new program name; close dates move by the
+  distance between the tours.
+- **Starts over:** each visit's stage is set back to the first stage ("Qualification"); last year's stage is noted at
+  the top of its description. Visit times and list deadlines are cleared, as are the loss reason and Salesforce's
+  derived forecast fields.
+- **Not copied:** attendees (program members), files attached to the visits, the Drive folder, agenda, feedback form,
+  responses sheet and report links, checklist tasks and the follow-up campaigns. The knowledge base is set to the
+  shared default document. A new tour folder and the default checklist are created as for a new tour.
+
+
 <p align="center">
   <img src="docs/images/app-host-lists.png" alt="Attendee lists for host organizations in the app" width="90%">
 </p>

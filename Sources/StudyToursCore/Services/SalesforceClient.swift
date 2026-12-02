@@ -43,6 +43,7 @@ enum F {
     static var feedbackReport: String { SFMap["program.feedbackReport"] }
     static var programType: String { SFMap["program.type"] }
     static var studyTourType: String { SFMap["program.studyTourTypeValue"] }
+    static var stageDeclined: String { SFMap["hostVisit.stageDeclined"] }
     static var phase: String { SFMap["task.phase"] }
     static var open: String { SFMap["task.openValue"] }
     static var completed: String { SFMap["task.completedValue"] }
@@ -474,6 +475,124 @@ public final class SalesforceClient: @unchecked Sendable {
         if !available.contains(KnowledgeBase.programField) { f[KnowledgeBase.programField] = nil }   // not deployed yet
         if available.contains(F.city), !city.isEmpty { f[F.city] = String(city.prefix(80)) }
         return try await create("Campaign", f)
+    }
+
+    // MARK: Copy a program (next year's tour)
+
+    /// Fields this user may set when creating a record of the object.
+    public func creatableFields(of object: String) async throws -> Set<String> {
+        let d = try await call("GET", "/sobjects/\(object)/describe") as? [String: Any] ?? [:]
+        return Set((d["fields"] as? [[String: Any]] ?? []).compactMap { f in
+            (f["createable"] as? Bool == true) ? f["name"] as? String : nil
+        })
+    }
+
+    /// What copying the program would bring over.
+    public func previewProgramCopy(_ programId: String) async throws -> ProgramCopy.Preview {
+        let id = Self.esc(programId)
+        var p = ProgramCopy.Preview()
+        let opps = try await query("SELECT Id, StageName FROM Opportunity WHERE CampaignId = '\(id)'")
+        p.visits = opps.count
+        p.declined = opps.filter { $0["StageName"] as? String == F.stageDeclined }.count
+        p.contactRoles = try await count("SELECT COUNT() FROM OpportunityContactRole WHERE Opportunity.CampaignId = '\(id)'")
+        let oppIds = opps.compactMap { $0["Id"] as? String }
+        if !oppIds.isEmpty {
+            p.files = try await count("SELECT COUNT() FROM ContentDocumentLink WHERE LinkedEntityId IN (\(oppIds.map { "'\(Self.esc($0))'" }.joined(separator: ",")))")
+        }
+        p.memberStatuses = try await query("SELECT Label FROM CampaignMemberStatus WHERE CampaignId = '\(id)' ORDER BY SortOrder")
+            .compactMap { $0["Label"] as? String }
+        return p
+    }
+
+    /// Copies the program (not its documents), its campaign member statuses, all host visits (also declined ones)
+    /// with their contact roles. Attendees, files, tasks and child campaigns are not copied.
+    public func copyProgram(_ sourceId: String, name: String, start: Date, end: Date) async throws -> ProgramCopy.Result {
+        let sid = Self.esc(sourceId)
+        let campaignFields = try await creatableFields(of: "Campaign")
+        let readable = try await fieldNames(of: "Campaign")
+        let campaignSelect = (Set(["Id", "Name", "StartDate", "ParentId"]).union(campaignFields.intersection(readable))).sorted()
+        guard let source = try await query("SELECT \(campaignSelect.joined(separator: ", ")) FROM Campaign WHERE Id = '\(sid)' LIMIT 1").first else {
+            throw AppError("Program \(sourceId) not found in the database")
+        }
+        let oldName = source["Name"] as? String ?? ""
+        let newName = name.trimmingCharacters(in: .whitespaces)
+        if try await count("SELECT COUNT() FROM Campaign WHERE Name = '\(Self.esc(newName))'") > 0 {
+            throw AppError("A program named “\(newName)” already exists.")
+        }
+        var result = ProgramCopy.Result()
+        result.programId = try await create("Campaign", ProgramCopy.campaignFields(
+            source: source, creatable: campaignFields, name: newName, start: start, end: end,
+            knowledgeBaseURL: KnowledgeBase.defaultURL))
+
+        // member statuses (Invited, Applied, Attending …): the new campaign only has the defaults
+        let wanted = try await query("SELECT Label, SortOrder, IsDefault, HasResponded FROM CampaignMemberStatus WHERE CampaignId = '\(sid)' ORDER BY SortOrder")
+        let present = try await query("SELECT Id, Label FROM CampaignMemberStatus WHERE CampaignId = '\(Self.esc(result.programId))'")
+        let presentLabels = Set(present.compactMap { $0["Label"] as? String })
+        var nextSort = 100
+        for s in wanted {
+            guard let label = s["Label"] as? String, !presentLabels.contains(label) else { continue }
+            do {
+                _ = try await create("CampaignMemberStatus", ["CampaignId": result.programId, "Label": label,
+                                                              "HasResponded": s["HasResponded"] as? Bool ?? false,
+                                                              "SortOrder": nextSort])
+                nextSort += 1; result.statuses += 1
+            } catch { result.failed.append("Member status \(label): \(error.localizedDescription)") }
+        }
+        if let def = wanted.first(where: { $0["IsDefault"] as? Bool == true })?["Label"] as? String,
+           let row = try await query("SELECT Id, IsDefault FROM CampaignMemberStatus WHERE CampaignId = '\(Self.esc(result.programId))' AND Label = '\(Self.esc(def))' LIMIT 1").first,
+           row["IsDefault"] as? Bool != true, let rid = row["Id"] as? String {
+            try? await call("PATCH", "/sobjects/CampaignMemberStatus/\(rid)", body: ["IsDefault": true])
+        }
+
+        // host visits, including declined ones
+        let oppCreatable = try await creatableFields(of: "Opportunity")
+        let oppReadable = try await fieldNames(of: "Opportunity")
+        let oppSelect = Set(["Id", "Name", "StageName", "CloseDate", "Description"]).union(oppCreatable.intersection(oppReadable)).sorted()
+        let opps = try await query("SELECT \(oppSelect.joined(separator: ", ")) FROM Opportunity WHERE CampaignId = '\(sid)' ORDER BY Name")
+        let shift = ProgramCopy.shiftDays(from: (source["StartDate"] as? String).flatMap(Self.dayFormatter.date(from:)) ?? start, to: start)
+        var newIdFor: [String: String] = [:]
+        for start in stride(from: 0, to: opps.count, by: 200) {
+            let chunk = Array(opps[start..<min(start + 200, opps.count)])
+            let records: [[String: Any]] = chunk.map {
+                var f = ProgramCopy.opportunityFields(source: $0, creatable: oppCreatable, programId: result.programId,
+                                                      oldProgramName: oldName, newProgramName: newName, shiftDays: shift, fallbackClose: end)
+                f["attributes"] = ["type": "Opportunity"]
+                return f
+            }
+            let resp = try await call("POST", "/composite/sobjects", body: ["allOrNone": false, "records": records]) as? [[String: Any]] ?? []
+            for (i, r) in resp.enumerated() where i < chunk.count {
+                if r["success"] as? Bool == true, let nid = r["id"] as? String, let oid = chunk[i]["Id"] as? String {
+                    newIdFor[oid] = nid; result.visits += 1
+                } else {
+                    let msg = ((r["errors"] as? [[String: Any]])?.first?["message"] as? String) ?? "failed"
+                    result.failed.append("\(chunk[i]["Name"] as? String ?? "Visit"): \(msg)")
+                }
+            }
+        }
+
+        // the people of each visit
+        if !newIdFor.isEmpty {
+            let list = newIdFor.keys.sorted().map { "'\(Self.esc($0))'" }.joined(separator: ",")
+            let roles = try await query("SELECT OpportunityId, ContactId, Role, IsPrimary FROM OpportunityContactRole WHERE OpportunityId IN (\(list))")
+            for start in stride(from: 0, to: roles.count, by: 200) {
+                let chunk = Array(roles[start..<min(start + 200, roles.count)])
+                let records: [[String: Any]] = chunk.compactMap { r in
+                    guard let o = r["OpportunityId"] as? String, let n = newIdFor[o], let c = r["ContactId"] as? String else { return nil }
+                    var f: [String: Any] = ["attributes": ["type": "OpportunityContactRole"], "OpportunityId": n, "ContactId": c,
+                                            "IsPrimary": r["IsPrimary"] as? Bool ?? false]
+                    if let role = r["Role"] as? String, !role.isEmpty { f["Role"] = role }
+                    return f
+                }
+                guard !records.isEmpty else { continue }
+                let resp = try await call("POST", "/composite/sobjects", body: ["allOrNone": false, "records": records]) as? [[String: Any]] ?? []
+                for r in resp {
+                    if r["success"] as? Bool == true { result.contactRoles += 1 }
+                    else { result.failed.append("Contact role: " + (((r["errors"] as? [[String: Any]])?.first?["message"] as? String) ?? "failed")) }
+                }
+            }
+        }
+        describeCache = [:]
+        return result
     }
 
     /// The program's knowledge base document URL (nil if the field is empty or not deployed yet).
