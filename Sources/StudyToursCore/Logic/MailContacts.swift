@@ -90,15 +90,21 @@ public enum MailContacts {
         let after = calendar.date(byAdding: .month, value: -10, to: tour.startDate) ?? tour.startDate
         let before = calendar.date(byAdding: .month, value: 3, to: tour.endDate) ?? tour.endDate
         var terms: [String] = []
-        for d in visits.flatMap(\.domains).filter({ !EmailRules.freemailDomains.contains($0) }).uniqued().sorted() {
-            terms += ["from:\(d)", "to:\(d)", "cc:\(d)"]
-        }
+        // one bare term per domain (matches sender, recipients and copy) — every extra term adds to Gmail's
+        // per-minute search cost; a sub-domain is covered by its parent
+        terms += searchDomains(visits.flatMap(\.domains))
         for phrase in [tour.city, tour.campaignName.isEmpty ? tour.name : tour.campaignName] {
             let p = phrase.replacingOccurrences(of: "\"", with: "").trimmingCharacters(in: .whitespaces)
             if !p.isEmpty, !terms.contains("\"\(p)\"") { terms.append("\"\(p)\"") }
         }
         let any = terms.isEmpty ? "" : " {\(terms.joined(separator: " "))}"
         return "after:\(df.string(from: after)) before:\(df.string(from: before))\(any) -in:chats"
+    }
+
+    /// Domains for the search: no private mail services, no sub-domain whose parent is in the list, sorted.
+    static func searchDomains(_ domains: [String]) -> [String] {
+        let all = Set(domains.map { $0.lowercased() }.filter { !$0.isEmpty && !EmailRules.freemailDomains.contains($0) })
+        return all.filter { d in !all.contains { d.hasSuffix("." + $0) } }.sorted()
     }
 
     // MARK: Collecting addresses

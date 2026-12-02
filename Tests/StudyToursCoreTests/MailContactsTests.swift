@@ -98,10 +98,21 @@ final class MailContactsTests: XCTestCase {
         tour.campaignName = "2027.04 Luxembourg Study Tour"
         let q = MailContacts.query(tour: tour, visits: [court, ministry])
         XCTAssertTrue(q.hasPrefix("after:2026/"), q)
-        XCTAssertTrue(q.contains("from:court.example.lu to:court.example.lu cc:court.example.lu"), q)
+        XCTAssertTrue(q.contains("{court.example.lu ministry.example.lu \"Luxembourg\""), q)
         XCTAssertTrue(q.contains("\"Luxembourg\""), q)
         XCTAssertTrue(q.contains("\"2027.04 Luxembourg Study Tour\""), q)
         XCTAssertTrue(q.hasSuffix("-in:chats"), q)
+    }
+
+    func testSearchDomainsDropSubdomainsAndPrivateServices() {
+        XCTAssertEqual(MailContacts.searchDomains(["visiting.europarl.example.eu", "europarl.example.eu", "gmail.com", "Court.example.lu", ""]),
+                       ["court.example.lu", "europarl.example.eu"])
+    }
+
+    func testRateLimitErrorsAreRecognised() {
+        XCTAssertTrue(GoogleClient.isRateLimit(APIError(service: "Google", status: 403, body: "Quota exceeded for quota metric 'Total Query Cost'")))
+        XCTAssertTrue(GoogleClient.isRateLimit(APIError(service: "Google", status: 429, body: "")))
+        XCTAssertFalse(GoogleClient.isRateLimit(APIError(service: "Google", status: 403, body: "Insufficient Permission")))
     }
 
     func testIgnoredAddressesSurviveDecoding() throws {
