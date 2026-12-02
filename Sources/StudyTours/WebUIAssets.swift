@@ -277,7 +277,8 @@ function phaseActions(id) {
   if (id === 2) a.push(button("Create agenda slides", "generateAgendaSlides"));
   if (id === 3) a.push(button("Load members & check data", "loadMembers"));
   if (id === 4) a.push(button("Reload host visits", "loadHostVisits"), button("Create feedback form", "createFeedbackForm"));
-  if (id === 6) a.push(button("Load feedback", "loadFeedback"), button("Draft report", "draftReport"));
+  if (id === 6) a.push(button("Load feedback", "loadFeedback"), button("Draft report", "draftReport"),
+    button("Thank-you campaign (hosts)", "createThankYouCampaign"), button("Survey campaign (attendees)", "createSurveyCampaign"));
   if ((id === 4 || id === 6) && state.feedback) a.push(h("span", { class: "muted" }, state.feedback));
   return a;
 }

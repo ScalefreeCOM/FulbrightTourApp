@@ -60,44 +60,82 @@ public enum HTTP {
 
 public enum Keychain {
     static let service = "org.fulbright.studytours"
+    /// All secrets live in ONE Keychain item (a JSON dictionary). The app is ad-hoc signed, so after every rebuild
+    /// macOS asks once per item — one item means one prompt (none after "Always Allow").
+    static let bundleAccount = "secrets"
+    /// Items of earlier versions (one per secret); moved into the bundle once, then deleted.
+    static let legacyKeys = [Key.sfRefresh, Key.sfInstance, Key.googleSecret, Key.googleRefresh, Key.geminiKey, Key.claudeKey]
 
-    /// In-memory copy, so the Keychain is read once per item and launch (each read can trigger a password prompt).
-    private final class Cache: @unchecked Sendable {
+    /// In-memory copy: the Keychain is read once per launch.
+    private final class Store: @unchecked Sendable {
         let lock = NSLock()
-        var values: [String: String?] = [:]
+        var values: [String: String]?
     }
-    private static let cache = Cache()
+    private static let store = Store()
+
+    /// Tests point this at a separate service so they never touch the real secrets.
+    nonisolated(unsafe) static var serviceOverride: String?
+    private static var activeService: String { serviceOverride ?? service }
 
     public static func set(_ value: String?, for key: String) {
-        cache.lock.lock(); cache.values[key] = .some(value?.isEmpty == false ? value : nil); cache.lock.unlock()
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                   kSecAttrService as String: service,
-                                   kSecAttrAccount as String: key]
-        SecItemDelete(base as CFDictionary)
-        guard let value, !value.isEmpty else { return }
-        var add = base
-        add[kSecValueData as String] = Data(value.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(add as CFDictionary, nil)
+        store.lock.lock(); defer { store.lock.unlock() }
+        var all = loadLocked()
+        if let value, !value.isEmpty { all[key] = value } else { all.removeValue(forKey: key) }
+        store.values = all
+        write(all)
     }
 
     public static func get(_ key: String) -> String? {
-        cache.lock.lock(); defer { cache.lock.unlock() }
-        if let hit = cache.values[key] { return hit }
-        let value = read(key)
-        cache.values[key] = .some(value)
-        return value
+        store.lock.lock(); defer { store.lock.unlock() }
+        return loadLocked()[key]
     }
 
-    private static func read(_ key: String) -> String? {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                kSecAttrService as String: service,
-                                kSecAttrAccount as String: key,
-                                kSecReturnData as String: true,
-                                kSecMatchLimit as String: kSecMatchLimitOne]
+    /// Forgets the in-memory copy (tests).
+    static func resetCache() { store.lock.lock(); store.values = nil; store.lock.unlock() }
+
+    private static func loadLocked() -> [String: String] {
+        if let v = store.values { return v }
+        var all: [String: String] = [:]
+        if let d = readData(bundleAccount), let dict = try? JSONDecoder().decode([String: String].self, from: d) {
+            all = dict
+        } else {
+            // first start with this version: collect the old single items, store them as one, delete the old ones
+            var found = false
+            for k in legacyKeys {
+                if let d = readData(k), let v = String(data: d, encoding: .utf8), !v.isEmpty { all[k] = v; found = true }
+            }
+            if found {
+                write(all)
+                if readData(bundleAccount) != nil { legacyKeys.forEach(delete) }
+            }
+        }
+        store.values = all
+        return all
+    }
+
+    private static func base(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: activeService, kSecAttrAccount as String: account]
+    }
+
+    private static func write(_ all: [String: String]) {
+        delete(bundleAccount)
+        guard !all.isEmpty, let data = try? JSONEncoder().encode(all) else { return }
+        var add = base(bundleAccount)
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        add[kSecAttrLabel as String] = "Fulbright Study Tours"
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    private static func delete(_ account: String) { SecItemDelete(base(account) as CFDictionary) }
+
+    private static func readData(_ account: String) -> Data? {
+        var q = base(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess else { return nil }
+        return out as? Data
     }
 
     public enum Key {

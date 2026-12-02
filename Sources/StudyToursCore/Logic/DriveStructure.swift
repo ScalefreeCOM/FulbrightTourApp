@@ -17,15 +17,37 @@ public enum DriveStructure {
 
     /// Files of a tour that are chosen from the user's recent Google files and linked on the program.
     public enum LinkedFile: String, CaseIterable, Sendable {
-        case feedbackResponses, report
+        case feedbackForm, feedbackResponses, report
 
-        public var title: String { self == .feedbackResponses ? "Responses sheet" : "Report document" }
+        public var title: String {
+            switch self {
+            case .feedbackForm: return "Feedback form"
+            case .feedbackResponses: return "Responses sheet"
+            case .report: return "Report document"
+            }
+        }
         public var mimeType: String {
-            self == .feedbackResponses ? "application/vnd.google-apps.spreadsheet" : "application/vnd.google-apps.document"
+            switch self {
+            case .feedbackForm: return "application/vnd.google-apps.form"
+            case .feedbackResponses: return "application/vnd.google-apps.spreadsheet"
+            case .report: return "application/vnd.google-apps.document"
+            }
         }
         /// Mapping key of the program field that holds the link.
-        public var mappingKey: String { self == .feedbackResponses ? "program.feedbackResponses" : "program.feedbackReport" }
-        public func url(_ id: String) -> String { self == .feedbackResponses ? DriveStructure.sheetURL(id) : DriveStructure.docURL(id) }
+        public var mappingKey: String {
+            switch self {
+            case .feedbackForm: return "program.feedbackForm"
+            case .feedbackResponses: return "program.feedbackResponses"
+            case .report: return "program.feedbackReport"
+            }
+        }
+        public func url(_ id: String) -> String {
+            switch self {
+            case .feedbackForm: return DriveStructure.formEditURL(id)
+            case .feedbackResponses: return DriveStructure.sheetURL(id)
+            case .report: return DriveStructure.docURL(id)
+            }
+        }
     }
 
     /// A file from the user's Google Drive (for choosing a file to link).

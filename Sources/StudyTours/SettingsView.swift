@@ -109,6 +109,9 @@ struct ConnectionsSettings: View {
                 Text("Sign in with your own Google account. Scopes: Gmail modify, Drive, Docs, Calendar events, Chat messages and spaces (read), directory (sender names in the chat).").font(.caption).foregroundStyle(.secondary)
                 status(state.googleConnected, "") { state.connectGoogle() } disconnect: { state.disconnectGoogle() }
             }
+            Section("Templates") {
+                FeedbackTemplateSettings()
+            }
             Section("Team chat (Google Chat)") {
                 ChatSpaceSettings()
             }
@@ -163,6 +166,51 @@ struct ConnectionsSettings: View {
             Text(connected ? "Connected \(detail)" : "Not connected")
             Spacer()
             if connected { Button("Disconnect", action: disconnect) } else { Button("Connect…", action: connect) }
+        }
+    }
+}
+
+/// The Google Form copied for each tour's feedback form.
+struct FeedbackTemplateSettings: View {
+    @Environment(AppState.self) private var state
+    @State private var choosing = false
+
+    var body: some View {
+        let g = state.settings.google
+        let fromConfig = g.feedbackFormTemplateId.isEmpty && !DriveStructure.feedbackFormTemplateId.isEmpty
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Image(systemName: "list.bullet.clipboard")
+                Text("Feedback form template").bold()
+                Spacer()
+                if !state.feedbackFormTemplateId.isEmpty, let u = URL(string: DriveStructure.formEditURL(state.feedbackFormTemplateId)) {
+                    Link("Open", destination: u)
+                }
+                Button(state.feedbackFormTemplateId.isEmpty ? "Choose…" : "Change…") { choosing = true }
+                    .disabled(!state.googleConnected)
+                if !g.feedbackFormTemplateId.isEmpty {
+                    Button("Reset") {
+                        state.settings.google.feedbackFormTemplateId = ""
+                        state.settings.google.feedbackFormTemplateName = ""
+                    }
+                    .help("Use the template from the config file again")
+                }
+            }
+            Text(!g.feedbackFormTemplateId.isEmpty ? g.feedbackFormTemplateName
+                 : fromConfig ? "From the config file" : "Not chosen — needed for “Create feedback form” (wrap-up)")
+                .font(.caption).foregroundStyle(state.feedbackFormTemplateId.isEmpty ? Theme.warnOnDark : .secondary)
+            Text("Each tour gets a copy of this Google Form in its tour folder. Existing forms can also be linked to a tour directly (wrap-up → Feedback form).")
+                .font(.caption).foregroundStyle(.secondary)
+            if !state.googleConnected { Text("Connect Google first.").font(.caption).foregroundStyle(.secondary) }
+        }
+        .sheet(isPresented: $choosing) {
+            DriveFilePicker(kind: .feedbackForm, heading: "Choose the feedback form template",
+                            explanation: "Recently used Google Forms of your Google account, newest first. The template is saved in this Mac's settings.",
+                            actionTitle: "Use as template", currentId: state.feedbackFormTemplateId) { f in
+                state.settings.google.feedbackFormTemplateId = f.id
+                state.settings.google.feedbackFormTemplateName = f.name
+                state.flash("Feedback form template: \(f.name)")
+            }
         }
     }
 }

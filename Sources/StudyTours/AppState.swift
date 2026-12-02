@@ -215,6 +215,11 @@ final class AppState {
 
     var isCentral: Bool { !tour.campaignId.isEmpty && salesforceConnected && storageMissingFields.isEmpty == true }
 
+    /// Feedback form template: chosen in Settings, otherwise the config file value.
+    var feedbackFormTemplateId: String {
+        settings.google.feedbackFormTemplateId.isEmpty ? DriveStructure.feedbackFormTemplateId : settings.google.feedbackFormTemplateId
+    }
+
     var settings: AppSettings {
         get { data.settings }
         set {
@@ -647,8 +652,8 @@ final class AppState {
         run("Creating the feedback form…") {
             guard !self.tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
             guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
-            guard !DriveStructure.feedbackFormTemplateId.isEmpty else {
-                throw AppError("No feedback form template configured — add \"feedbackFormTemplateId\" to the config file (see the README).")
+            guard !self.feedbackFormTemplateId.isEmpty else {
+                throw AppError("No feedback form template chosen — choose one in Settings → Templates.")
             }
             if let existing = try await self.salesforce.loadProgram(self.tour.campaignId).feedbackForm,
                let id = DriveStructure.id(from: existing) {
@@ -657,7 +662,7 @@ final class AppState {
                 return
             }
             let name = DriveStructure.feedbackFormName(program: self.tour.name)
-            let copy = try await self.google.copyFile(DriveStructure.feedbackFormTemplateId, name: name, parent: self.tour.driveFolderId)
+            let copy = try await self.google.copyFile(self.feedbackFormTemplateId, name: name, parent: self.tour.driveFolderId)
             try await self.google.prepareForm(copy, title: "Feedback: \(self.tour.name)")
             try await self.salesforce.setFeedbackFormURL(programId: self.tour.campaignId, url: DriveStructure.formEditURL(copy))
             self.tour.feedbackFormId = copy
@@ -733,16 +738,23 @@ final class AppState {
     }
 
     func linkedFileId(_ kind: DriveStructure.LinkedFile) -> String {
-        kind == .feedbackResponses ? tour.feedbackResponsesId : tour.reportDocId
+        switch kind {
+        case .feedbackForm: return tour.feedbackFormId
+        case .feedbackResponses: return tour.feedbackResponsesId
+        case .report: return tour.reportDocId
+        }
     }
 
-    /// Links a chosen Google file (responses sheet or report document) on the program; nil removes the link.
+    /// Links a chosen Google file (feedback form, responses sheet or report document) on the program; nil removes the link.
     func linkFile(_ kind: DriveStructure.LinkedFile, _ file: DriveStructure.DriveFile?) {
         run(file == nil ? "Removing the link…" : "Linking \(kind.title.lowercased())…") {
             guard !self.tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
             try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap[kind.mappingKey],
                                                      url: file.map { kind.url($0.id) })
             switch kind {
+            case .feedbackForm:
+                self.tour.feedbackFormId = file?.id ?? ""
+                self.feedbackForm = nil; self.feedbackSummary = nil; self.feedbackLoadedFor = ""
             case .feedbackResponses: self.tour.feedbackResponsesId = file?.id ?? ""
             case .report: self.tour.reportDocId = file?.id ?? ""
             }
@@ -1359,39 +1371,37 @@ final class AppState {
         }
     }
 
-    // MARK: Thank-you program for officials
+    // MARK: Follow-up campaigns (children of the program)
 
-    func createThankYouProgram() {
-        run("Creating thank-you program…") {
-            let name = "\(self.tour.name) – Thank-you officials"
-            let id = try await self.salesforce.createCampaign(name: name, parentId: self.tour.campaignId)
-            var count = 0
-            for h in self.tour.hosts where h.status != .declined {
-                for c in h.contacts { try await self.salesforce.addContactToCampaign(contactId: c.id, campaignId: id); count += 1 }
+    /// The follow-up campaign of this kind, if it was created (it shows up as linked program).
+    func followUpCampaign(_ kind: FollowUpCampaign.Kind) -> LinkedProgram? {
+        let name = FollowUpCampaign.name(kind, programName: tour.campaignName.isEmpty ? tour.name : tour.campaignName)
+        return tour.programs.first { $0.name == name }
+    }
+
+    /// Creates the thank-you (hosts and organizers) or survey (attendees) campaign as a child of the program and
+    /// adds its members. Clicking again adds people who joined since.
+    func createFollowUpCampaign(_ kind: FollowUpCampaign.Kind) {
+        run("Creating the \(kind.title.lowercased()) campaign…") {
+            guard !self.tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
+            let programName = self.tour.campaignName.isEmpty ? self.tour.name : self.tour.campaignName
+            let detail = kind == .survey && !self.tour.feedbackFormId.isEmpty
+                ? "Feedback form: \(DriveStructure.formEditURL(self.tour.feedbackFormId))" : ""
+            let r = try await self.salesforce.syncFollowUpCampaign(kind, programId: self.tour.campaignId,
+                                                                   programName: programName, detail: detail)
+            if !self.tour.programs.contains(where: { $0.id == r.campaignId }) {
+                self.tour.programs.append(LinkedProgram(id: r.campaignId, name: r.name, purpose: kind.title))
+                self.save()
             }
-            self.tour.programs.append(LinkedProgram(id: id, name: name, purpose: "Thank-you officials"))
-            self.flash("Program created with \(count) officials")
-        }
-    }
-
-    func draftThankYou(host: Host, contact: HostContact) async throws -> String {
-        let df = DateFormatter(); df.dateStyle = .long
-        let visit = host.visitDate.map { df.string(from: $0) } ?? "our visit"
-        let p = """
-        Write a short, warm thank-you email (body only, no subject, no signature) from the organisers of the \
-        Fulbright study tour "\(tour.name)" to \(contact.name)\(contact.title.isEmpty ? "" : " (\(contact.title))") of \(host.name) \
-        for hosting the group on \(visit). Formal register. Same language as the institution's country would expect \
-        (German for German institutions, otherwise English). Max 120 words. Notes from the team: \(host.notes)
-        """
-        return try await ai.generate(system: "You write formal correspondence for a non-profit alumni association.", prompt: p, json: false, temperature: 0.4)
-    }
-
-    func sendThankYou(host: Host, contact: HostContact, subject: String, body: String) {
-        run("Sending thank-you to \(contact.name)…") {
-            let full = self.ensureSignOff(body, to: .official)   // thank-you mails go to officials
-            let how = try await self.sendViaGmail(to: contact.email, subject: subject, body: full,
-                                                  whoId: contact.id, whatId: host.accountId)
-            self.flash(how)
+            if r.people.isEmpty {
+                self.lastError = kind == .thankYou
+                    ? "No contacts found on the host visits — add the people as contact roles on the opportunities."
+                    : "No attending members found on the program."
+            } else if !r.failed.isEmpty {
+                self.lastError = r.summary + ". \(r.failed.count) could not be added: " + r.failed.prefix(3).joined(separator: " | ")
+            } else {
+                self.flash(r.summary)
+            }
         }
     }
 
