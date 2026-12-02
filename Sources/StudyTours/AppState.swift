@@ -450,11 +450,19 @@ final class AppState {
             self.participants = []; self.report = nil; self.memberCount = nil; self.incompletePassports = nil; self.inbox = []; self.hostVisits = []
             self.lastSavedBasics[r.programId] = Basics(t)
             try await self.createDefaultChecklist()
-            if self.google.isConnected { try await self.setUpDrive() }
+            var problems = r.failed
+            if self.google.isConnected {
+                try await self.setUpDrive()
+                // a new feedback form from the template; a problem here must not undo the copy
+                if !self.feedbackFormTemplateId.isEmpty {
+                    do { try await self.setUpFeedbackForm() } catch { problems.append("Feedback form: \(error.localizedDescription)") }
+                }
+            }
             self.hostVisits = (try? await self.salesforce.hostVisits(programId: r.programId)) ?? []
-            let summary = "Program “\(name)” created: \(r.visits) host visits with \(r.contactRoles) contacts copied"
-            if r.failed.isEmpty { self.flash(summary) }
-            else { self.lastError = summary + ". \(r.failed.count) problems: " + r.failed.prefix(3).joined(separator: " | ") }
+            var summary = "Program “\(name)” created: \(r.visits) host visits with \(r.contactRoles) contacts copied"
+            if !self.tour.driveFolderId.isEmpty { summary += ", tour folder" + (self.tour.feedbackFormId.isEmpty ? "" : " and feedback form") + " created" }
+            if problems.isEmpty { self.flash(summary) }
+            else { self.lastError = summary + ". \(problems.count) problems: " + problems.prefix(3).joined(separator: " | ") }
         }
     }
 
@@ -650,27 +658,33 @@ final class AppState {
     /// saves its link on the program. An existing form is kept (one form per tour).
     func createFeedbackForm() {
         run("Creating the feedback form…") {
-            guard !self.tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
-            guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
-            guard !self.feedbackFormTemplateId.isEmpty else {
-                throw AppError("No feedback form template chosen — choose one in Settings → Templates.")
-            }
-            if let existing = try await self.salesforce.loadProgram(self.tour.campaignId).feedbackForm,
-               let id = DriveStructure.id(from: existing) {
-                self.tour.feedbackFormId = id
-                self.flash("This program already has a feedback form")
-                return
-            }
-            let name = DriveStructure.feedbackFormName(program: self.tour.name)
-            let copy = try await self.google.copyFile(self.feedbackFormTemplateId, name: name, parent: self.tour.driveFolderId)
-            try await self.google.prepareForm(copy, title: "Feedback: \(self.tour.name)")
-            try await self.salesforce.setFeedbackFormURL(programId: self.tour.campaignId, url: DriveStructure.formEditURL(copy))
-            self.tour.feedbackFormId = copy
-            self.feedbackForm = Feedback.parseForm(try await self.google.form(copy))
-            self.feedbackSummary = nil
-            self.feedbackLoadedFor = copy
-            self.flash("Feedback form created and linked to the program")
+            if try await self.setUpFeedbackForm() { self.flash("Feedback form created and linked to the program") }
+            else { self.flash("This program already has a feedback form") }
         }
+    }
+
+    /// Copies the feedback form template into the tour folder and links it on the program.
+    /// Returns false if the program already has a form (that one is kept).
+    @discardableResult
+    func setUpFeedbackForm() async throws -> Bool {
+        guard !tour.campaignId.isEmpty else { throw AppError("Select the tour's program first.") }
+        guard !tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
+        guard !feedbackFormTemplateId.isEmpty else {
+            throw AppError("No feedback form template chosen — choose one in Settings → Templates.")
+        }
+        if let existing = try await salesforce.loadProgram(tour.campaignId).feedbackForm, let id = DriveStructure.id(from: existing) {
+            tour.feedbackFormId = id
+            return false
+        }
+        let name = DriveStructure.feedbackFormName(program: tour.name)
+        let copy = try await google.copyFile(feedbackFormTemplateId, name: name, parent: tour.driveFolderId)
+        try await google.prepareForm(copy, title: "Feedback: \(tour.name)")
+        try await salesforce.setFeedbackFormURL(programId: tour.campaignId, url: DriveStructure.formEditURL(copy))
+        tour.feedbackFormId = copy
+        feedbackForm = Feedback.parseForm(try await google.form(copy))
+        feedbackSummary = nil
+        feedbackLoadedFor = copy
+        return true
     }
 
     /// Reads the form and its responses and summarises them (ratings, consented quotes).

@@ -202,7 +202,8 @@ name (default: "2026.09 Brussels Study Tour" → "2027.09 Brussels Study Tour");
   the loss reason and Salesforce's derived forecast fields.
 - **Not copied:** attendees (program members), files attached to the visits, the Drive folder, agenda, feedback form,
   responses sheet and report links, checklist tasks and the follow-up campaigns. The knowledge base is set to the
-  shared default document. A new tour folder and the default checklist are created as for a new tour.
+  shared default document. As for a new tour, a new tour folder is created in the shared study-tour folder with a
+  fresh agenda, plus a **new feedback form from the template** — all linked on the new program — and the default checklist.
 
 
 <p align="center">
