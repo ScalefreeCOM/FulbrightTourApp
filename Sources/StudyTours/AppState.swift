@@ -826,7 +826,7 @@ final class AppState {
         run("Drafting the report…") {
             guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
             if !self.tour.feedbackFormId.isEmpty { try await self.refreshFeedback() }
-            let (facts, excluded) = try await self.verifiedReportFacts()
+            let (facts, note) = try await self.verifiedReportFacts()
             let summary = self.feedbackLoadedFor == self.tour.feedbackFormId ? self.feedbackSummary : nil
             let (system, prompt) = Feedback.reportPrompt(facts: facts, summary: summary)
             let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.5)
@@ -851,12 +851,12 @@ final class AppState {
                 do {
                     try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.feedbackReport"],
                                                              url: DriveStructure.docURL(doc))
-                    self.flash("Report draft created in the tour folder and linked to the program" + self.excludedNote(excluded))
+                    self.flash("Report draft created in the tour folder and linked to the program" + note)
                 } catch {
-                    self.flash("Report draft created in the tour folder (not linked in the database: \(error.localizedDescription))" + self.excludedNote(excluded))
+                    self.flash("Report draft created in the tour folder (not linked in the database: \(error.localizedDescription))" + note)
                 }
             } else {
-                self.flash("Report draft created in the tour folder" + self.excludedNote(excluded))
+                self.flash("Report draft created in the tour folder" + note)
             }
         }
     }
@@ -883,7 +883,8 @@ final class AppState {
 
     /// Public tour facts for both reports (no attendee data). Reloads the host visits from the database first, so
     /// only visits that are Closed Won right now count (see `Feedback.reportFacts`); refuses if that can't be checked.
-    private func verifiedReportFacts() async throws -> (facts: Feedback.Facts, excluded: [String]) {
+    /// Adds the connected member's LinkedIn posts about the tour. `note` says what was left out and what was used.
+    private func verifiedReportFacts() async throws -> (facts: Feedback.Facts, note: String) {
         if !tour.campaignId.isEmpty {
             guard salesforce.isConnected else {
                 throw AppError("Connect to the database first — the report only uses Closed Won visits, which must be checked before drafting.")
@@ -893,11 +894,25 @@ final class AppState {
         } else {
             hostVisits = []
         }
-        return Feedback.reportFacts(tour: tour, visits: hostVisits, attendees: memberCount)
-    }
-
-    private func excludedNote(_ excluded: [String]) -> String {
-        excluded.isEmpty ? "" : " · left out (not Closed Won): " + excluded.joined(separator: ", ")
+        let checked = Feedback.reportFacts(tour: tour, visits: hostVisits, attendees: memberCount)
+        var facts = checked.facts
+        let excluded = checked.excluded
+        var note = excluded.isEmpty ? "" : " · left out (not Closed Won): " + excluded.joined(separator: ", ")
+        // the connected team member's own LinkedIn posts about the tour, as a first-hand source (optional)
+        if linkedIn.isConfigured {
+            if !linkedIn.isConnected {
+                note += " · LinkedIn not connected, drafted without your posts"
+            } else {
+                do {
+                    facts.posts = LinkedInPosts.about(try await LinkedInPosts.fetch(linkedIn), city: tour.city, start: tour.startDate,
+                                                      end: tour.endDate, hosts: facts.visits.map(\.organization))
+                    note += " · \(facts.posts.count) LinkedIn post\(facts.posts.count == 1 ? "" : "s") used"
+                } catch {
+                    note += " · LinkedIn posts not read (\(error.localizedDescription))"
+                }
+            }
+        }
+        return (facts, note)
     }
 
     /// Drafts the INTERNAL report for the organizing team from all form input (answers anonymous, only the
@@ -910,7 +925,7 @@ final class AppState {
             guard let summary = self.feedbackSummary, summary.responseCount > 0 else {
                 throw AppError("The feedback form has no responses yet.")
             }
-            let (facts, excluded) = try await self.verifiedReportFacts()
+            let (facts, note) = try await self.verifiedReportFacts()
             let (system, prompt) = Feedback.internalReportPrompt(facts: facts, summary: summary)
             let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.4)
             guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
@@ -929,7 +944,7 @@ final class AppState {
             }
             self.tour.internalReportDocId = doc
             if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
-            self.flash("Internal report created in the tour folder — not for publication" + self.excludedNote(excluded))
+            self.flash("Internal report created in the tour folder — not for publication" + note)
         }
     }
 

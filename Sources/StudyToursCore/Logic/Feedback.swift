@@ -288,6 +288,8 @@ public enum Feedback {
         public var attendees: Int?
         public var visits: [(organization: String, date: Date?, speakers: [String])]
         public var agenda: [(title: String, date: Date, location: String)]
+        /// The organizer's own LinkedIn posts about the tour (see `LinkedInPosts.about`).
+        public var posts: [LinkedInPost] = []
         public init(tourName: String, city: String, start: Date, end: Date, attendees: Int?,
                     visits: [(organization: String, date: Date?, speakers: [String])], agenda: [(title: String, date: Date, location: String)]) {
             self.tourName = tourName; self.city = city; self.start = start; self.end = end; self.attendees = attendees
@@ -349,8 +351,22 @@ public enum Feedback {
             p += "\nPublic agenda:\n"
             for a in facts.agenda { p += "- \(day(a.date)): \(a.title)" + (a.location.isEmpty ? "" : " (\(a.location))") + "\n" }
         }
+        if !facts.posts.isEmpty {
+            p += "\nThe organizer's own LinkedIn posts about this tour — a first-hand account. Use them as the main source " +
+                 "for what happened at the visits (topics, speakers, moments, atmosphere). They are not participant feedback: " +
+                 "do not present them as quotes from participants, and do not name individual participants mentioned in them " +
+                 "(hosts, speakers and institutions may be named):\n"
+            for post in facts.posts {
+                p += "\n[" + (post.date.map(day) ?? "undated") + "]\n" + post.text + "\n"
+            }
+        }
         return p
     }
+
+    /// Shared rule against invented content.
+    private static let sourceRule = "Every detail must come from the material provided — the tour facts, the organizer's " +
+        "LinkedIn posts (if any) and the participants' feedback. Never invent or embellish names, numbers, quotes, events, " +
+        "places, topics or impressions; if the material does not say it, leave it out rather than filling the gap."
 
     private static let namingRule = "Refer to the tour only by its city and dates (e.g. “the Fulbright Study Tour to Brussels " +
         "in September 2026”); it has no other name."
@@ -387,8 +403,7 @@ public enum Feedback {
         You write articles for the Fulbright alumni association about its study tours, as preparation for publications \
         such as the association's magazine FRANKLY. Engaging but factual magazine style, in English. The article is about \
         the tour — the places, institutions, speakers and conversations — and what it meant to the participants; it is \
-        not a feedback evaluation. \(namingRule) Use only the facts provided; never invent names, numbers, quotes or \
-        events. Answer with JSON only.
+        not a feedback evaluation. \(namingRule) \(sourceRule) Answer with JSON only.
         """
         var p = factsBlock(facts)
         if let s = summary, s.responseCount > 0 {
@@ -418,7 +433,7 @@ public enum Feedback {
         let system = """
         You write internal debriefs for the organizing team and the board of the Fulbright alumni association after a \
         study tour. Candid, analytical and constructive, in English; report criticism and minority views as honestly as \
-        praise. \(namingRule) Use only the facts and answers provided; never invent names, numbers, quotes or events. \
+        praise. \(namingRule) \(sourceRule) \
         Never name a participant — not even one mentioned inside an answer. Answer with JSON only.
         """
         var p = factsBlock(facts) + figuresBlock(summary)

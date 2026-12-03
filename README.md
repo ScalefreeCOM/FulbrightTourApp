@@ -316,6 +316,14 @@ headings and quotes), `{{city}}`, `{{dates}}`, `{{year}}` and `{{date}}` (today)
 added at the end; marking, title or lead without a placeholder go at the top of the article. Without a template the
 reports are plain Google Docs.
 
+Both reports only use host visits that are **Closed Won**: the stages are reloaded from Salesforce right before
+drafting (the app refuses to draft if it can't check them), and agenda entries of other or unlinked visits and
+tentative entries are left out. If LinkedIn is connected (*Settings*, data portability), the connected team member's
+own **LinkedIn posts about the tour** are a further source: everything posted during the tour, and posts from a week
+before to two months after it that mention the city, Fulbright, the study tour or a confirmed host (at most 15). The
+AI uses them for what happened at the visits, not as participant quotes, and is told to leave out anything the tour
+facts, posts and feedback don't say. The status line after drafting names what was left out and how many posts were used.
+
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the
 feedback and report cards lists your recently used Google Forms, Sheets or Docs (searchable by name) and saves the chosen
@@ -404,8 +412,10 @@ are sent as your own Google account; there is no bot. Each team member must be a
 
 **Privacy by design.** Member data (incl. ID data) is loaded from Salesforce into memory only and never stored on
 the Mac. The AI never sees member data when it reads a host form — only the form's headers; email text sent to
-the AI has ID-, passport- and phone-like numbers masked. For the report, the AI only gets public tour facts, overall
-feedback figures and the texts of quotes from attendees who agreed to be quoted — never names or email addresses. Local copies of filled host forms are removed after sending.
+the AI has ID-, passport- and phone-like numbers masked. For the report, the AI gets public tour facts, the feedback
+(the publication report: the general impression and the quotes attendees agreed to publish; the internal report: every
+free-text answer) and, if LinkedIn is connected, the connected member's own posts about the tour — never attendees'
+names or email addresses. Local copies of filled host forms are removed after sending.
 
 ---
 

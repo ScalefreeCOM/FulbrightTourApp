@@ -136,3 +136,58 @@ final class SchemaFixSummaryTests: XCTestCase {
         XCTAssertEqual(SFSchemaReport(missing: [.init(field: fields[0], problem: .notCreated)]).fixSummary, "Create 1 field")
     }
 }
+
+/// The member's LinkedIn posts as a report source (fictitious data).
+final class LinkedInPostsTests: XCTestCase {
+    private final class Posts: LinkedInAPI, @unchecked Sendable {
+        let pages: [[JSONValue]]
+        init(_ pages: [[JSONValue]]) { self.pages = pages }
+        func snapshot(domain: String, start: Int) async throws -> JSONValue? {
+            XCTAssertEqual(domain, "MEMBER_SHARE_INFO")
+            let i = start / 2
+            guard i < pages.count else { return nil }
+            return ["paging": ["start": .number(Double(start)), "count": 2],
+                    "elements": [["snapshotDomain": "MEMBER_SHARE_INFO", "snapshotData": .array(pages[i])]]]
+        }
+        func changelog(since startTime: Date, count: Int) async throws -> JSONValue { [:] }
+        func authorization() async throws -> JSONValue { [:] }
+    }
+
+    private func d(_ s: String) -> Date { LinkedInPosts.date(s)! }
+
+    func testFetchesAllPagesAndKeepsOnlyPostsAboutTheTour() async throws {
+        let api = Posts([
+            [["Date": "2026-09-30 18:02:11", "ShareCommentary": "\"Day one in Brüssel: a warm welcome at the Example Ministry.\"",
+              "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:1"],
+             ["Date": "2026-10-01 09:00:00", "ShareCommentary": "Great talk at Example Agency on energy policy."]],
+            [["Date": "2026-10-02 12:00:00", "ShareCommentary": "My new data engineering blog post is out."],
+             ["Date": "2026-10-02 13:00:00", "ShareCommentary": ""]],
+            [["Date": "2026-05-01 10:00:00", "ShareCommentary": "Looking back at our Fulbright tour to Brussels last year."],
+             ["Date": "2026-10-20 10:00:00", "ShareCommentary": "Thank you #Fulbright alumni for an inspiring week!"]],
+        ])
+        let all = try await LinkedInPosts.fetch(api)
+        XCTAssertEqual(all.count, 5)   // the repost without text is skipped
+        let tour = LinkedInPosts.about(all, city: "Brussels", start: d("2026-09-30"), end: d("2026-10-03"), hosts: ["Example Agency"])
+        // during the tour everything counts; afterwards only posts about it; months before is out of the window
+        XCTAssertEqual(tour.map(\.text), ["Day one in Brüssel: a warm welcome at the Example Ministry.",
+                                          "Great talk at Example Agency on energy policy.",
+                                          "My new data engineering blog post is out.",
+                                          "Thank you #Fulbright alumni for an inspiring week!"])
+        XCTAssertEqual(tour.first?.link, "https://www.linkedin.com/feed/update/urn:li:share:1")
+        let after = [LinkedInPost(date: d("2026-10-10 10:00:00"), text: "Unrelated post"),
+                     LinkedInPost(date: d("2026-10-11 10:00:00"), text: "Back from our Studienreise")]
+        XCTAssertEqual(LinkedInPosts.about(after, city: "Brussels", start: d("2026-09-30"), end: d("2026-10-03"), hosts: []).map(\.text),
+                       ["Back from our Studienreise"])
+    }
+
+    func testPostsReachThePromptAsSourceNotAsQuotes() {
+        var facts = Feedback.Facts(tourName: "2026.09 Example Study Tour", city: "Brussels", start: d("2026-09-30"), end: d("2026-10-03"),
+                                   attendees: nil, visits: [], agenda: [])
+        facts.posts = [LinkedInPost(date: d("2026-10-01"), text: "Great talk at Example Agency on energy policy.")]
+        let (system, prompt) = Feedback.reportPrompt(facts: facts, summary: nil)
+        XCTAssertTrue(prompt.contains("Great talk at Example Agency on energy policy."))
+        XCTAssertTrue(prompt.contains("not participant feedback"))
+        XCTAssertTrue(system.contains("Never invent"))
+        XCTAssertFalse(prompt.contains("2026.09"))
+    }
+}

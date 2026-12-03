@@ -819,7 +819,7 @@ struct ReportCard: View {
                 }
                 Spacer()
             }
-            Text("Drafted with \(state.settings.aiProvider.rawValue). The internal report sends every free-text answer (without names or emails) to the AI.")
+            Text("Drafted with \(state.settings.aiProvider.rawValue). The internal report sends every free-text answer (without names or emails) to the AI; both send your LinkedIn posts about the tour if LinkedIn is connected.")
                 .font(.caption2).foregroundStyle(.secondary)
             if state.tour.feedbackFormId.isEmpty {
                 Text("No feedback form for this tour — the report will be written without feedback and quotes.").font(.caption).foregroundStyle(.secondary)
