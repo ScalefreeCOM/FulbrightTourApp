@@ -17,20 +17,21 @@ public enum DriveStructure {
 
     /// Files of a tour that are chosen from the user's recent Google files and linked on the program.
     public enum LinkedFile: String, CaseIterable, Sendable {
-        case feedbackForm, feedbackResponses, report
+        case feedbackForm, feedbackResponses, report, internalReport
 
         public var title: String {
             switch self {
             case .feedbackForm: return "Feedback form"
             case .feedbackResponses: return "Responses sheet"
-            case .report: return "Report document"
+            case .report: return "Report for publication"
+            case .internalReport: return "Internal report"
             }
         }
         public var mimeType: String {
             switch self {
             case .feedbackForm: return "application/vnd.google-apps.form"
             case .feedbackResponses: return "application/vnd.google-apps.spreadsheet"
-            case .report: return "application/vnd.google-apps.document"
+            case .report, .internalReport: return "application/vnd.google-apps.document"
             }
         }
         /// Mapping key of the program field that holds the link.
@@ -38,14 +39,15 @@ public enum DriveStructure {
             switch self {
             case .feedbackForm: return "program.feedbackForm"
             case .feedbackResponses: return "program.feedbackResponses"
-            case .report: return "program.feedbackReport"
+            case .report: return "program.reportExternal"
+            case .internalReport: return "program.reportInternal"
             }
         }
         public func url(_ id: String) -> String {
             switch self {
             case .feedbackForm: return DriveStructure.formEditURL(id)
             case .feedbackResponses: return DriveStructure.sheetURL(id)
-            case .report: return DriveStructure.docURL(id)
+            case .report, .internalReport: return DriveStructure.docURL(id)
             }
         }
     }

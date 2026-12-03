@@ -546,7 +546,8 @@ final class AppState {
             if let f = r.feedbackForm.flatMap(DriveStructure.id(from:)) { t.feedbackFormId = f }
             // the program's link fields are the shared truth once deployed (also when a team mate removed a link)
             if let f = r.feedbackResponses { t.feedbackResponsesId = DriveStructure.id(from: f) ?? "" }
-            if let f = r.feedbackReport { t.reportDocId = DriveStructure.id(from: f) ?? "" }
+            if let f = r.reportExternal { t.reportDocId = DriveStructure.id(from: f) ?? "" }
+            if let f = r.reportInternal { t.internalReportDocId = DriveStructure.id(from: f) ?? "" }
             for c in try await salesforce.childCampaigns(parentId: cid) where !t.programs.contains(where: { $0.id == c.id }) {
                 t.programs.append(LinkedProgram(id: c.id, name: c.name, purpose: "Linked"))
             }
@@ -851,7 +852,7 @@ final class AppState {
             let previous = self.tour.reportDocId
             let doc = try await self.createReportDocument(
                 name: name, draft: draft, quotes: summary?.quotes ?? [],
-                sources: Feedback.sources(facts: facts, summary: summary, answers: false), classification: Feedback.publicationBanner,
+                sources: [], classification: Feedback.publicationBanner,   // no references in the publication report
                 color: (0.11, 0.37, 0.13), highlightsHeading: "Voices from the participants", facts: facts) {
                 Feedback.reportHTML(draft, summary: summary, facts: facts)
             }
@@ -864,7 +865,7 @@ final class AppState {
             // link it on the program so the whole team finds it (skipped if the field is not deployed yet)
             if !self.tour.campaignId.isEmpty, self.salesforce.isConnected {
                 do {
-                    try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.feedbackReport"],
+                    try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.reportExternal"],
                                                              url: DriveStructure.docURL(doc))
                     self.flash("Report draft created in the tour folder and linked to the program" + note)
                 } catch {
@@ -876,6 +877,7 @@ final class AppState {
         }
     }
 
+    /// `sources`: the references to list as endnotes (internal report); empty → none.
     /// Creates a report as a copy of the report template (config `reportTemplateId`), filled with the draft;
     /// without a template, the HTML version is uploaded as a plain Google Doc.
     private func createReportDocument(name: String, draft: Feedback.Draft, quotes: [Feedback.Quote], sources: [Feedback.Source],
@@ -892,11 +894,8 @@ final class AppState {
                                            classification: classification, templateText: InvitationLetter.plainText(structure),
                                            sources: sources)
         let values = ReportDocument.values(draft, quotes: quotes, classification: classification, facts: facts)
-        let replies = try await google.updateDocument(doc, requests: ReportDocument.fillRequests(
-            document: structure, blocks: blocks, values: values, classificationColor: color))
-        // the sources as footnotes: their texts go into the footnotes the first batch created
-        try await google.updateDocument(doc, requests: ReportDocument.footnoteRequests(replies: replies,
-                                                                                       texts: ReportDocument.footnoteTexts(blocks)))
+        try await google.updateDocument(doc, requests: ReportDocument.fillRequests(document: structure, blocks: blocks, values: values,
+                                                                                   classificationColor: color))
         return doc
     }
 
@@ -996,7 +995,18 @@ final class AppState {
             }
             self.tour.internalReportDocId = doc
             if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
-            self.flash("Internal report created in the tour folder — not for publication" + note)
+            // link it on the program (Report_Internal__c) so the team finds it; skipped if the field is not deployed yet
+            if !self.tour.campaignId.isEmpty, self.salesforce.isConnected {
+                do {
+                    try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.reportInternal"],
+                                                             url: DriveStructure.docURL(doc))
+                    self.flash("Internal report created in the tour folder and linked to the program — not for publication" + note)
+                } catch {
+                    self.flash("Internal report created in the tour folder — not for publication (not linked in the database: \(error.localizedDescription))" + note)
+                }
+            } else {
+                self.flash("Internal report created in the tour folder — not for publication" + note)
+            }
         }
     }
 
@@ -1010,6 +1020,7 @@ final class AppState {
         case .feedbackForm: return tour.feedbackFormId
         case .feedbackResponses: return tour.feedbackResponsesId
         case .report: return tour.reportDocId
+        case .internalReport: return tour.internalReportDocId
         }
     }
 
@@ -1025,6 +1036,7 @@ final class AppState {
                 self.feedbackForm = nil; self.feedbackSummary = nil; self.feedbackLoadedFor = ""
             case .feedbackResponses: self.tour.feedbackResponsesId = file?.id ?? ""
             case .report: self.tour.reportDocId = file?.id ?? ""
+            case .internalReport: self.tour.internalReportDocId = file?.id ?? ""
             }
             self.flash(file.map { "“\($0.name)” linked to the program" } ?? "\(kind.title) unlinked")
         }

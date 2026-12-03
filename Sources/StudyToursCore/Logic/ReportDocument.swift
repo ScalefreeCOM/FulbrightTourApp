@@ -10,9 +10,9 @@ import Foundation
 /// - `{{city}}`, `{{dates}}`, `{{year}}`, `{{date}}` (today) — tour facts. The program's database name is never used.
 public enum ReportDocument {
 
-    public enum Style: Equatable, Sendable { case classification, title, lead, heading, paragraph, quote }
+    public enum Style: Equatable, Sendable { case classification, title, lead, heading, paragraph, quote, endnote }
 
-    /// A footnote at a UTF-16 offset within a block's text.
+    /// A source reference at a UTF-16 offset within a block's text (becomes an endnote number).
     public struct Footnote: Equatable, Sendable {
         public var offset: Int
         public var text: String
@@ -23,8 +23,11 @@ public enum ReportDocument {
         public var text: String
         /// UTF-16 ranges within `text` to set in italics (inline quotes).
         public var italic: [Range<Int>] = []
-        /// Source footnotes (from the AI's [[id]] citations and for every quote).
+        /// Source references (from the AI's [[id]] citations and for every quote); `blocks` turns them into
+        /// endnote numbers.
         public var footnotes: [Footnote] = []
+        /// UTF-16 ranges set in superscript (the endnote numbers).
+        public var superscript: [Range<Int>] = []
     }
 
     /// A citation: `[[V2]]`, `[[L1, F3]]`, with the whitespace before it.
@@ -113,8 +116,39 @@ public enum ReportDocument {
                                footnotes: src[q.id].map { [Footnote(offset: text.utf16.count, text: $0)] } ?? []))
             }
         }
-        return b
+        return endnotes(b)
     }
+
+    /// Turns the references into endnotes: a superscript number where each source is cited (a source cited again
+    /// keeps its number) and a "Sources" section with the numbered list at the end. Without references: unchanged.
+    static func endnotes(_ blocks: [Block], heading: String = "Sources") -> [Block] {
+        var notes: [String] = []
+        var out = blocks.map { b -> Block in
+            guard !b.footnotes.isEmpty else { return b }
+            var b = b
+            var shift = 0
+            let u = Array(b.text.utf16)
+            var text: [UInt16] = [], last = 0
+            for f in b.footnotes.sorted(by: { $0.offset < $1.offset }) {
+                text += u[last..<f.offset]
+                let n = Feedback.endnote(f.text, &notes)
+                let mark = Array(String(n).utf16)
+                let at = f.offset + shift
+                b.italic = b.italic.map { $0.lowerBound >= at ? ($0.lowerBound + mark.count)..<($0.upperBound + mark.count) : $0 }
+                b.superscript.append(at..<(at + mark.count))
+                text += mark; shift += mark.count; last = f.offset
+            }
+            text += u[last...]
+            b.text = String(decoding: text, as: UTF16.self)
+            b.footnotes = []
+            return b
+        }
+        guard !notes.isEmpty else { return out }
+        out.append(Block(style: .heading, text: heading))
+        for (i, n) in notes.enumerated() { out.append(Block(style: .endnote, text: "\(i + 1). \(n)")) }
+        return out
+    }
+
 
     /// Where the `{{body}}` placeholder is (Docs index and length), or nil.
     static func bodyPlaceholder(in document: [String: Any]) -> (index: Int, length: Int)? {
@@ -178,31 +212,24 @@ public enum ReportDocument {
                 }
                 pos += len + 1
             }
-            // footnote references last, from the end backwards so earlier indexes stay valid
-            var refs: [Int] = []
+            // endnote numbers in superscript, endnotes themselves smaller
             pos = at + prefix.utf16.count
             for b in blocks {
-                for f in b.footnotes { refs.append(pos + f.offset) }
+                for s in b.superscript {
+                    r.append(["updateTextStyle": ["range": ["startIndex": pos + s.lowerBound, "endIndex": pos + s.upperBound],
+                                                  "textStyle": ["baselineOffset": "SUPERSCRIPT"], "fields": "baselineOffset"]])
+                }
+                if b.style == .endnote, !b.text.isEmpty {
+                    r.append(["updateTextStyle": ["range": ["startIndex": pos, "endIndex": pos + b.text.utf16.count],
+                                                  "textStyle": ["fontSize": ["magnitude": 9, "unit": "PT"]], "fields": "fontSize"]])
+                }
                 pos += b.text.utf16.count + 1
             }
-            for i in refs.reversed() { r.append(["createFootnote": ["location": ["index": i]]]) }
         }
         for (k, v) in values.sorted(by: { $0.key < $1.key }) {
             r.append(["replaceAllText": ["containsText": ["text": "{{\(k)}}", "matchCase": true], "replaceText": v]])
         }
         return r
-    }
-
-    /// The footnote texts in the order `fillRequests` creates the footnotes (from the end of the article backwards).
-    public static func footnoteTexts(_ blocks: [Block]) -> [String] {
-        blocks.flatMap { $0.footnotes.map(\.text) }.reversed()
-    }
-
-    /// Second batch: writes the texts into the footnotes created by `fillRequests` (their ids are in its replies).
-    public static func footnoteRequests(replies: [[String: Any]], texts: [String]) -> [[String: Any]] {
-        let ids = replies.compactMap { ($0["createFootnote"] as? [String: Any])?["footnoteId"] as? String }
-        // a new footnote holds " \n"; the text goes after the space
-        return zip(ids, texts).map { ["insertText": ["location": ["segmentId": $0, "index": 1], "text": $1]] }
     }
 
     private static func namedStyle(_ s: Style) -> String {
@@ -222,7 +249,8 @@ public enum ReportDocument {
         f.dateFormat = Calendar.current.isDate(facts.start, equalTo: facts.end, toGranularity: .month) ? "d" : "d MMMM"
         let dates = facts.start == facts.end ? end : "\(f.string(from: facts.start)) – \(end)"
         f.dateFormat = "d MMMM yyyy"
-        return ["title": d.title, "lead": resolve(d.lead, quotes: quotes).text,   // no footnotes in placeholder text "classification": classification,
+        // placeholder text carries no endnotes: citations in the lead are dropped there
+        return ["title": d.title, "lead": resolve(d.lead, quotes: quotes).text, "classification": classification,
                 "city": facts.city, "dates": dates, "year": String(Calendar.current.component(.year, from: facts.start)),
                 "date": f.string(from: today)]
     }

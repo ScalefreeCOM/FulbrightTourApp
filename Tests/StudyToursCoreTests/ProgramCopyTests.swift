@@ -28,7 +28,7 @@ final class ProgramCopyTests: XCTestCase {
             "StartDate": "2026-09-14", "EndDate": "2026-09-18", "ActualCost": 1200, "NumberSent": 40, "BudgetedCost": 5000,
             "Study_Tour_City__c": "Brussels", "Drive_Folder__c": "https://drive.example.com/f", "Agenda_Document__c": "https://docs.example.com/a",
             "Feedback_Form__c": "https://docs.example.com/form", "Feedback_Responses__c": "https://docs.example.com/s",
-            "Feedback_Report__c": "https://docs.example.com/r", "Knowledge_Base__c": "https://docs.example.com/own-kb",
+            "Report_External__c": "https://docs.example.com/r", "Report_Internal__c": "https://docs.example.com/ri", "Knowledge_Base__c": "https://docs.example.com/own-kb",
             "OwnerId": "005A", "Description": NSNull(),
         ]
         let creatable = Set(source.keys).subtracting(["Id"])
@@ -44,7 +44,7 @@ final class ProgramCopyTests: XCTestCase {
         XCTAssertEqual(f["Knowledge_Base__c"] as? String, "https://docs.example.com/global-kb")
         XCTAssertEqual(f["IsActive"] as? Bool, true)
         for gone in ["Id", "Status", "ActualCost", "NumberSent", "Drive_Folder__c", "Agenda_Document__c", "Feedback_Form__c",
-                     "Feedback_Responses__c", "Feedback_Report__c", "Description"] {
+                     "Feedback_Responses__c", "Report_External__c", "Report_Internal__c", "Description"] {
             XCTAssertNil(f[gone], gone)
         }
     }

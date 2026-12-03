@@ -285,9 +285,11 @@ final class FeedbackTests: XCTestCase {
 
     func testLinkedFilesMapToProgramFieldsAndURLs() {
         XCTAssertEqual(SFMap[DriveStructure.LinkedFile.feedbackResponses.mappingKey], "Feedback_Responses__c")
-        XCTAssertEqual(SFMap[DriveStructure.LinkedFile.report.mappingKey], "Feedback_Report__c")
+        XCTAssertEqual(SFMap[DriveStructure.LinkedFile.report.mappingKey], "Report_External__c")
+        XCTAssertEqual(SFMap[DriveStructure.LinkedFile.internalReport.mappingKey], "Report_Internal__c")
         XCTAssertTrue(SFMap.customFields.contains { $0 == ("Campaign", "Feedback_Responses__c") })
-        XCTAssertTrue(SFMap.customFields.contains { $0 == ("Campaign", "Feedback_Report__c") })
+        XCTAssertTrue(SFMap.customFields.contains { $0 == ("Campaign", "Report_External__c") })
+        XCTAssertTrue(SFMap.customFields.contains { $0 == ("Campaign", "Report_Internal__c") })
         let sheet = DriveStructure.LinkedFile.feedbackResponses.url("1SheetIdAbCdEfGh")
         XCTAssertEqual(sheet, "https://docs.google.com/spreadsheets/d/1SheetIdAbCdEfGh/edit")
         XCTAssertEqual(DriveStructure.id(from: sheet), "1SheetIdAbCdEfGh")

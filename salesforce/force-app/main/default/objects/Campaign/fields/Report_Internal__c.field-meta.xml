@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Report_Internal__c</fullName>
+    <label>Report Internal</label>
+    <description>Google Doc with the internal tour report for the organizing team and the board: the tour account extended with all feedback (anonymised), figures and recommendations. Not for publication. Set by the Fulbright Study Tours app when it drafts the report, or linked by hand in the app.</description>
+    <inlineHelpText>Link to the internal tour report (Google Doc) — not for publication.</inlineHelpText>
+    <type>Url</type>
+    <required>false</required>
+    <externalId>false</externalId>
+    <trackHistory>false</trackHistory>
+</CustomField>

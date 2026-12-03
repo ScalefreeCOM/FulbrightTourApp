@@ -8,7 +8,7 @@ public enum ProgramCopy {
     public static var excludedCampaignFields: Set<String> {
         var s: Set<String> = ["Id", "Name", "StartDate", "EndDate", "ParentId", "ActualCost", "NumberSent", "Status", "IsActive"]
         for k in ["program.driveFolder", "program.agendaDocument", "program.feedbackForm", "program.feedbackResponses",
-                  "program.feedbackReport", "program.knowledgeBase"] { s.insert(SFMap[k]) }
+                  "program.reportExternal", "program.reportInternal", "program.knowledgeBase"] { s.insert(SFMap[k]) }
         return s
     }
 

@@ -95,41 +95,53 @@ final class ReportDocumentTests: XCTestCase {
         XCTAssertEqual(ns.substring(with: NSRange(location: r.italic[0].lowerBound, length: r.italic[0].count)), "“Too rushed on Thursday.”")
     }
 
-    func testFootnotesAreCreatedBackwardsAndFilledInOrder() {
-        let d = Feedback.Draft(title: "T", lead: "Lead. [[V1]]", sections: [.init(heading: "H", paragraphs: ["One. [[L1]] Two."])],
+    func testInternalReferencesBecomeEndnotes() {
+        let d = Feedback.Draft(title: "T", lead: "Lead. [[V1]]", sections: [.init(heading: "H", paragraphs: ["One. [[L1]] Two. [[V1]]", "Pace: {{A1}}"])],
                                highlightQuotes: nil)
         let blocks = ReportDocument.blocks(d, quotes: quotes, highlightsHeading: "V", classification: "C",
                                            templateText: "{{classification}} {{title}} {{body}}",
                                            sources: sources.map { Feedback.Source(id: $0.key, text: $0.value) })
-        XCTAssertEqual(blocks.map(\.text), ["Lead.", "H", "One. Two."])
+        // numbers in the text (V1 cited twice keeps 1), then the numbered list
+        XCTAssertEqual(blocks.map(\.text), ["Lead.1", "H", "One.2 Two.1", "Pace: “Too rushed on Thursday.” — a participant3",
+                                            "Sources", "1. Confirmed host visit in Salesforce: Example Agency",
+                                            "2. LinkedIn post by the organizer", "3. Feedback form: anonymous answer to “Pacing?”"])
+        XCTAssertEqual(blocks[2].superscript, [4..<5, 10..<11])
+        XCTAssertEqual(blocks.last?.style, .endnote)
+        // the quote's italic range is unchanged by the number after the attribution
+        let q = blocks[3].text as NSString
+        XCTAssertEqual(q.substring(with: NSRange(location: blocks[3].italic[0].lowerBound, length: blocks[3].italic[0].count)), "“Too rushed on Thursday.”")
         let r = ReportDocument.fillRequests(document: template, blocks: blocks, values: [:], classificationColor: (0, 0, 0))
-        let refs = r.compactMap { (($0["createFootnote"] as? [String: Any])?["location"] as? [String: Int])?["index"] }
-        // body starts at 18: "Lead." ends at 23; "H\n" → "One." ends at 18 + 6 + 2 + 4 = 30
-        XCTAssertEqual(refs, [30, 23])
-        let lastStyle = r.lastIndex { $0["updateParagraphStyle"] != nil || $0["updateTextStyle"] != nil }!
-        XCTAssertLessThan(lastStyle, r.firstIndex { $0["createFootnote"] != nil }!)
-        let texts = ReportDocument.footnoteTexts(blocks)
-        XCTAssertEqual(texts, ["LinkedIn post by the organizer", "Confirmed host visit in Salesforce: Example Agency"])
-        let fill = ReportDocument.footnoteRequests(replies: [[:], ["createFootnote": ["footnoteId": "kix.b"]], ["createFootnote": ["footnoteId": "kix.a"]]],
-                                                   texts: texts)
-        XCTAssertEqual(((fill[0]["insertText"] as? [String: Any])?["location"] as? [String: Any])?["segmentId"] as? String, "kix.b")
-        XCTAssertEqual((fill[1]["insertText"] as? [String: Any])?["text"] as? String, "Confirmed host visit in Salesforce: Example Agency")
+        XCTAssertNil(r.first { $0["createFootnote"] != nil })
+        let supers = r.compactMap { $0["updateTextStyle"] as? [String: Any] }.filter { ($0["fields"] as? String) == "baselineOffset" }
+        XCTAssertEqual(supers.count, 4)
+        // body starts at 18: "Lead.1" → the "1" is 23..<24
+        XCTAssertEqual(supers.first?["range"] as? [String: Int], ["startIndex": 23, "endIndex": 24])
     }
 
-    func testHTMLFallbackListsSourcesAndPublicationCannotCiteAnswers() {
+    func testPublicationReportHasNoReferences() {
+        let d = Feedback.Draft(title: "T", lead: "Lead. [[V1]]", sections: [.init(heading: "H", paragraphs: ["One. [[L1]]"])], highlightQuotes: ["Q1"])
+        let blocks = ReportDocument.blocks(d, quotes: [quotes[0]], highlightsHeading: "V", classification: "C",
+                                           templateText: "{{classification}} {{title}} {{body}}", sources: [])
+        XCTAssertEqual(blocks.map(\.text), ["Lead.", "H", "One.", "V", "“Brussels was eye-opening.” — Jane Doe"])
+        XCTAssertTrue(blocks.allSatisfy { $0.superscript.isEmpty })
+    }
+
+    func testHTMLFallbackListsSourcesOnlyInTheInternalReport() {
         var facts = Feedback.Facts(tourName: "2026.09 Example Study Tour", city: "Brussels", start: Date(), end: Date(), attendees: nil,
                                    visits: [(organization: "Example Agency", date: nil, speakers: [])], agenda: [])
         facts.posts = [LinkedInPost(date: nil, text: "Great talk.", link: "https://www.linkedin.com/feed/update/urn:li:share:1")]
         let summary = Feedback.Summary(responseCount: 1, roles: .init(consent: nil, name: nil, quoteSources: []), ratings: [], choices: [],
                                        quotes: [quotes[0]], consented: 1, named: 1, answers: [quotes[1]])
-        let d = Feedback.Draft(title: "T", lead: "Lead. [[V1]]", sections: [.init(heading: "H", paragraphs: ["Rushed. [[A1, L1]]"])],
+        let d = Feedback.Draft(title: "T", lead: "Lead. [[V1]]", sections: [.init(heading: "H", paragraphs: ["Rushed. [[A1, L1]] Again. [[V1]]"])],
                                highlightQuotes: nil)
-        let html = Feedback.reportHTML(d, summary: summary, facts: facts)
-        XCTAssertTrue(html.contains("Lead.<sup>1</sup>"))
-        XCTAssertTrue(html.contains("Rushed.<sup>2</sup>"))
-        XCTAssertTrue(html.contains("<li>LinkedIn post by the organizer: https://www.linkedin.com/feed/update/urn:li:share:1</li>"))
-        XCTAssertFalse(html.contains("anonymous answer"))   // A1 is not a source of the publication report
-        XCTAssertTrue(Feedback.internalReportHTML(d, summary: summary, facts: facts).contains("anonymous answer to “Pacing?”"))
-        XCTAssertTrue(Feedback.reportPrompt(facts: facts, summary: summary).prompt.contains("[V1] Example Agency"))
+        let external = Feedback.reportHTML(d, summary: summary, facts: facts)
+        XCTAssertFalse(external.contains("<sup>"))
+        XCTAssertFalse(external.contains("Sources"))
+        XCTAssertFalse(Feedback.reportPrompt(facts: facts, summary: summary).prompt.contains("[V1]"))   // no ids, no citation rule
+        let internalHTML = Feedback.internalReportHTML(d, summary: summary, facts: facts)
+        XCTAssertTrue(internalHTML.contains("Lead.<sup>1</sup>"))
+        XCTAssertTrue(internalHTML.contains("Again.<sup>1</sup>"))   // same source, same number
+        XCTAssertTrue(internalHTML.contains("<li>Feedback form: anonymous answer to “Pacing?”; LinkedIn post by the organizer: https://www.linkedin.com/feed/update/urn:li:share:1</li>"))
+        XCTAssertTrue(Feedback.internalReportPrompt(facts: facts, summary: summary).prompt.contains("[V1] Example Agency"))
     }
 }

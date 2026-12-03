@@ -30,7 +30,8 @@ the last column. Names in *italics* are labels used in the Fulbright org (e.g. C
 | `Knowledge_Base__c` | URL | Package | Knowledge base for the email assistant (default from config) | `program.knowledgeBase` |
 | `Feedback_Form__c` | URL | Package | The tour's copy of the feedback form template (edit link); responses feed the report | `program.feedbackForm` |
 | `Feedback_Responses__c` | URL | Package | Google Sheet with the feedback form's responses (chosen in the app from recent sheets) | `program.feedbackResponses` |
-| `Feedback_Report__c` | URL | Package | The tour report for the association (set when the app drafts it, or chosen from recent docs) | `program.feedbackReport` |
+| `Report_External__c` | URL | Package | The tour report for publication (set when the app drafts it, or chosen from recent docs) | `program.reportExternal` |
+| `Report_Internal__c` | URL | Package | The internal tour report — all feedback, figures, recommendations; not for publication (set when the app drafts it, or chosen from recent docs) | `program.reportInternal` |
 | `Invitation_Letter_Signer_1__c`, `Invitation_Letter_Signer_2__c` | Lookup (User) | Package | The two teammates who sign the invitation letters of all host visits of the program | `program.letterSigner1`, `program.letterSigner2` |
 
 ## CampaignMember — *Program Member* (participants of a tour)

@@ -303,12 +303,16 @@ publishes it and saves the link on the program (`Feedback_Form__c`). The link fo
 card. *Load responses* reads the answers via the Google Forms API and shows the overall ratings and the quotable
 answers. Two reports are drafted as Google Docs in the tour folder; both name the tour only by city and dates:
 - *Draft report for publication* ("<tour> – Report (for publication)", marked as such and linked on the program in
-  `Feedback_Report__c`) prepares an article for publications such as FRANKLY from the agenda, the confirmed visits
+  `Report_External__c`) prepares an article for publications such as FRANKLY from the agenda, the confirmed visits
   and speakers and the general impression of the feedback (no figures). It only uses the quotes attendees agreed to
   publish (the "quote we can publish with your name" question), with their names.
-- *Draft internal report* ("<tour> – Report (INTERNAL)", marked not for publication) is a debrief for the organizing
-  team from every answer in the form: figures, criticism and recommendations, quoting answers anonymously. Only the
-  publishable quotes carry a name. Every free-text answer (without names or emails) is sent to the AI.
+- *Draft internal report* ("<tour> – Report (INTERNAL)", marked not for publication, linked on the program in
+  `Report_Internal__c`) is the extended version of the article for the organizing team and the board: the same
+  account of the tour and its visits, followed by the evaluation from every answer in the form — figures, criticism
+  and recommendations, quoting answers anonymously. Only the publishable quotes carry a name. Its statements carry
+  their sources as endnotes (superscript numbers and a "Sources" list at the end: tour record, confirmed visit, agenda
+  entry, LinkedIn post with its link, feedback question or anonymous answer). Every free-text answer (without names or
+  emails) is sent to the AI.
 
 Both reports are copies of the report template (`reportTemplateId` in the config file). Placeholders in the template:
 `{{classification}}` (the publication / internal marking), `{{title}}`, `{{lead}}`, `{{body}}` (the article, with
@@ -324,12 +328,6 @@ before to two months after it that mention the city, Fulbright, the study tour o
 AI uses them for what happened at the visits, not as participant quotes, and is told to leave out anything the tour
 facts, posts and feedback don't say. The status line after drafting names what was left out and how many posts were used.
 
-Every statement in both reports carries its **sources as footnotes**: the AI cites the material it used (tour record,
-confirmed visit, agenda entry, LinkedIn post with its link, feedback question; in the internal report also the
-anonymous answers) and the app turns the citations into Google Docs footnotes; quotes get a footnote with their source
-automatically. Sentences without a source are not to be written. Without a template, the footnotes are numbered and
-listed under "Sources".
-
 In the **Tour days** phase, the *LinkedIn posts* card (shown when LinkedIn is set up) lists the same posts per tour day
 (before the tour, Day 1, Day 2 …, after the tour), each with a link to the post on LinkedIn. Reposts count too (marked
 as such, with a link to the original post; outside the tour days they match through that link); the reports and Bill
@@ -342,7 +340,7 @@ counts, never post content).
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the
 feedback and report cards lists your recently used Google Forms, Sheets or Docs (searchable by name) and saves the chosen
-file's link on the program (`Feedback_Form__c`, `Feedback_Responses__c`, `Feedback_Report__c`), so the whole team finds it. Use it for
+file's link on the program (`Feedback_Form__c`, `Feedback_Responses__c`, `Report_External__c`, `Report_Internal__c`), so the whole team finds it. Use it for
 the sheet you linked to the form (*Responses → Link to Sheets* in Google Forms — the API cannot create it) or for a
 report written outside the app. Removing a link leaves the file itself untouched.
 

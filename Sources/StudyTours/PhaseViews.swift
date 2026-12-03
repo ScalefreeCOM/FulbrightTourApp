@@ -846,28 +846,22 @@ struct ReportCard: View {
 
     var body: some View {
         Card(title: "Report for the association") {
-            Text("Two Google Docs in the tour folder. **For publication**: an article from the agenda, the visits and speakers, the feedback figures and only the quotes attendees agreed to publish, with their names. **Internal**: a debrief for the organizing team from every answer in the form, quoted anonymously — not for publication.")
+            Text("Two Google Docs from the report template, saved in the tour folder and linked on the program. **For publication** (Report External): an article about the tour — programme, visits, speakers, encounters — with only the quotes attendees agreed to publish, with their names; no figures. **Internal** (Report Internal): the same account of the tour, extended with the evaluation — figures, every answer in the form quoted anonymously, criticism and recommendations — with the sources as endnotes. Not for publication.")
                 .font(.caption).foregroundStyle(.secondary)
             let blocked = !state.ai.isConfigured || !state.googleConnected || state.tour.driveFolderId.isEmpty
-            HStack {
-                Button("Draft report for publication") { state.draftReport() }
-                    .buttonStyle(.borderedProminent).disabled(blocked)
-                if !state.tour.reportDocId.isEmpty, let u = URL(string: DriveStructure.docURL(state.tour.reportDocId)) {
-                    Link("Open", destination: u)
-                }
-                Button("Draft internal report") { state.draftInternalReport() }
-                    .disabled(blocked || state.tour.feedbackFormId.isEmpty)
-                if !state.tour.internalReportDocId.isEmpty, let u = URL(string: DriveStructure.docURL(state.tour.internalReportDocId)) {
-                    Link("Open internal", destination: u)
-                }
-                Spacer()
-            }
-            Text("Drafted with \(state.settings.aiProvider.rawValue). The internal report sends every free-text answer (without names or emails) to the AI; both send your LinkedIn posts about the tour if LinkedIn is connected.")
+            Button("Draft report for publication") { state.draftReport() }
+                .buttonStyle(.borderedProminent).disabled(blocked)
+            LinkedFileRow(kind: .report)
+            Divider()
+            Button("Draft internal report") { state.draftInternalReport() }
+                .disabled(blocked || state.tour.feedbackFormId.isEmpty)
+                .help(state.tour.feedbackFormId.isEmpty ? "Needs the tour's feedback form" : "Drafts the internal report and links it on the program")
+            LinkedFileRow(kind: .internalReport)
+            Text("Drafted with \(state.settings.aiProvider.rawValue). Only visits that are Closed Won in the database are used. The internal report sends every free-text answer (without names or emails) to the AI; both send your LinkedIn posts about the tour if LinkedIn is connected.")
                 .font(.caption2).foregroundStyle(.secondary)
             if state.tour.feedbackFormId.isEmpty {
-                Text("No feedback form for this tour — the report will be written without feedback and quotes.").font(.caption).foregroundStyle(.secondary)
+                Text("No feedback form for this tour — the report for publication will be written without feedback and quotes; the internal report needs the form.").font(.caption).foregroundStyle(.secondary)
             }
-            LinkedFileRow(kind: .report)
         }
     }
 }
@@ -887,7 +881,8 @@ struct LinkedFileRow: View {
         let notDeployed = state.storageMissingFields.contains("Campaign.\(field)")
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Image(systemName: kind == .feedbackForm ? "list.bullet.clipboard" : kind == .feedbackResponses ? "tablecells" : "doc.richtext")
+                Image(systemName: kind == .feedbackForm ? "list.bullet.clipboard" : kind == .feedbackResponses ? "tablecells"
+                      : kind == .internalReport ? "lock.doc" : "doc.richtext")
                 Text(kind.title).font(.callout.bold())
                 if !id.isEmpty, let u = URL(string: kind.url(id)) {
                     Link("Open", destination: u)

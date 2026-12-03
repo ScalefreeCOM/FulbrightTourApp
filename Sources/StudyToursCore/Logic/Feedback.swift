@@ -336,21 +336,22 @@ public enum Feedback {
 
     /// The tour facts block shared by both report prompts. The tour is named by city and dates only — never by the
     /// program's database name.
-    private static func factsBlock(_ facts: Facts) -> String {
-        var p = "[T] The tour: a European Fulbright Study Tour" + (facts.city.isEmpty ? "" : " to \(facts.city)") + "\n"
-        p += "[T] Dates: \(day(facts.start)) – \(day(facts.end))\n"
-        if let a = facts.attendees, a > 0 { p += "[T] Number of participants: \(a)\n" }
+    private static func factsBlock(_ facts: Facts, ids: Bool) -> String {
+        func tag(_ id: String) -> String { ids ? "[\(id)] " : "- " }
+        var p = (ids ? "[T] " : "") + "The tour: a European Fulbright Study Tour" + (facts.city.isEmpty ? "" : " to \(facts.city)") + "\n"
+        p += (ids ? "[T] " : "") + "Dates: \(day(facts.start)) – \(day(facts.end))\n"
+        if let a = facts.attendees, a > 0 { p += (ids ? "[T] " : "") + "Number of participants: \(a)\n" }
         if !facts.visits.isEmpty {
             p += "\nConfirmed visits:\n"
             for (i, v) in facts.visits.enumerated() {
-                p += "[V\(i + 1)] \(v.organization)" + (v.date.map { " (\(day($0)))" } ?? "")
+                p += tag("V\(i + 1)") + "\(v.organization)" + (v.date.map { " (\(day($0)))" } ?? "")
                 p += v.speakers.isEmpty ? "\n" : " — speakers: \(v.speakers.joined(separator: "; "))\n"
             }
         }
         if !facts.agenda.isEmpty {
             p += "\nPublic agenda:\n"
             for (i, a) in facts.agenda.enumerated() {
-                p += "[G\(i + 1)] \(day(a.date)): \(a.title)" + (a.location.isEmpty ? "" : " (\(a.location))") + "\n"
+                p += tag("G\(i + 1)") + "\(day(a.date)): \(a.title)" + (a.location.isEmpty ? "" : " (\(a.location))") + "\n"
             }
         }
         if !facts.posts.isEmpty {
@@ -362,9 +363,9 @@ public enum Feedback {
             for (i, post) in facts.posts.enumerated() {
                 let when = post.date.map(day) ?? "undated"
                 if post.isRepost {
-                    p += "\n[L\(i + 1)] reposted \(when), without own words: \(post.sharedUrl ?? post.link ?? "")\n"
+                    p += "\n" + (ids ? "[L\(i + 1)] " : "") + "reposted \(when), without own words: \(post.sharedUrl ?? post.link ?? "")\n"
                 } else {
-                    p += "\n[L\(i + 1)] posted \(when)" + (post.sharedUrl.map { " (sharing \($0))" } ?? "") + ":\n" + post.text + "\n"
+                    p += "\n" + (ids ? "[L\(i + 1)] " : "") + "posted \(when)" + (post.sharedUrl.map { " (sharing \($0))" } ?? "") + ":\n" + post.text + "\n"
                 }
             }
         }
@@ -380,16 +381,16 @@ public enum Feedback {
         "in September 2026”); it has no other name."
 
     /// The rule for citing sources: the AI ends each statement with the ids of the material it rests on, e.g. [[V2]];
-    /// the app turns them into footnotes (`ReportDocument`, `documentHTML`).
+    /// the app turns them into endnotes (`ReportDocument`, `documentHTML`). Internal report only.
     private static let citationRule = """
     Cite your sources: every item of the material carries an id in square brackets (T = tour facts, V = confirmed \
     visits, G = agenda, L = the organizer's LinkedIn posts, F = feedback questions, Q/A = quotes and answers). End every \
     sentence that states a fact, an impression or an assessment with the ids it rests on in double square brackets, \
     placed after the full stop, e.g. "… on energy policy. [[V2, L1]]". A sentence no item supports must not be written. \
-    Quotes inserted with {{…}} markers are sourced automatically and need no citation. The citations become footnotes.
+    Quotes inserted with {{…}} markers are sourced automatically and need no citation. The citations become endnotes.
     """
 
-    /// A source the reports may cite: `[[id]]` in the AI's text becomes a footnote with `text`.
+    /// A source the internal report may cite: `[[id]]` in the AI's text becomes an endnote with `text`.
     public struct Source: Hashable, Sendable {
         public var id: String
         public var text: String
@@ -444,11 +445,11 @@ public enum Feedback {
         var p = "\nGeneral impression from the participants' feedback (background only):\n"
         for (i, r) in s.ratings.enumerated() {
             let share = (r.average - Double(r.low)) / Double(max(1, r.high - r.low))
-            p += "[F\(i + 1)] \(r.question): " + (share >= 0.8 ? "very positive" : share >= 0.6 ? "positive" : share >= 0.4 ? "mixed" : "critical") + "\n"
+            p += "- \(r.question): " + (share >= 0.8 ? "very positive" : share >= 0.6 ? "positive" : share >= 0.4 ? "mixed" : "critical") + "\n"
         }
         for (i, c) in s.choices.enumerated() {
             guard let top = c.counts.max(by: { $0.count < $1.count }) else { continue }
-            p += "[F\(s.ratings.count + i + 1)] \(c.question): most often “\(top.option)”\n"
+            p += "- \(c.question): most often “\(top.option)”\n"
         }
         return p
     }
@@ -462,7 +463,7 @@ public enum Feedback {
         the tour — the places, institutions, speakers and conversations — and what it meant to the participants; it is \
         not a feedback evaluation. \(namingRule) \(sourceRule) Answer with JSON only.
         """
-        var p = factsBlock(facts)
+        var p = factsBlock(facts, ids: false)
         if let s = summary, s.responseCount > 0 {
             p += moodBlock(s)
             if !s.quotes.isEmpty {
@@ -479,22 +480,24 @@ public enum Feedback {
         Weave the most telling quotes into the text using their markers, and pick up to 3 further quotes to highlight \
         separately. Reflect the general impression in a sentence or two at most — no figures, averages, counts or \
         percentages, and leave out organisational matters such as fees, transport, schedule or pacing.
-        \(citationRule)
         JSON: {"title": "...", "lead": "...", "sections": [{"heading": "...", "paragraphs": ["..."]}], "highlightQuotes": ["Q1"]}
         """
         return (system, p)
     }
 
-    /// Internal report: a debrief for the organizing team built from ALL form input. Free-text answers are quoted
-    /// anonymously ({{A…}}); only the publishable quotes ({{Q…}}) carry the respondent's name.
+    /// Internal report: the extended version of the publication article — the same account of the tour (programme,
+    /// visits, encounters), followed by the internal evaluation from ALL form input with figures. Free-text answers
+    /// are quoted anonymously ({{A…}}); only the publishable quotes ({{Q…}}) carry the respondent's name.
     public static func internalReportPrompt(facts: Facts, summary: Summary) -> (system: String, prompt: String) {
         let system = """
-        You write internal debriefs for the organizing team and the board of the Fulbright alumni association after a \
-        study tour. Candid, analytical and constructive, in English; report criticism and minority views as honestly as \
-        praise. \(namingRule) \(sourceRule) \
+        You write the internal edition of the report on a Fulbright alumni association study tour, for the organizing \
+        team and the board. It is the extended version of the published article: first the same engaging, factual \
+        account of the tour — the places, institutions, speakers and conversations, so a reader who was not there knows \
+        what was visited — then the internal evaluation: candid, analytical and constructive, with the figures; report \
+        criticism and minority views as honestly as praise. In English. \(namingRule) \(sourceRule) \
         Never name a participant — not even one mentioned inside an answer. Answer with JSON only.
         """
-        var p = factsBlock(facts) + figuresBlock(summary)
+        var p = factsBlock(facts, ids: true) + figuresBlock(summary)
         if !summary.quotes.isEmpty {
             p += "\nQuotes participants agreed to publish (their name is inserted automatically):\n"
             for q in summary.quotes { p += "\(q.id): \(q.text)\n" }
@@ -509,11 +512,16 @@ public enum Feedback {
         }
         p += """
 
-        Write the internal report (900–1500 words): a title, a short lead paragraph summarising the overall verdict, then \
-        sections with headings, e.g. overall satisfaction, programme and visits (what resonated and why), organisation \
-        (schedule, transportation, site visits, pacing), engagement (alumni, institutions, young professionals), value for \
-        the participation fee, topics and ideas for the next tour, willingness to help organise (figures only), and a final \
-        section of concrete recommendations for the next tour as short action items. \
+        Write the internal report (1500–2500 words): a title and a short lead paragraph on the tour and the overall \
+        verdict. Then two parts, each as sections with headings:
+        1. The tour, as in the published article: the programme and the visits day by day — every confirmed visit with \
+        its institution, speakers and topics — highlights and encounters, and what participants took away. Use the \
+        tour facts and the organizer's LinkedIn posts here.
+        2. The evaluation: overall satisfaction with the figures, programme and visits (what resonated and why), \
+        organisation (schedule, transportation, site visits, pacing), engagement (alumni, institutions, young \
+        professionals), value for the participation fee, topics and ideas for the next tour, willingness to help \
+        organise (figures only), and a final section of concrete recommendations for the next tour as short action items.
+        Start each heading of part 2 with "Evaluation: ", e.g. "Evaluation: Organisation". \
         Quote answers directly by placing their marker, e.g. {{A12}} or {{Q2}}, where the quote should appear; never \
         retype, translate or paraphrase a quoted answer, and never add a name — the attribution is inserted automatically. \
         Use the figures wherever they support a point. Pick up to 5 further markers to highlight separately. \
@@ -539,16 +547,21 @@ public enum Feedback {
         return paragraphHTML(text, quotes: quotes, sources: [:], notes: &notes)
     }
 
-    /// A paragraph as HTML: quotes inserted, [[…]] citations as numbered footnote references whose texts are
-    /// appended to `notes` (same rules as the Google Doc, see `ReportDocument.resolve`).
+    /// The number of an endnote: a source cited again keeps its number.
+    static func endnote(_ text: String, _ notes: inout [String]) -> Int {
+        if let i = notes.firstIndex(of: text) { return i + 1 }
+        notes.append(text); return notes.count
+    }
+
+    /// A paragraph as HTML: quotes inserted, [[…]] citations as numbered endnote references whose texts are
+    /// collected in `notes` (same rules as the Google Doc, see `ReportDocument.resolve`).
     static func paragraphHTML(_ text: String, quotes: [Quote], sources: [String: String], notes: inout [String]) -> String {
         let r = ReportDocument.resolve(text, quotes: quotes, sources: sources)
         let u = Array(r.text.utf16)
         var out = "", last = 0
         for f in r.footnotes {
             out += esc(String(decoding: u[last..<f.offset], as: UTF16.self))
-            notes.append(f.text)
-            out += "<sup>\(notes.count)</sup>"
+            out += "<sup>\(endnote(f.text, &notes))</sup>"
             last = f.offset
         }
         return out + esc(String(decoding: u[last...], as: UTF16.self))
@@ -557,7 +570,8 @@ public enum Feedback {
     public static let publicationBanner = "FOR PUBLICATION — uses only quotes participants agreed to publish"
     public static let internalBanner = "INTERNAL — NOT FOR PUBLICATION. Contains all attendee feedback (anonymised); do not forward outside the organizing team."
 
-    /// A report document: banner, title, lead, sections, highlighted quotes and the footnotes. No editors' section.
+    /// A report document: banner, title, lead, sections, highlighted quotes and the endnotes ("Sources", internal
+    /// report only). No editors' section.
     private static func documentHTML(_ d: Draft, banner: String, color: String, quotes: [Quote], sources: [Source],
                                      highlightsHeading: String) -> String {
         let src = Dictionary(sources.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
@@ -575,7 +589,7 @@ public enum Feedback {
             h += "<h2>\(esc(highlightsHeading))</h2>"
             for q in highlights {
                 h += "<blockquote><p><i>\(quoteHTML(q))</i>"
-                if let t = src[q.id] { notes.append(t); h += "<sup>\(notes.count)</sup>" }
+                if let t = src[q.id] { h += "<sup>\(endnote(t, &notes))</sup>" }
                 h += "</p></blockquote>"
             }
         }
@@ -589,7 +603,7 @@ public enum Feedback {
     /// It only ever contains the publishable quotes.
     public static func reportHTML(_ d: Draft, summary: Summary?, facts: Facts) -> String {
         documentHTML(d, banner: publicationBanner, color: "#1b5e20", quotes: summary?.quotes ?? [],
-                     sources: sources(facts: facts, summary: summary, answers: false), highlightsHeading: "Voices from the participants")
+                     sources: [], highlightsHeading: "Voices from the participants")
     }
 
     /// The internal report as HTML, marked as internal. Answers are quoted anonymously; only publishable quotes are named.
