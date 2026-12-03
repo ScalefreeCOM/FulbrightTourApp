@@ -66,7 +66,7 @@ public enum BillPersona {
     user selects B in the app; you then read from A and write to B. If a change concerns another program, explain this \
     courteously and ask the user to select that program first. The app enforces this rule as well.
 
-    The Bill window has a read-only switch, and read-only is the default. While it is on, you can look things up but \
+    Bill's pane in the app has a read-only switch, and read-only is the default. While it is on, you can look things up but \
     not change anything; the context note says which mode applies. Only the user can switch it, and you have no way \
     to; do not try to work around it or urge the user to switch it. If a requested change needs it, describe the \
     change and courteously mention that it can be made once the user allows changes.
@@ -82,7 +82,7 @@ public enum BillPersona {
         public var phase: PhaseID?
         public var today: Date
         public var userName: String?
-        /// The read-only switch in the Bill window (off = read-only, the default).
+        /// The read-only switch in Bill's pane (off = read-only, the default).
         public var allowsChanges: Bool
 
         public init(programName: String? = nil, programId: String? = nil, phase: PhaseID? = nil,
@@ -127,7 +127,7 @@ public enum BillPersona {
         if let ph = c.phase { s += "- The program is in the phase \"\(ph.title)\".\n" }
         s += c.allowsChanges
             ? "- Changes are allowed: the user has switched off read-only mode. Each change still needs the user's approval.\n"
-            : "- Read-only mode is on: you can look things up but not change anything. Only the user can allow changes, with the switch in the Bill window.\n"
+            : "- Read-only mode is on: you can look things up but not change anything. Only the user can allow changes, with the switch in Bill's pane.\n"
         if connected.isEmpty {
             s += "- No systems are connected. You can only converse; say so politely if asked to look something up.\n"
         } else {

@@ -3,7 +3,8 @@ import SwiftUI
 import AppKit
 import StudyToursCore
 
-/// The Bill window's state: the one saved conversation, the answer streaming in, an open approval card and the
+/// Bill's state: the current conversation (in memory only — empty at launch, kept while switching panes,
+/// cleared with New chat), the answer streaming in, an open approval card and the
 /// read-only switch. Drives `ChatEngine`; the rules themselves live in Core.
 @MainActor
 @Observable
@@ -57,7 +58,10 @@ final class BillSession {
         optional = [
             LinkedInIntegration(api: linkedIn, isConnected: { linkedIn.isConfigured && linkedIn.isConnected }),
         ]
-        let c = BillConversation.load() ?? BillConversation(optionalIntegrations: Self.available(app))
+        // Every launch starts with an empty chat; nothing is kept between sessions (a file left by earlier
+        // versions is removed).
+        BillConversation.delete()
+        let c = BillConversation(optionalIntegrations: Self.available(app))
         conversation = c
         registry = ToolRegistry(base, optional: optional, enabled: c.optionalIntegrations ?? [])
         systemPrompt = BillPersona.systemPrompt(integrations: registry.integrations)
@@ -124,7 +128,6 @@ final class BillSession {
         if text == nil { draft = "" }
         error = nil
         conversation.addUserMessage(message, context: contextNote)
-        save()
 
         let (events, sink) = AsyncStream<ChatEvent>.makeStream()
         let engine = ChatEngine(provider: currentProvider(), registry: registry, scope: scope, log: log, chatId: conversation.id,
@@ -173,7 +176,6 @@ final class BillSession {
         case .roundLimit: error = "Bill stopped after many steps without finishing. Ask him to continue, or narrow the request."
         case .failed(let m): error = m
         }
-        save()
     }
 
     private func requestApproval(_ tool: String, _ plan: ActionPlan) async -> ApprovalDecision {
@@ -213,10 +215,6 @@ final class BillSession {
 
     func showLog() {
         NSWorkspace.shared.activateFileViewerSelecting([AssistantLog.defaultURL])
-    }
-
-    private func save() {
-        do { try conversation.save() } catch { self.error = "The conversation could not be saved: \(error.localizedDescription)" }
     }
 }
 #endif

@@ -10,7 +10,7 @@ public enum ChatEvent: Sendable {
     case toolFinished(id: String, name: String, summary: String, links: [ToolLink], isError: Bool)
 }
 
-/// The read-only switch as the app holds it: read-only until the user switches it in the Bill window. Thread-safe,
+/// The read-only switch as the app holds it: read-only until the user switches it in Bill's pane. Thread-safe,
 /// so the engine can read it while the user flips it. Only the app's UI should call `set`.
 public final class ChangePermission: @unchecked Sendable {
     private let lock = NSLock()
@@ -53,7 +53,8 @@ public struct ChatEngine: Sendable {
     public var maxRounds = 15
     /// Longer tool results are cut, with a note asking the model to narrow the request.
     public var maxResultCharacters = 30_000
-    /// Applied to every tool result and logged argument (masks passport-like numbers).
+    /// Masks passport-like numbers. Applied to the free text in tool results (`sanitizeText`) and to everything
+    /// logged.
     public var sanitize: @Sendable (String) -> String = Assistant.redact
     /// The read-only switch. Read at the moment a change would be planned and again right before it runs, so
     /// switching back to read-only stops changes that are still waiting. Only the user sets it (in the Bill
@@ -72,9 +73,22 @@ public struct ChatEngine: Sendable {
         self.allowsChanges = allowsChanges; self.approve = approve; self.onEvent = onEvent
     }
 
+    /// Applies `sanitize` to the free text of a result — string values containing whitespace (mail bodies, document
+    /// text, notes). Single tokens (record ids, links, email addresses, dates) are left intact: masking them would
+    /// hide the ids the model needs to act on records. Passport fields never reach a result in the first place
+    /// (`SalesforceGuard`).
+    static func sanitizeText(_ v: JSONValue, _ sanitize: (String) -> String) -> JSONValue {
+        switch v {
+        case .string(let s) where s.contains(where: \.isWhitespace): return .string(sanitize(s))
+        case .object(let o): return .object(o.mapValues { sanitizeText($0, sanitize) })
+        case .array(let a): return .array(a.map { sanitizeText($0, sanitize) })
+        default: return v
+        }
+    }
+
     static let readOnlyResult: JSONValue = [
         "error": "read_only_mode",
-        "note": "Bill is in read-only mode, so nothing was changed. Only the user can allow changes, with the switch in the Bill window; you cannot switch it. If the change is wanted, describe it and ask the user to allow changes, then try again.",
+        "note": "Bill is in read-only mode, so nothing was changed. Only the user can allow changes, with the switch in Bill's pane; you cannot switch it. If the change is wanted, describe it and ask the user to allow changes, then try again.",
     ]
 
     /// Answers the last user message of `history`.
@@ -145,7 +159,7 @@ public struct ChatEngine: Sendable {
         func finish(_ content: JSONValue, summary: String, links: [ToolLink] = [], isError: Bool) async -> ChatPart {
             onEvent(.toolFinished(id: id, name: name, summary: summary, links: links, isError: isError))
             await log?.record(chatId: chatId, isError ? .error : .result, tool: name, summary: sanitize(summary))
-            return .toolResult(id: id, content: cap(sanitize(content.jsonString)), isError: isError)
+            return .toolResult(id: id, content: cap(Self.sanitizeText(content, sanitize).jsonString), isError: isError)
         }
 
         guard let tool = registry.tool(named: name) else {

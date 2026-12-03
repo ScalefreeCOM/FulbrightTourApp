@@ -59,7 +59,8 @@ struct StudyToursApp: App {
                     .disabled(!state.salesforceConnected)
             }
             CommandMenu("Bill") {
-                OpenBillButton()
+                Button("Ask Bill") { state.selection = .bill; NSApp.activate(ignoringOtherApps: true) }
+                    .keyboardShortcut("b", modifiers: [.command, .shift])
             }
             CommandMenu("Tour") {
                 Button("Scan Inbox") { state.refreshInbox() }.keyboardShortcut("r")
@@ -69,13 +70,6 @@ struct StudyToursApp: App {
         }
         #endif
         #if os(macOS)
-        Window("Bill", id: "bill") {
-            BillView()
-                .environment(state)
-                .environment(bill)
-                .preferredColorScheme(.dark)
-        }
-        .defaultSize(width: 720, height: 780)
         Settings {
             SettingsView().environment(state).frame(width: 720, height: 560).preferredColorScheme(.dark)
         }
@@ -86,15 +80,12 @@ struct StudyToursApp: App {
 /// Layout: full-window artwork · glass navigation (left) · content (center) · monitoring (right) · partner footer.
 struct ContentView: View {
     @Environment(AppState.self) private var state
-    #if os(macOS)
-    @Environment(\.openWindow) private var openWindow
-    #endif
 
     var body: some View {
         ZStack {
             #if os(macOS)
             Color.clear.frame(width: 0, height: 0).onAppear {
-                if let u = Snapshot.billSnapshotURL { Snapshot.captureBill(to: u) { openWindow(id: "bill") } }
+                if let u = Snapshot.billSnapshotURL { Snapshot.captureBill(to: u) { state.selection = .bill } }
             }
             #endif
             AppBackground()
@@ -128,6 +119,12 @@ struct DetailRouter: View {
         case .phase(let p): PhaseView(phase: p)
         case .agenda: AgendaView()
         case .inbox: InboxView()
+        case .bill:
+            #if os(macOS)
+            BillView().glassPanel(cornerRadius: 22)
+            #else
+            OverviewView()
+            #endif
         case .settings: SettingsView().glassPanel(cornerRadius: 22)
         }
     }
@@ -581,7 +578,7 @@ struct WebRemoteAddress: View {
 enum Snapshot {
     static let active = CommandLine.arguments.contains("--snapshot") || CommandLine.arguments.contains("--bill-snapshot")
 
-    /// `--bill-snapshot <file.png>`: opens the Bill window, saves a picture of it and quits (no chat is sent).
+    /// `--bill-snapshot <file.png>`: shows Bill in the center pane, saves a picture of it and quits (no chat is sent).
     static var billSnapshotURL: URL? {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--bill-snapshot"), i + 1 < args.count else { return nil }
@@ -592,7 +589,7 @@ enum Snapshot {
         open()
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))
-            if let w = NSApp.windows.first(where: { $0.isVisible && ($0.title == "Bill" || ($0.identifier?.rawValue ?? "").hasPrefix("bill")) }),
+            if let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.height > 300 }),
                let v = w.contentView,
                let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
                 v.cacheDisplay(in: v.bounds, to: rep)
@@ -780,30 +777,24 @@ struct CopyProgramSheet: View {
 }
 
 #if os(macOS)
-/// Opens (or brings forward) the Bill window: menu item with ⌘⇧B.
-struct OpenBillButton: View {
-    @Environment(\.openWindow) private var openWindow
-    var body: some View {
-        Button("Ask Bill…") { openWindow(id: "bill") }.keyboardShortcut("b", modifiers: [.command, .shift])
-    }
-}
-
-/// Sidebar entry for the Bill window.
+/// Sidebar entry for Bill, shown in the center pane like the other entries (menu Bill → Ask Bill, ⇧⌘B).
 struct AskBillRow: View {
-    @Environment(\.openWindow) private var openWindow
+    @Environment(AppState.self) private var state
     var body: some View {
-        Button { openWindow(id: "bill") } label: {
+        let selected = state.selection == .bill
+        Button { state.selection = .bill } label: {
             HStack(spacing: 10) {
                 BillAvatar(size: 22)
                 Text("Ask Bill")
                 Spacer()
                 Text("⇧⌘B").font(.caption2).opacity(0.5)
             }
-            .padding(.horizontal, 12).padding(.vertical, 7)
+            .padding(.horizontal, 10).padding(.vertical, 7)
             .contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(selected ? Theme.fbMid.opacity(0.75) : .clear))
         }
         .buttonStyle(.plain)
-        .help("Open Bill, the assistant (⇧⌘B)")
+        .help("Bill, the assistant (⇧⌘B)")
     }
 }
 #endif

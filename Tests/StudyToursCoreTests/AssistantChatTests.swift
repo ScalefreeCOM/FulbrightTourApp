@@ -357,6 +357,21 @@ final class ChatEngineTests: XCTestCase {
         XCTAssertLessThan(content.count, 400)
     }
 
+    func testRecordIdsAndLinksReachTheModelIntact() async {
+        let record = AssistantTool.read("fake_record", "Record", schema: objectSchema) { _ in
+            ToolOutput(content: ["records": [["Id": "00vJz00000AbCdE1AAB", "Name": "Jane Doe",
+                                              "link": "https://example.my.salesforce.com/00vJz00000AbCdE1AAB",
+                                              "note": "Passport C01X23456 checked"]]],
+                       summary: "Queried CampaignMember — 1 record")
+        }
+        let p = ScriptedProvider([ChatTurn(parts: [call("1", "fake_record")], stop: .toolCalls)])
+        let out = await engine(p, tools: [record]).respond(system: "", history: [.user("Find")])
+        let content = results(out.messages[1])[0].content
+        XCTAssertTrue(content.contains("00vJz00000AbCdE1AAB"), "the id Bill needs to delete the record")
+        XCTAssertTrue(content.contains("salesforce.com"))
+        XCTAssertFalse(content.contains("C01X23456"), "numbers in free text are still masked")
+    }
+
     // MARK: Program scope
 
     private func createVisitsTool(runs: Recorder<ActionPlan>) -> AssistantTool {

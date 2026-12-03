@@ -25,7 +25,7 @@ struct BillAvatar: View {
     }
 }
 
-/// The Bill window: one conversation with streaming answers, tool lines, approval cards and the read-only switch.
+/// Bill in the center pane: one conversation with streaming answers, tool lines, approval cards and the read-only switch.
 struct BillView: View {
     @Environment(AppState.self) private var state
     @Environment(BillSession.self) private var bill
@@ -42,14 +42,14 @@ struct BillView: View {
             Divider()
             composer
         }
-        .frame(minWidth: 560, minHeight: 520)
-        .background(.background)
+        .foregroundStyle(.white)
         .onChange(of: state.tour.campaignId) { bill.programChanged() }
         .confirmationDialog("Start a new chat?", isPresented: $confirmNewChat) {
             Button("New chat", role: .destructive) { bill.newChat() }
         } message: {
-            Text("The current conversation will be deleted.")
+            Text("The current conversation will be cleared.")
         }
+        // Switching to another pane keeps the conversation; it is cleared at launch and with New chat.
         .onAppear { composerFocused = true }
     }
 
@@ -139,7 +139,7 @@ struct BillView: View {
             if !bill.isConfigured {
                 HStack {
                     Text("Bill needs a \(bill.providerName) API key.").foregroundStyle(.secondary)
-                    SettingsLink { Text("Open Settings") }
+                    Button("Open Settings") { state.selection = .settings }
                 }
                 .font(.callout)
             }
@@ -178,7 +178,7 @@ private struct EmptyChat: View {
             BillAvatar(size: 96)
             Text(BillPersona.greeting()).font(.title3).multilineTextAlignment(.center)
             if bill.programName == nil {
-                Text("Select a program in the main window so that Bill knows which tour you mean.")
+                Text("Select a program in the sidebar so that Bill knows which tour you mean.")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             FlowChips(items: bill.suggestedPrompts, action: send)

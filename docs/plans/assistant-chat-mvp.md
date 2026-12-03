@@ -21,7 +21,7 @@ It is built so that further services can be added as integrations without changi
 - A "copy host visits" tool that applies the existing `ProgramCopy` rules, because doing that through raw record
   creates would skip the field exclusions and date shift.
 - An integration interface so new services only add tools.
-- A Bill window with one conversation and a "New chat" button. The conversation is saved and restored after a restart; "New chat" replaces it (no list of older chats).
+- Bill in the main window's center pane ("Ask Bill" in the sidebar), with one conversation and a "New chat" button. The conversation is kept in memory only: it is empty at every launch and stays while the user switches to other panes; "New chat" clears it (no list of older chats).
 - Streaming answers (text appears as it is written).
 - Suggested prompts on an empty chat.
 - A local JSONL log of every tool call and every approved/rejected change.
@@ -51,7 +51,7 @@ into a *new* program; there is no assistant UI or second window.
 ## Architecture
 
 ```
-Bill window (Window scene)
+Bill pane (center pane of the main window, SidebarItem.bill)
  └─ ChatSession  (@Observable, @MainActor: transcript, streaming text, pending approval, running task)
                      │
                      ▼
@@ -154,7 +154,10 @@ key to Settings and `TeamKeys`. The engine, window, approval card and log don't 
 1. The session appends the user message and, if the situation changed, a context message; the engine sends the
    conversation with the fixed system prompt and the fixed tool list.
 2. For each tool call:
-   - **read** → run, then send the result back (redacted, capped at about 30 KB, with a "truncated" flag).
+   - **read** → run, then send the result back (capped at about 30 KB, with a "truncated" flag). Passport-like
+     numbers are masked with `Assistant.redact` in free text only (string values containing spaces, such as mail
+     bodies and documents); single values like record ids, links, email addresses and dates stay intact, because
+     masking them hid the ids Bill needs to update or delete records.
    - **write** → `plan(args)` → the session shows the approval card and waits → Approve runs `run(args, plan)`,
      Reject returns `{"status":"rejected_by_user"}`.
    - Errors (bad arguments, Salesforce errors) go back to Claude as `isError` results so it can correct itself.
@@ -193,7 +196,7 @@ engine. It sets out that Bill:
 - keeps answers concise and factual, asks when something is unclear, and declines politely what he may not do
   (passport data, changes outside the selected program, changes in read-only mode).
 
-The same voice applies to the app's own text in the Bill window: the empty-chat greeting ("Good morning. How may I be
+The same voice applies to the app's own text in Bill's pane: the empty-chat greeting ("Good morning. How may I be
 of service to the delegation today?"), suggested prompts ("Kindly list the host visits that are still awaiting
 confirmation"), and approval card titles ("May I proceed to update 3 host visits?"). Buttons stay plain ("Approve",
 "Reject", "Stop") so they are quick to read.
@@ -203,7 +206,7 @@ check the length on real questions during the end-to-end test and tune the perso
 
 ### 3c. Read-only switch
 
-The Bill window has a switch "Allow changes", **off (read-only) whenever the app starts**. Only the user can turn it
+Bill's pane has a switch "Allow changes", **off (read-only) whenever the app starts**. Only the user can turn it
 on; there is no tool for it, and Bill is told he cannot switch it and must not urge the user to.
 
 - `ChatEngine.allowsChanges` is read when a write tool is called: in read-only mode the call is answered with
@@ -353,22 +356,21 @@ LinkedIn (`linkedin`, `LinkedInIntegration.swift`, `LinkedInClient.swift`) — *
 - Read-only; no program scope needed. Messages, contacts, connections, account, security, ads and search domains
   are not available to Bill. `LinkedInClient` itself can read any domain for the later uses.
 
-### 7. Bill window (app target)
+### 7. Bill pane (app target)
 
-- New scene in `StudyToursApp`: `Window("Bill", id: "bill")`, opened from "Ask Bill" in the sidebar and the
-  Bill menu (⇧⌘B). It shares the existing `AppState` (clients, selected program). macOS only for now; the iPad app
-  compiles without it.
+- Shown in the center pane of the main window like the other sidebar entries (`SidebarItem.bill`), opened from
+  "Ask Bill" in the sidebar and the Bill menu (⇧⌘B). It shares the existing `AppState` (clients, selected program).
+  macOS only for now; the iPad app compiles without it. (It started as a separate window; it moved into the main
+  window so that it looks and works like the other screens.)
 - `BillSession` (app) drives `ChatEngine`; `BillConversation` (Core, unit-tested) holds the messages, context notes,
   tool lines and the file. Events of a conversation replaced by New chat are dropped.
-- One `ChatSession`, no tabs. **New chat** (⌘N in the window) asks for confirmation, then replaces the conversation.
+- One `ChatSession`, no tabs. **New chat** (⋯ menu, ⌘N) asks for confirmation, then replaces the conversation.
   The header shows Bill's avatar (`Resources/Bill/bill-avatar.svg`) and the program the chat is about; it follows the
-  program selected in the main window.
-- **One saved conversation:** after each completed turn the transcript is written to
-  `~/Library/Application Support/FulbrightStudyTours/bill-chat.json` and restored on launch, so the user can carry on
-  where they left off. A restored chat is sent to Claude unchanged (no trimming, which would invalidate Claude's saved
-  reasoning; the context window is 1M tokens, and "New chat" starts fresh). An approval that was still open when the app quit is shown as
-  "not run". Tool results in it are already redacted by the engine; the file is written with
-  permissions 0600. New chat deletes the file.
+  program selected in the sidebar.
+- **No history between sessions:** the conversation lives in memory only. Bill starts with an empty chat at every
+  launch; switching to another pane keeps it (an answer in progress keeps running), and New chat clears it. No
+  transcript is written to disk; a `bill-chat.json` left by earlier versions is deleted at launch. The audit log
+  (section 8) is unaffected. `BillConversation` keeps its file functions (tested) in case saving comes back.
 - Chat view, ChatGPT-style: Markdown messages, the answer streaming in as it is written, a collapsible line per tool
   call ("Queried Opportunity — 12 records"), the approval card (title, change table, warnings, Approve / Reject), links
   to records and files, a Stop button, and the chat's token total.
@@ -399,7 +401,7 @@ LinkedIn (`linkedin`, `LinkedInIntegration.swift`, `LinkedInClient.swift`) — *
 | 3 | Salesforce integration: describe, query, create/update/delete with plans, sensitive-field guard + tests | 1.5–2 d |
 | 4 | `copyHostVisits` refactor + copy tool + `ProgramCopy` tests | 1 d |
 | 5 | Google Drive, Gmail and PandaDoc integrations, read-only switch | 1.5 d |
-| 6 | Bill window: chat view with streaming, approval card, suggested prompts, saved conversation, avatar, menu/shortcuts | 2.5 d |
+| 6 | Bill window: chat view with streaming, approval card, suggested prompts, conversation, avatar, menu/shortcuts | 2.5 d |
 | 7 | End-to-end test in the Fulbright org and team Drive, fix-ups | 1 d |
 
 About **10 working days**. After step 1, steps 2, 3+4, 5 and 6 can be done in parallel.
@@ -412,7 +414,7 @@ About **10 working days**. After step 1, steps 2, 3+4, 5 and 6 can be done in pa
   alias/relationship path like `Lead.Passport_Number__c`, `FIELDS(ALL)`), auto `LIMIT`, plan old → new values.
 - `ProgramCopyTests`: duplicate skip and date shift; existing cases unchanged.
 - Manual in the Fulbright org (never the scalefree alias): queries, one update approved and one rejected, a delete
-  of a test record, copying host visits between two test programs, creating a Doc, Stop during a streaming answer, quit and relaunch (chat restored),
+  of a test record, copying host visits between two test programs, creating a Doc, Stop during a streaming answer, quit and relaunch, and closing the window (chat empty),
   New chat, and the log contents.
 
 ## Later
