@@ -90,7 +90,8 @@ public enum ReportDocument {
     /// The article as blocks. Title, lead and classification are included only when the template has no
     /// placeholder for them.
     public static func blocks(_ d: Feedback.Draft, quotes: [Feedback.Quote], highlightsHeading: String,
-                              classification: String, templateText: String, sources: [Feedback.Source] = []) -> [Block] {
+                              classification: String, templateText: String, sources: [Feedback.Source] = [],
+                              photosMarker: Bool = false) -> [Block] {
         let src = Dictionary(sources.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
         var b: [Block] = []
         if !templateText.contains("{{classification}}") { b.append(Block(style: .classification, text: classification)) }
@@ -116,6 +117,8 @@ public enum ReportDocument {
                                footnotes: src[q.id].map { [Footnote(offset: text.utf16.count, text: $0)] } ?? []))
             }
         }
+        // where the report photos go (replaced by them afterwards, see ReportPhotos)
+        if photosMarker { b.append(Block(style: .paragraph, text: ReportPhotos.marker)) }
         return endnotes(b)
     }
 

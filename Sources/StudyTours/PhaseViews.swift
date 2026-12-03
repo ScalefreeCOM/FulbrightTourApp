@@ -20,7 +20,7 @@ struct OverviewView: View {
                         HStack {
                             Image(systemName: p.systemImage).frame(width: 22).foregroundStyle(Theme.skyOnDark)
                             Text(p.title).frame(width: 230, alignment: .leading)
-                            Text("\(s.formatted(df)) – \(e.formatted(df))").font(.caption).foregroundStyle(.secondary).frame(width: 190, alignment: .leading)
+                            Text("\(s.formatted(df)) – \(e.formatted(df))").font(.caption).foregroundStyle(Theme.textSecondary).frame(width: 190, alignment: .leading)
                             ProgressView(value: tour.progress(p)).tint(Theme.fbCyan)
                         }
                         .contentShape(Rectangle())
@@ -33,7 +33,7 @@ struct OverviewView: View {
                         let upcoming = tour.tasks.filter { !$0.done }
                             .filter { let d = tour.dueDate($0); return d >= Calendar.current.startOfDay(for: Date()) && d <= Date().addingTimeInterval(14 * 86400) }
                             .sorted { tour.dueDate($0) < tour.dueDate($1) }
-                        if upcoming.isEmpty { Text("Nothing due.").foregroundStyle(.secondary) }
+                        if upcoming.isEmpty { Text("Nothing due.").foregroundStyle(Theme.textSecondary) }
                         ForEach(upcoming) { t in
                             HStack { Text(tour.dueDate(t).formatted(df)).font(.caption).frame(width: 90, alignment: .leading); Text(t.title) }
                         }
@@ -91,7 +91,7 @@ struct TaskChecklist: View {
         Card(title: "Checklist") {
             if state.checklistInSalesforce && state.tour.tasks.isEmpty {
                 HStack {
-                    Text("This program has no checklist yet.").foregroundStyle(.secondary)
+                    Text("This program has no checklist yet.").foregroundStyle(Theme.textSecondary)
                     Spacer()
                     Button("Create default checklist") { state.createDefaultChecklistAction() }.glassButton()
                 }
@@ -123,13 +123,13 @@ struct TaskChecklist: View {
                 }
             }
             HStack {
-                TextField("Add task…", text: $newTitle).onSubmit(add)
+                TextField("Add task…", text: $newTitle, prompt: Text("Add task…").foregroundStyle(Theme.textTertiary)).onSubmit(add)
                 Button("Add", action: add).disabled(newTitle.isEmpty)
             }
             if !state.checklistInSalesforce {
                 Text(state.tour.campaignId.isEmpty ? "Local checklist — select a program to work with the team's shared checklist."
                      : "Local checklist — the checklist phase field is not deployed in the database yet.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
             }
         }
     }
@@ -165,7 +165,7 @@ struct SetupTools: View {
                 if !state.tour.campaignId.isEmpty, let u = state.salesforce.recordURL(state.tour.campaignId) { Link("Open in the database", destination: u) }
             }
             Text("Name, dates, city, Drive folder and agenda are fields of the program; the checklist is stored as Tasks and the host visits as Opportunities — the whole team works on the same data. Status: \(state.syncStatus)")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             if !state.storageMissingFields.isEmpty {
                 HStack {
                     Label("Missing in Salesforce: \(state.storageMissingFields.joined(separator: ", "))",
@@ -177,16 +177,16 @@ struct SetupTools: View {
             if !state.tour.programs.isEmpty {
                 Text("Additional programs").font(.subheadline.bold())
                 ForEach(state.tour.programs) { p in
-                    HStack { Text(p.name); Text(p.purpose).font(.caption).foregroundStyle(.secondary)
+                    HStack { Text(p.name); Text(p.purpose).font(.caption).foregroundStyle(Theme.textSecondary)
                         Spacer()
                         if let u = state.salesforce.recordURL(p.id) { Link("Open", destination: u) } }
                 }
             }
-            if !state.salesforceConnected { Text("Connect the database in Settings first.").font(.caption).foregroundStyle(.secondary) }
+            if !state.salesforceConnected { Text("Connect the database in Settings first.").font(.caption).foregroundStyle(Theme.textSecondary) }
         }
         Card(title: "Google Drive") {
             Text("Each study tour has its own folder in the shared study tours folder, named like the program, with a copy of the agenda template. Both links are stored on the program.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             HStack {
                 if state.tour.driveFolderId.isEmpty { Text("No folder yet") }
                 else if let u = URL(string: DriveStructure.folderURL(state.tour.driveFolderId)) { Link("Open tour folder", destination: u) }
@@ -209,7 +209,7 @@ struct HostsTools: View {
         Card(title: "Host institutions (Opportunities on this program)") {
             HStack {
                 Text("Stages: Qualification = identified · Needs Analysis = letter sent · Proposal/Negotiation = in discussion · Closed Won = confirmed · Closed Lost = declined")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
                 Spacer()
                 Button("Reload") { state.loadHostVisits() }.disabled(!state.salesforceConnected || state.tour.campaignId.isEmpty)
                 Button("Add confirmed visits to agenda") { state.addVisitsToAgenda() }
@@ -218,19 +218,19 @@ struct HostsTools: View {
             }
             if state.hostVisits.isEmpty {
                 Text(state.tour.campaignId.isEmpty ? "Select the program first." : "No host visits linked to this program yet — create them in the database (with this program selected on the visit).")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
             ForEach(state.hostVisits) { v in
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(v.organization.isEmpty ? v.name : v.organization).bold()
                         Text(v.visitStart.map { $0.formatted(date: .abbreviated, time: .shortened) + (v.visitEnd.map { " – " + $0.formatted(date: .omitted, time: .shortened) } ?? "") } ?? "Visit time not set")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Theme.textSecondary)
                         Label(v.location.isEmpty ? "No address — set Visit Location or the organization's address" : v.location, systemImage: "mappin.and.ellipse")
-                            .font(.caption).foregroundStyle(v.location.isEmpty ? Theme.warnOnDark : .secondary)
+                            .font(.caption).foregroundStyle(v.location.isEmpty ? Theme.warnOnDark : Theme.textSecondary)
                         Label(v.speakers.isEmpty ? "No speakers — link the VIP contacts to the visit as contact roles" : v.speakers.joined(separator: " · "),
                               systemImage: "person.wave.2")
-                            .font(.caption).foregroundStyle(v.speakers.isEmpty ? Theme.warnOnDark : .secondary)
+                            .font(.caption).foregroundStyle(v.speakers.isEmpty ? Theme.warnOnDark : Theme.textSecondary)
                         ForEach(v.documents) { f in
                             if let u = state.salesforce.recordURL(f.documentId) {
                                 Link(destination: u) { Label("\(f.title).\(f.fileExtension)", systemImage: "doc") }.font(.caption)
@@ -240,7 +240,7 @@ struct HostsTools: View {
                     }
                     Spacer()
                     Text(v.statusLabel).font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 2)
-                        .background((v.isConfirmed ? Color.green : v.isDeclined ? Theme.usRed : Theme.fbMid).opacity(0.75), in: Capsule())
+                        .background((v.isConfirmed ? Theme.okFill : v.isDeclined ? Theme.usRed : Theme.fbMid).opacity(0.75), in: Capsule())
                     if let u = state.salesforce.recordURL(v.id) { Link("Open", destination: u).font(.caption) }
                 }
             }
@@ -305,14 +305,14 @@ struct RegistrationTools: View {
                 Button("Load members") { state.loadParticipants() }.disabled(!state.salesforceConnected)
                 Button("Run cleansing & passport check") { state.runCleansing() }.disabled(state.participants.isEmpty)
                 Spacer()
-                Text("\(state.participants.count) members").foregroundStyle(.secondary)
+                Text("\(state.participants.count) members").foregroundStyle(Theme.textSecondary)
             }
             Text("Member data, including passport fields, is held in memory only and never saved on this Mac.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
         }
         if let report = state.report {
             Card(title: "Proposed corrections (\(report.changes.count))") {
-                if report.changes.isEmpty { Text("No formatting issues found.").foregroundStyle(.secondary) }
+                if report.changes.isEmpty { Text("No formatting issues found.").foregroundStyle(Theme.textSecondary) }
                 else {
                     HStack {
                         Button("Select all") { state.selectedChanges = Set(report.changes.map(\.id)) }
@@ -335,18 +335,18 @@ struct RegistrationTools: View {
                         TableColumn("Field") { Text($0.field.label) }
                         TableColumn("Current") { c in Text(c.field.isPassportData && c.field == .passportNumber ? mask(c.oldValue) : c.oldValue) }
                         TableColumn("New") { c in Text(c.field == .passportNumber ? mask(c.newValue) : c.newValue).foregroundStyle(Theme.skyOnDark) }
-                        TableColumn("Why") { Text($0.reason).foregroundStyle(.secondary) }
+                        TableColumn("Why") { Text($0.reason).foregroundStyle(Theme.textSecondary) }
                     }
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 220)
                 }
             }
             Card(title: "Issues (\(report.issues.count))") {
-                if report.issues.isEmpty { Label("No issues — ready for host submissions.", systemImage: "checkmark.seal").foregroundStyle(.green) }
+                if report.issues.isEmpty { Label("No issues — ready for host submissions.", systemImage: "checkmark.seal").foregroundStyle(Theme.okOnDark) }
                 ForEach(report.issues) { issue in
                     HStack(alignment: .top) {
                         Image(systemName: issue.severity == .error ? "xmark.octagon.fill" : issue.severity == .warning ? "exclamationmark.triangle.fill" : "info.circle")
-                            .foregroundStyle(issue.severity == .error ? Theme.alertOnDark : issue.severity == .warning ? Theme.warnOnDark : .secondary)
+                            .foregroundStyle(issue.severity == .error ? Theme.alertOnDark : issue.severity == .warning ? Theme.warnOnDark : Theme.textSecondary)
                         Text(issue.participantName).bold().frame(width: 170, alignment: .leading)
                         Text(issue.message)
                         Spacer()
@@ -373,14 +373,14 @@ struct IDDocumentMails: View {
         let open = problems.filter { !state.passportRequestSent.contains($0.member.id) }
         Card(title: "ID documents — \(problems.count) of \(state.participants.count) attendees need an update") {
             Text("Documents must be complete and valid until at least one week after the last day of the program. The update request explains that the institutions require the details, lists only what kind of problem there is (no numbers or dates) and links to the update form.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             ForEach(problems, id: \.member.id) { entry in
                 HStack {
                     Text(entry.member.displayName).bold().frame(width: 170, alignment: .leading)
-                    Text(summary(entry.problems)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(summary(entry.problems)).foregroundStyle(Theme.textSecondary).lineLimit(2)
                     Spacer()
                     if state.passportRequestSent.contains(entry.member.id) {
-                        Label("Requested", systemImage: "checkmark").font(.caption).foregroundStyle(.green)
+                        Label("Requested", systemImage: "checkmark").font(.caption).foregroundStyle(Theme.okOnDark)
                     } else {
                         Button("Ask for update") { state.requestPassportUpdates([entry.member.id]) }
                             .disabled(!EmailRules.isValid(entry.member[.email]) || !state.googleConnected)
@@ -431,7 +431,7 @@ struct SubmissionTools: View {
         FeedbackFormCard()
         Card(title: "Attendee lists for host organizations") {
             Text("For each confirmed visit: the host's Excel form attached to the Opportunity is filled with the attending members, reviewed here and sent via Gmail to the Opportunity's “Attendee List Recipient”. The AI only sees the form's headers — never member data.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             HStack {
                 Text("\(state.participants.count) attending members loaded").font(.caption)
                 Spacer()
@@ -444,7 +444,7 @@ struct SubmissionTools: View {
         #else
         Card(title: "Host forms") {
             Label("Filling and sending the hosts' Excel forms is done in the Mac app.", systemImage: "desktopcomputer")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
         }
         #endif
         Card(title: "Logistics headcount") {
@@ -472,7 +472,7 @@ struct HostListCard: View {
                 if let s = visit.visitStart { Text("Visit \(s.formatted(date: .abbreviated, time: .shortened))").font(.caption) }
                 if let d = visit.listDeadline {
                     Text("List due \(d.formatted(date: .abbreviated, time: .omitted))").font(.caption.bold())
-                        .foregroundStyle(d < Date() && draft?.sentAt == nil ? Theme.alertOnDark : .secondary)
+                        .foregroundStyle(d < Date() && draft?.sentAt == nil ? Theme.alertOnDark : Theme.textSecondary)
                 }
                 Spacer()
                 if let u = state.salesforce.recordURL(visit.id) { Link("Opportunity", destination: u).font(.caption) }
@@ -489,7 +489,7 @@ struct HostListCard: View {
             if let d = draft {
                 Divider()
                 Text("Form “\(d.file.title)” · sheet “\(d.template.sheetName)” · header row \(d.mapping.headerRow), \(d.participantCount) members from row \(d.mapping.firstDataRow) · columns mapped by \(d.mappingSource)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
                 ForEach(d.mapping.columns) { c in
                     HStack {
                         Text(c.column).font(.caption.monospaced()).frame(width: 26, alignment: .leading)
@@ -505,7 +505,7 @@ struct HostListCard: View {
                         if let p = state.participants.sorted(by: { $0[.lastName] < $1[.lastName] }).first {
                             let sample = XLSXTemplate.cellText(c, participant: p, index: 1, dateFormat: d.mapping.dateFormat)
                             Text(c.source == .field(.passportNumber) && !showIds ? String(repeating: "•", count: max(0, sample.count - 3)) + sample.suffix(3) : sample)
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
                         }
                     }
                 }
@@ -519,7 +519,7 @@ struct HostListCard: View {
                 TextEditor(text: Binding(get: { d.body }, set: { state.hostListDrafts[visit.id]?.body = $0 }))
                     .frame(height: 140).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
                 HStack {
-                    if let sent = d.sentAt { Label("Sent \(sent.formatted(date: .abbreviated, time: .shortened))", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    if let sent = d.sentAt { Label("Sent \(sent.formatted(date: .abbreviated, time: .shortened))", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.okOnDark) }
                     Spacer()
                     Button("Send to \(visit.recipientName.isEmpty ? "recipient" : visit.recipientName)") { confirmSend = true }
                         .glassButton(prominent: true)
@@ -540,15 +540,15 @@ struct TourDayTools: View {
     @Environment(AppState.self) private var state
     var body: some View {
         Card(title: "Lists for the road") {
-            Text("Attendance sheet per day for the attending members — loaded from the database if needed.").font(.caption).foregroundStyle(.secondary)
+            Text("Attendance sheet per day for the attending members — loaded from the database if needed.").font(.caption).foregroundStyle(Theme.textSecondary)
             Button("Export attendance list") { state.exportTourLists() }
                 .disabled(!state.salesforceConnected || state.tour.campaignId.isEmpty)
                 .help(state.tour.campaignId.isEmpty ? "Select the tour's program first" : "Choose where to save the Excel file")
         }
         Card(title: "Today") {
             let today = state.tour.agenda.filter { Calendar.current.isDateInToday($0.start) }
-            if today.isEmpty { Text("No agenda items today.").foregroundStyle(.secondary) }
-            ForEach(today) { i in HStack { Text(i.start.formatted(date: .omitted, time: .shortened)).frame(width: 60); Text(i.title).bold(); Text(i.location).foregroundStyle(.secondary) } }
+            if today.isEmpty { Text("No agenda items today.").foregroundStyle(Theme.textSecondary) }
+            ForEach(today) { i in HStack { Text(i.start.formatted(date: .omitted, time: .shortened)).frame(width: 60); Text(i.title).bold(); Text(i.location).foregroundStyle(Theme.textSecondary) } }
             Button("Post today's plan to the team chat…") {
                 let lines = today.map { "• \($0.start.formatted(date: .omitted, time: .shortened)) \($0.title) – \($0.location)" }
                 state.shareToTeam("*\(state.tour.name) – today*\n" + lines.joined(separator: "\n"))
@@ -569,20 +569,20 @@ struct LinkedInPostsCard: View {
     var body: some View {
         Card(title: "LinkedIn posts") {
             Text("Your posts during the tour, and posts from a week before to two months after it that mention the city, Fulbright, the study tour or a confirmed host. The reports use them as a source.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             HStack {
                 Button(state.tourPostsFor == state.tour.campaignId ? "Reload posts" : "Load posts") { state.loadTourPosts() }
                     .disabled(!state.linkedInConnected || state.busy != nil)
-                if !state.linkedInConnected { Text("Connect LinkedIn in Settings first.").font(.caption).foregroundStyle(.secondary) }
+                if !state.linkedInConnected { Text("Connect LinkedIn in Settings first.").font(.caption).foregroundStyle(Theme.textSecondary) }
             }
             if state.tourPostsFor == state.tour.campaignId {
-                if state.tourPosts.isEmpty { Text("No posts about this tour found.").foregroundStyle(.secondary) }
+                if state.tourPosts.isEmpty { Text("No posts about this tour found.").foregroundStyle(Theme.textSecondary) }
                 ForEach(Array(LinkedInPosts.byDay(state.tourPosts, start: state.tour.startDate, end: state.tour.endDate).enumerated()), id: \.offset) { _, group in
                     Text(group.label).font(.callout.bold()).padding(.top, 4)
                     ForEach(Array(group.posts.enumerated()), id: \.offset) { _, post in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
-                                if let d = post.date { Text(d.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
+                                if let d = post.date { Text(d.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(Theme.textSecondary) }
                                 Spacer()
                                 if let l = post.link, let u = URL(string: l) { Link("Open post", destination: u).font(.caption) }
                             }
@@ -618,7 +618,7 @@ struct WrapUpTools: View {
         if state.isSalesforceAdmin { OrgWideScrub() }
         Card(title: "Scrub passport data — this program") {
             Text("Clears the personal data below on every member of this tour's program (\(state.tour.campaignName)) in the database — whatever their attendance status, including cancelled — and deletes every exported list (on this Mac and in Google Drive). Each step is written to the audit log below.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(Theme.textSecondary)
             Text("Fields: " + ParticipantField.defaultScrub.map(\.label).joined(separator: ", "))
                 .font(.callout.bold())
             HStack {
@@ -639,9 +639,9 @@ struct WrapUpTools: View {
             Button("Delete files", role: .destructive) { state.deleteExports() }
         }
         Card(title: "Data-protection audit log") {
-            if state.tour.scrubLog.isEmpty { Text("Nothing deleted yet.").foregroundStyle(.secondary) }
+            if state.tour.scrubLog.isEmpty { Text("Nothing deleted yet.").foregroundStyle(Theme.textSecondary) }
             ForEach(state.tour.scrubLog) { e in
-                HStack { Text(e.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).frame(width: 150, alignment: .leading); Text(e.action).bold(); Text("(\(e.count))"); Text(e.detail).foregroundStyle(.secondary) }
+                HStack { Text(e.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).frame(width: 150, alignment: .leading); Text(e.action).bold(); Text("(\(e.count))"); Text(e.detail).foregroundStyle(Theme.textSecondary) }
             }
         }
     }
@@ -654,7 +654,7 @@ struct FollowUpCampaignsCard: View {
     var body: some View {
         Card(title: "Campaigns for the follow-up emails") {
             Text("Each campaign is created under this tour's program (\(state.tour.campaignName.isEmpty ? "not selected" : state.tour.campaignName)) and used to send a campaign email. Clicking again adds people who were added since; nobody is emailed by the app.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             row(.thankYou, detail: "Everyone on the host visits — contact roles of the opportunities and the attendee-list recipients (declined visits left out). Not the tour members.")
             Divider()
             row(.survey, detail: "The program members attending the tour — to send them the feedback survey. Adjust the feedback form to this tour before the email goes out.")
@@ -669,7 +669,7 @@ struct FollowUpCampaignsCard: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind.title).bold()
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.caption).foregroundStyle(Theme.textSecondary)
                 if let p = state.followUpCampaign(kind) {
                     HStack {
                         Label(p.name, systemImage: "checkmark.circle").font(.caption)
@@ -696,7 +696,7 @@ struct OrgWideScrub: View {
         Card(title: "Administrator: delete passport data across the whole database") {
             Label("Visible because you are a database administrator (“Modify All Data”).", systemImage: "person.badge.key").font(.caption)
             Text("Clears \(fields.map(\.label).sorted().joined(separator: ", ")) on **every member in the database**, regardless of program. Converted members are read-only in the database and will be reported, not changed.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(Theme.textSecondary)
             HStack {
                 TextField("Type \(phrase) to confirm", text: $confirmText)
                 Button("Delete org-wide") { state.scrubOrgWide(); confirmText = "" }
@@ -716,7 +716,7 @@ struct KnowledgeBaseCard: View {
     var body: some View {
         Card(title: "Knowledge base for the email assistant") {
             Text("Confirmed facts (meeting points, dress code, documents, costs …) the assistant may use when answering attendees. By default all programs share one document; a program can point to its own.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             HStack {
                 if let u = URL(string: state.knowledgeBaseURL) { Link("Open knowledge base document", destination: u) }
                 if state.knowledgeBaseURL != KnowledgeBase.defaultURL { Text("program-specific").font(.caption2).padding(3).background(.quaternary, in: Capsule()) }
@@ -732,7 +732,7 @@ struct KnowledgeBaseCard: View {
                     Button("Save to program") { state.setKnowledgeBase(url: url); editing = false }
                 }
             }
-            Text(state.knowledgeBaseStatus).font(.caption).foregroundStyle(.secondary)
+            Text(state.knowledgeBaseStatus).font(.caption).foregroundStyle(Theme.textSecondary)
         }
         .task(id: state.tour.campaignId) { _ = await state.knowledgeBaseText() }
     }
@@ -747,7 +747,7 @@ struct FeedbackFormCard: View {
     var body: some View {
         Card(title: "Feedback form") {
             Text("Each tour gets its own copy of the feedback form template in the tour folder — or choose an existing form below; the link is saved on the program in the database. Quotes are only used from attendees who agreed in the form to be quoted.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             if state.tour.feedbackFormId.isEmpty {
                 HStack {
                     Button("Create feedback form") { state.createFeedbackForm() }
@@ -758,11 +758,11 @@ struct FeedbackFormCard: View {
                 if state.feedbackFormTemplateId.isEmpty {
                     HStack {
                         Label("No feedback form template chosen yet.", systemImage: "exclamationmark.triangle")
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.caption).foregroundStyle(Theme.warnOnDark)
                         Button("Choose in Settings…") { state.selection = .settings }.font(.caption)
                     }
                 } else if state.tour.driveFolderId.isEmpty {
-                    Text("Create the tour folder first (Setup phase).").font(.caption).foregroundStyle(.secondary)
+                    Text("Create the tour folder first (Setup phase).").font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             } else {
                 let loaded = state.feedbackLoadedFor == state.tour.feedbackFormId
@@ -770,14 +770,14 @@ struct FeedbackFormCard: View {
                 if noResponses {
                     Label("Before sending: check the form. The app fills in the tour's details ({{city}}, {{tour}}, {{dates}} …) and one row or question per confirmed visit ({{visits}}, {{visit}}) — everything else is the template's text. Fill in again after more visits are confirmed.",
                           systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        .font(.callout).foregroundStyle(Theme.warnOnDark).fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Button("Fill tour into form") { state.updateFeedbackFormFromTour() }
                             .disabled(!state.googleConnected || state.busy != nil)
                             .help("Replaces the placeholders and the lists of visits and sessions — only while the form has no responses")
                         if let p = state.lastFormFill {
                             Text((p.filled + p.waiting.map { "open: \($0)" }).joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                .font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(2)
                         }
                         Spacer()
                     }
@@ -818,7 +818,7 @@ struct FeedbackSummaryView: View {
                 Label("Consent question: “\(c.title)”", systemImage: "checkmark.shield").font(.caption)
             } else {
                 Label("No consent question found — no quotes will be used. Check the question's wording or set feedbackConsentKeywords in the config file.",
-                      systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                      systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.warnOnDark)
             }
             if let n = summary.roles.name { Label("Name question: “\(n.title)”", systemImage: "person").font(.caption) }
             if !summary.roles.quoteSources.isEmpty {
@@ -837,7 +837,7 @@ struct FeedbackSummaryView: View {
                     ForEach(summary.quotes) { q in
                         VStack(alignment: .leading, spacing: 2) {
                             Text("“\(q.text)”").font(.callout).italic().textSelection(.enabled)
-                            Text("— \(q.attribution ?? "anonymous") · \(q.question)").font(.caption).foregroundStyle(.secondary)
+                            Text("— \(q.attribution ?? "anonymous") · \(q.question)").font(.caption).foregroundStyle(Theme.textSecondary)
                         }.padding(.vertical, 2)
                     }
                 }.font(.caption)
@@ -853,10 +853,10 @@ struct ReportCard: View {
     var body: some View {
         Card(title: "Report for the association") {
             Text("Two Google Docs from the report template, saved in the tour folder and linked on the program. **For publication** (Report External): an article about the tour — programme, visits, speakers, encounters — with only the quotes attendees agreed to publish, with their names; no figures. **Internal** (Report Internal): the same account of the tour, extended with the evaluation — figures, every answer in the form quoted anonymously, criticism and recommendations — with the sources as endnotes. Not for publication.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             let blocked = !state.ai.isConfigured || !state.googleConnected || state.tour.driveFolderId.isEmpty
             Button("Draft report for publication") { state.draftReport() }
-                .buttonStyle(.borderedProminent).disabled(blocked)
+                .buttonStyle(.borderedProminent).tint(Theme.fbBlue).disabled(blocked)
             LinkedFileRow(kind: .report)
             Divider()
             Button("Draft internal report") { state.draftInternalReport() }
@@ -864,9 +864,9 @@ struct ReportCard: View {
                 .help(state.tour.feedbackFormId.isEmpty ? "Needs the tour's feedback form" : "Drafts the internal report and links it on the program")
             LinkedFileRow(kind: .internalReport)
             Text("Drafted with \(state.settings.aiProvider.rawValue). Only visits that are Closed Won in the database are used. The internal report sends every free-text answer (without names or emails) to the AI; both send your LinkedIn posts about the tour if LinkedIn is connected.")
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.caption2).foregroundStyle(Theme.textSecondary)
             if state.tour.feedbackFormId.isEmpty {
-                Text("No feedback form for this tour — the report for publication will be written without feedback and quotes; the internal report needs the form.").font(.caption).foregroundStyle(.secondary)
+                Text("No feedback form for this tour — the report for publication will be written without feedback and quotes; the internal report needs the form.").font(.caption).foregroundStyle(Theme.textSecondary)
             }
         }
     }
@@ -893,7 +893,7 @@ struct LinkedFileRow: View {
                 if !id.isEmpty, let u = URL(string: kind.url(id)) {
                     Link("Open", destination: u)
                 } else {
-                    Text("not linked").font(.caption).foregroundStyle(.secondary)
+                    Text("not linked").font(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
                 Button(id.isEmpty ? "Choose from recent files…" : "Change…") { choosing = true }
@@ -906,7 +906,7 @@ struct LinkedFileRow: View {
             }
             if notDeployed {
                 Text("The field \(field) is not deployed yet — deploy the metadata package (salesforce/deploy.sh).")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(Theme.warnOnDark)
             }
         }
         .sheet(isPresented: $choosing) { DriveFilePicker(kind: kind) }
@@ -934,7 +934,7 @@ struct DriveFilePicker: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(heading ?? "Link \(kind.title.lowercased())").font(.title2.bold())
             Text(explanation ?? "Recently used \(kind == .feedbackForm ? "Google Forms" : kind == .feedbackResponses ? "Google Sheets" : "Google Docs") of your Google account, newest first. The link is saved on the program “\(state.tour.name)” for the whole team.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             TextField("Search by name", text: $query).textFieldStyle(.roundedBorder)
             ZStack {
                 List(files, selection: $selection) { f in
@@ -942,7 +942,7 @@ struct DriveFilePicker: View {
                         Text(f.name).lineLimit(1)
                         Text([f.owner, (f.viewedByMe ?? f.modified).map { "used \($0.formatted(date: .abbreviated, time: .shortened))" }]
                                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Theme.textSecondary)
                     }
                     .tag(f.id)
                     .contextMenu {
@@ -950,8 +950,8 @@ struct DriveFilePicker: View {
                     }
                 }
                 if loading { ProgressView() }
-                else if let error { Text(error).foregroundStyle(.red).padding() }
-                else if files.isEmpty { Text("No files found").foregroundStyle(.secondary) }
+                else if let error { Text(error).foregroundStyle(Theme.alertOnDark).padding() }
+                else if files.isEmpty { Text("No files found").foregroundStyle(Theme.textSecondary) }
             }
             .frame(minHeight: 280)
             HStack {

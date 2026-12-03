@@ -40,21 +40,34 @@ public final class ClaudeClient: @unchecked Sendable {
 
     /// Request body for one prompt. `temperature` is not sent: current Claude models reject sampling parameters.
     /// If a safety classifier declines, the API retries on a fallback model it picks ("fallbacks": "default").
-    static func body(model: String, effort: String, system: String, prompt: String, json: Bool) -> [String: Any] {
+    /// `images`: labelled JPEGs sent before the prompt (each label as text, then the image).
+    static func body(model: String, effort: String, system: String, prompt: String, json: Bool,
+                     images: [AIImage] = []) -> [String: Any] {
         let sys = json ? system + "\n\nAnswer with a single JSON object only — no Markdown, no code fences, no text before or after it." : system
+        var content: Any = prompt
+        if !images.isEmpty {
+            var parts: [[String: Any]] = []
+            for i in images {
+                parts.append(["type": "text", "text": i.label])
+                parts.append(["type": "image", "source": ["type": "base64", "media_type": i.mimeType, "data": i.data.base64EncodedString()]])
+            }
+            parts.append(["type": "text", "text": prompt])
+            content = parts
+        }
         return [
             "model": model,
             "max_tokens": 16000,
             "system": sys,
-            "messages": [["role": "user", "content": prompt]],
+            "messages": [["role": "user", "content": content]],
             "output_config": ["effort": effort],
             "fallbacks": "default",
         ]
     }
 
-    public func generate(system: String, prompt: String, json: Bool, temperature: Double = 0.2) async throws -> String {
+    public func generate(system: String, prompt: String, json: Bool, temperature: Double = 0.2, images: [AIImage] = []) async throws -> String {
         let r = try await request("messages", method: "POST",
-                                  body: Self.body(model: settings.model, effort: settings.effort, system: system, prompt: prompt, json: json),
+                                  body: Self.body(model: settings.model, effort: settings.effort, system: system, prompt: prompt, json: json,
+                                                  images: images),
                                   beta: "server-side-fallback-2026-07-01") as? [String: Any] ?? [:]
         if let u = r["usage"] as? [String: Any] {
             onUsage?((u["input_tokens"] as? Int ?? 0) + (u["output_tokens"] as? Int ?? 0))
@@ -108,13 +121,24 @@ public final class AIService: @unchecked Sendable {
     public var name: String { provider.rawValue }
     public var isConfigured: Bool { provider == .claude ? claude.isConfigured : gemini.isConfigured }
 
-    public func generate(system: String, prompt: String, json: Bool, temperature: Double = 0.2) async throws -> String {
+    public func generate(system: String, prompt: String, json: Bool, temperature: Double = 0.2, images: [AIImage] = []) async throws -> String {
         provider == .claude
-            ? try await claude.generate(system: system, prompt: prompt, json: json, temperature: temperature)
-            : try await gemini.generate(system: system, prompt: prompt, json: json, temperature: temperature)
+            ? try await claude.generate(system: system, prompt: prompt, json: json, temperature: temperature, images: images)
+            : try await gemini.generate(system: system, prompt: prompt, json: json, temperature: temperature, images: images)
     }
 
     public func listModels() async throws -> [String] {
         provider == .claude ? try await claude.listModels() : try await gemini.listModels()
     }
+}
+
+/// An image for the AI (e.g. a photo to choose for a report), with a label sent just before it.
+public struct AIImage: Sendable {
+    public var label: String
+    public var data: Data
+    public var mimeType: String
+    public init(label: String, data: Data, mimeType: String = "image/jpeg") {
+        self.label = label; self.data = data; self.mimeType = mimeType
+    }
+
 }

@@ -123,6 +123,8 @@ final class AppState {
     /// WhatsApp group sync (Mac only): last result shown on the card, and whether a sync is running.
     var whatsAppStatus = ""
     var whatsAppSyncing = false
+    /// Result of the last access check (nil = not checked yet). Mac only.
+    var whatsAppAccessGranted: Bool?
     @ObservationIgnored var whatsAppTask: Task<Void, Never>?
     private(set) var geminiConfigured = false
     /// The saved Gemini key is the sponsored one (footer: "Gemini AI is sponsored by Scalefree").
@@ -868,9 +870,11 @@ final class AppState {
                 Feedback.reportHTML(draft, summary: summary, facts: facts)
             }
             guard !doc.isEmpty else { throw AppError("Google Drive did not return the report document.") }
+            self.busy = "Choosing photos…"
             if !previous.isEmpty, previous != doc {
                 try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
             }
+            let photoNote = await self.addReportPhotos(doc: doc, facts: facts, publication: true)
             self.tour.reportDocId = doc
             if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
             // link it on the program so the whole team finds it (skipped if the field is not deployed yet)
@@ -878,12 +882,12 @@ final class AppState {
                 do {
                     try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.reportExternal"],
                                                              url: DriveStructure.docURL(doc))
-                    self.flash("Report draft created in the tour folder and linked to the program" + note)
+                    self.flash("Report draft created in the tour folder and linked to the program" + note + photoNote)
                 } catch {
-                    self.flash("Report draft created in the tour folder (not linked in the database: \(error.localizedDescription))" + note)
+                    self.flash("Report draft created in the tour folder (not linked in the database: \(error.localizedDescription))" + note + photoNote)
                 }
             } else {
-                self.flash("Report draft created in the tour folder" + note)
+                self.flash("Report draft created in the tour folder" + note + photoNote)
             }
         }
     }
@@ -903,11 +907,62 @@ final class AppState {
         let structure = try await google.document(doc)
         let blocks = ReportDocument.blocks(draft, quotes: quotes, highlightsHeading: highlightsHeading,
                                            classification: classification, templateText: InvitationLetter.plainText(structure),
-                                           sources: sources)
+                                           sources: sources, photosMarker: true)
         let values = ReportDocument.values(draft, quotes: quotes, classification: classification, facts: facts)
         try await google.updateDocument(doc, requests: ReportDocument.fillRequests(document: structure, blocks: blocks, values: values,
                                                                                    classificationColor: color))
         return doc
+    }
+
+    /// Lets the AI pick 3–5 photos from the WhatsApp photos folder and inserts the originals (full resolution) into the
+    /// report. Docs only inserts images from a public address: each chosen photo is copied, the copy shared by link
+    /// for the moment of inserting, then deleted — the originals are never shared. Never fails the report; returns a
+    /// note for the status line.
+    private func addReportPhotos(doc: String, facts: Feedback.Facts, publication: Bool) async -> String {
+        let t = tour
+        do {
+            var folder = t.whatsappPhotosFolderId
+            if folder.isEmpty, !t.driveFolderId.isEmpty {
+                let name = WhatsAppSync.photosFolderName(program: t.name)
+                folder = try await (google as any GoogleAPI).listFolder(t.driveFolderId).first { $0["name"]?.string == name }?["id"]?.string ?? ""
+            }
+            let files = folder.isEmpty ? [] : try await (google as any GoogleAPI).listFolder(folder)
+            let candidates = ReportPhotos.candidates(files: files, start: t.startDate, end: t.endDate)
+            guard !candidates.isEmpty else {
+                try? await google.updateDocument(doc, requests: ReportPhotos.removeMarkerRequests(document: try await google.document(doc)))
+                return ""
+            }
+            // the AI looks at reduced previews
+            var images: [AIImage] = [], shown: [ReportPhotos.Candidate] = []
+            let (system, prompt, labels) = ReportPhotos.prompt(candidates: candidates, facts: facts, publication: publication)
+            for (i, c) in candidates.enumerated() {
+                guard let full = try? await google.fileContent(c.fileId), let small = ReportPhotos.preview(full) else { continue }
+                images.append(AIImage(label: labels[i], data: small)); shown.append(c)
+            }
+            let relabeled = ReportPhotos.prompt(candidates: shown, facts: facts, publication: publication)
+            images = zip(images, relabeled.labels).map { AIImage(label: $1, data: $0.data) }
+            let answer = try await ai.generate(system: system, prompt: prompt, json: true, temperature: 0.3, images: images)
+            let chosen = ReportPhotos.choices(fromJSON: answer, candidates: shown)
+            guard !chosen.isEmpty else {
+                try? await google.updateDocument(doc, requests: ReportPhotos.removeMarkerRequests(document: try await google.document(doc)))
+                return " · no photos chosen"
+            }
+            // temporary copies of the originals, shared by link only while Docs fetches them
+            var copies: [String] = []
+            defer { let ids = copies; Task { for id in ids { try? await self.google.deleteFile(id) } } }
+            var photos: [(uri: String, caption: String)] = []
+            for c in chosen {
+                let copy = try await google.copyFile(c.photo.fileId, name: "(temporary) \(c.photo.name)", parent: folder)
+                copies.append(copy)
+                try await google.shareWithLink(copy)
+                photos.append(("https://drive.google.com/uc?export=download&id=\(copy)", c.caption))
+            }
+            try await google.updateDocument(doc, requests: ReportPhotos.insertRequests(document: try await google.document(doc), photos: photos))
+            return " · \(photos.count) photos added" + (publication ? " (check that the people shown agree before publishing)" : "")
+        } catch {
+            try? await google.updateDocument(doc, requests: ReportPhotos.removeMarkerRequests(document: (try? await google.document(doc)) ?? [:]))
+            return " · photos not added (\(error.localizedDescription))"
+        }
     }
 
     /// Public tour facts for both reports (no attendee data). Reloads the host visits from the database first, so
@@ -1033,9 +1088,11 @@ final class AppState {
                 Feedback.internalReportHTML(draft, summary: summary, facts: facts)
             }
             guard !doc.isEmpty else { throw AppError("Google Drive did not return the report document.") }
+            self.busy = "Choosing photos…"
             if !previous.isEmpty, previous != doc {
                 try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
             }
+            let photoNote = await self.addReportPhotos(doc: doc, facts: facts, publication: false)
             self.tour.internalReportDocId = doc
             if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
             // link it on the program (Report_Internal__c) so the team finds it; skipped if the field is not deployed yet
@@ -1043,12 +1100,12 @@ final class AppState {
                 do {
                     try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.reportInternal"],
                                                              url: DriveStructure.docURL(doc))
-                    self.flash("Internal report created in the tour folder and linked to the program — not for publication" + note)
+                    self.flash("Internal report created in the tour folder and linked to the program — not for publication" + note + photoNote)
                 } catch {
-                    self.flash("Internal report created in the tour folder — not for publication (not linked in the database: \(error.localizedDescription))" + note)
+                    self.flash("Internal report created in the tour folder — not for publication (not linked in the database: \(error.localizedDescription))" + note + photoNote)
                 }
             } else {
-                self.flash("Internal report created in the tour folder — not for publication" + note)
+                self.flash("Internal report created in the tour folder — not for publication" + note + photoNote)
             }
         }
     }

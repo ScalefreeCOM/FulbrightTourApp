@@ -10,7 +10,7 @@ struct InvitationLettersCard: View {
         Card(title: "Invitation letters") {
             HStack(alignment: .top) {
                 Text("For each visit: check the VIP who receives the letter (currently in office?), create the letter from the template in the tour folder → “\(state.settings.letters.effectiveFolderName)”, review it in Google Docs, accept it, and send it via PandaDoc to the two signers. The signed PDF is saved next to the Doc and attached to the visit.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Reload") { state.loadLetters(force: true) }
                     .disabled(!state.salesforceConnected || state.tour.campaignId.isEmpty)
@@ -34,7 +34,7 @@ struct InvitationLettersCard: View {
                 Divider()
             }
             if visits.isEmpty {
-                Text(state.tour.campaignId.isEmpty ? "Select the program first." : "No host visits yet.").foregroundStyle(.secondary)
+                Text(state.tour.campaignId.isEmpty ? "Select the program first." : "No host visits yet.").foregroundStyle(Theme.textSecondary)
             }
             ForEach(visits) { v in
                 InvitationLetterRow(visit: v)
@@ -48,7 +48,7 @@ struct InvitationLettersCard: View {
 
     private func setupHint(_ text: String) -> some View {
         HStack {
-            Label(text, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+            Label(text, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.warnOnDark)
             Button("Settings…") { state.selection = .settings }.font(.caption)
         }
     }
@@ -73,11 +73,11 @@ struct InvitationLetterRow: View {
         } label: {
             HStack {
                 Text(visit.organization.isEmpty ? visit.name : visit.organization).bold()
-                if let s = visit.visitStart { Text(s.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
+                if let s = visit.visitStart { Text(s.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Theme.textSecondary) }
                 Spacer()
                 StepDots(current: rec.status)
                 Text(rec.status.label).font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 2)
-                    .background((rec.status == .signed ? Color.green : rec.status == .none ? Color.gray : Theme.fbMid).opacity(0.75), in: Capsule())
+                    .background((rec.status == .signed ? Theme.okFill : rec.status == .none ? Theme.slate : Theme.fbMid).opacity(0.75), in: Capsule())
             }
             .contentShape(Rectangle())
             .onTapGesture { expanded.toggle() }
@@ -110,9 +110,9 @@ struct InvitationLetterRow: View {
                 Text([a.salutation, a.name].filter { !$0.isEmpty }.joined(separator: " ")).bold()
                 Text(a.title.isEmpty ? "No title" : a.title).font(.callout)
                 Text([a.accountName, a.email, a.greeting.isEmpty ? nil : "Greeting: \(a.greeting)"].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
                 if let m = a.lastModified {
-                    Text("Contact last updated \(m.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(.secondary)
+                    Text("Contact last updated \(m.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
             HStack(spacing: 8) {
@@ -124,19 +124,19 @@ struct InvitationLetterRow: View {
         }
         ForEach(concerns, id: \.self) { c in
             Label(c.message, systemImage: c.isBlocking ? "xmark.octagon" : "exclamationmark.triangle")
-                .font(.caption).foregroundStyle(c.isBlocking ? Theme.alertOnDark : .orange)
+                .font(.caption).foregroundStyle(c.isBlocking ? Theme.alertOnDark : Theme.warnOnDark)
                 .fixedSize(horizontal: false, vertical: true)
         }
         if let a, let check = state.letters.aiChecks[a.id] {
             Label("\(state.ai.name): \(check.status) — \(check.explanation)\((check.currentHolder ?? "").isEmpty ? "" : " Current holder: \(check.currentHolder!).")",
                   systemImage: check.isCurrent ? "checkmark.seal" : "questionmark.diamond")
-                .font(.caption).foregroundStyle(check.isCurrent ? Color.secondary : Color.orange)
+                .font(.caption).foregroundStyle(check.isCurrent ? Theme.textSecondary : Theme.warnOnDark)
                 .fixedSize(horizontal: false, vertical: true)
         }
         HStack {
             if confirmed, let d = state.letters.record(visit.id).addresseeCheckedAt {
                 Label("Confirmed in office on \(d.formatted(date: .abbreviated, time: .omitted))", systemImage: "checkmark.circle.fill")
-                    .font(.caption).foregroundStyle(.green)
+                    .font(.caption).foregroundStyle(Theme.okOnDark)
             }
             Spacer()
             Button("Ask \(state.ai.name)") { state.aiCheckAddressee(visit) }
@@ -182,7 +182,7 @@ struct InvitationLetterRow: View {
                 Button("Check signature status") { state.refreshSignature(visit) }.glassButton(prominent: true)
                     .disabled(!state.pandaDoc.isConfigured)
             case .signed:
-                Label("Signed — PDF in Drive and on the visit", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                Label("Signed — PDF in Drive and on the visit", systemImage: "checkmark.seal.fill").foregroundStyle(Theme.okOnDark)
                 if visit.stage == SFMap["hostVisit.stageIdentified"] {
                     Button("Mark as letter sent") { state.markLetterSent(visit) }
                         .help("Sets the visit's stage to “letter sent” once you sent the signed letter to the host")
@@ -190,18 +190,18 @@ struct InvitationLetterRow: View {
             }
         }
         if rec.status == .none && !state.letters.addresseeConfirmed(visit.id) {
-            Text("Confirm the addressee first.").font(.caption).foregroundStyle(.secondary)
+            Text("Confirm the addressee first.").font(.caption).foregroundStyle(Theme.textSecondary)
         }
         if let s = state.letters.pandaStatus[visit.id], rec.status == .sentForSignature {
             Text("PandaDoc: \(s.replacingOccurrences(of: "document.", with: ""))")
-                .font(.caption).foregroundStyle(InvitationLetter.isStopped(pandaDoc: s) ? Theme.alertOnDark : .secondary)
+                .font(.caption).foregroundStyle(InvitationLetter.isStopped(pandaDoc: s) ? Theme.alertOnDark : Theme.textSecondary)
         }
         if rec.status == .inReview, let comments = state.letters.openComments[visit.id] {
             if comments.isEmpty {
-                Label("No open comments in the Doc", systemImage: "checkmark.bubble").font(.caption).foregroundStyle(.secondary)
+                Label("No open comments in the Doc", systemImage: "checkmark.bubble").font(.caption).foregroundStyle(Theme.textSecondary)
             } else {
                 Label("\(comments.count) open comment\(comments.count == 1 ? "" : "s") — resolve them before accepting", systemImage: "exclamationmark.bubble")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(Theme.warnOnDark)
                 ForEach(comments.prefix(8), id: \.self) { Text("• \($0)").font(.caption).lineLimit(2) }
             }
         }
@@ -229,7 +229,7 @@ struct ProgramSignersView: View {
             Text("Signers of all letters of this program").font(.subheadline.bold())
             Spacer()
             if !state.programSignersSaved && signers.count == 2 {
-                Text("Proposed — not saved on the program yet").font(.caption).foregroundStyle(.orange)
+                Text("Proposed — not saved on the program yet").font(.caption).foregroundStyle(Theme.warnOnDark)
                 Button("Save for this program") { state.saveProgramSigners() }
                     .disabled(!state.letters.missingFields.filter { $0.hasPrefix("Campaign.") }.isEmpty)
             }
@@ -254,7 +254,7 @@ struct ProgramSignersView: View {
             }
         }
         Text("Role and sponsoring organization come from the user record. Changes here apply to the letters created now; “Save on user” keeps them.")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(Theme.textSecondary)
     }
 }
 
@@ -289,9 +289,9 @@ struct InvitationLetterSettingsView: View {
             }
             Text(!l.templateId.isEmpty ? l.templateName
                  : !AppConfig.current.invitationLetterTemplateId.isEmpty ? "From the config file" : "Not chosen — needed for “Create letter” (host outreach)")
-                .font(.caption).foregroundStyle(state.letterTemplateId.isEmpty ? Theme.warnOnDark : .secondary)
+                .font(.caption).foregroundStyle(state.letterTemplateId.isEmpty ? Theme.warnOnDark : Theme.textSecondary)
             Text("A Google Doc with placeholders: {{date}}, {{recipient_name}}, {{recipient_title}}, {{greeting}}, {{organization}}, {{address}}, {{visit_date}}, {{visit_time}}, {{tour}}, {{city}}, {{dates}}, {{body}}, {{signer1_name}}, {{signer1_role}}, {{signer1_organization}} (same for signer2) and {{signature1}} / {{signature2}} where the signatures go (added at the end if missing).")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Text("Sample text (goes where the template has {{body}}; adapted per visit by the AI)").font(.caption.bold())
             TextEditor(text: $state.settings.letters.sampleText)
                 .font(.callout).frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))

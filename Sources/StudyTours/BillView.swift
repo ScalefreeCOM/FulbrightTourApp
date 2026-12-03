@@ -17,7 +17,7 @@ struct BillAvatar: View {
     var body: some View {
         Group {
             if let i = Self.image { Image(nsImage: i).resizable().interpolation(.high) }
-            else { Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(Theme.fbMid) }
+            else { Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(Theme.skyOnDark) }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
@@ -42,7 +42,7 @@ struct BillView: View {
             Divider()
             composer
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary)
         .onChange(of: state.tour.campaignId) { bill.programChanged() }
         .confirmationDialog("Start a new chat?", isPresented: $confirmNewChat) {
             Button("New chat", role: .destructive) { bill.newChat() }
@@ -60,8 +60,8 @@ struct BillView: View {
             BillAvatar(size: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Bill").font(.headline)
-                Text(bill.programName ?? "No program selected").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                Text("Uses \(bill.providerName) (Settings)").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                Text(bill.programName ?? "No program selected").font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                Text("Uses \(bill.providerName) (Settings)").font(.caption2).foregroundStyle(Theme.textTertiary).lineLimit(1)
             }
             Spacer()
             Toggle(isOn: Binding(get: { bill.allowsChanges }, set: { bill.allowsChanges = $0 })) {
@@ -114,11 +114,11 @@ struct BillView: View {
                     }
                     if !bill.streaming.isEmpty { BillBubble(text: bill.streaming) }
                     if bill.isRunning && bill.streaming.isEmpty && bill.pending == nil {
-                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Bill is considering…").foregroundStyle(.secondary) }
+                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Bill is considering…").foregroundStyle(Theme.textSecondary) }
                             .font(.callout).padding(.leading, 40)
                     }
                     if let e = bill.error {
-                        Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.red)
+                        Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.alertOnDark)
                             .textSelection(.enabled).padding(.leading, 40)
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -138,7 +138,7 @@ struct BillView: View {
         VStack(alignment: .leading, spacing: 6) {
             if !bill.isConfigured {
                 HStack {
-                    Text("Bill needs a \(bill.providerName) API key.").foregroundStyle(.secondary)
+                    Text("Bill needs a \(bill.providerName) API key.").foregroundStyle(Theme.textSecondary)
                     Button("Open Settings") { state.selection = .settings }
                 }
                 .font(.callout)
@@ -157,11 +157,11 @@ struct BillView: View {
                         .buttonStyle(.plain).help("Stop").keyboardShortcut(".", modifiers: .command)
                 } else {
                     Button { bill.send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                        .buttonStyle(.plain).foregroundStyle(Theme.fbMid).help("Send (Return)")
+                        .buttonStyle(.plain).foregroundStyle(Theme.skyOnDark).help("Send (Return)")
                         .disabled(bill.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !bill.isConfigured)
                 }
             }
-            Text("Return sends · Option-Return adds a line · ⌘. stops").font(.caption2).foregroundStyle(.tertiary)
+            Text("Return sends · Option-Return adds a line · ⌘. stops").font(.caption2).foregroundStyle(Theme.textTertiary)
         }
         .padding(12)
     }
@@ -179,7 +179,7 @@ private struct EmptyChat: View {
             Text(BillPersona.greeting()).font(.title3).multilineTextAlignment(.center)
             if bill.programName == nil {
                 Text("Select a program in the sidebar so that Bill knows which tour you mean.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.callout).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
             }
             FlowChips(items: bill.suggestedPrompts, action: send)
                 .disabled(!bill.isConfigured)
@@ -237,11 +237,11 @@ private struct ToolLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Group {
                 if !activity.finished { ProgressView().controlSize(.mini) }
-                else if activity.isError { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
-                else { Image(systemName: "checkmark.circle").foregroundStyle(.green) }
+                else if activity.isError { Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.warnOnDark) }
+                else { Image(systemName: "checkmark.circle").foregroundStyle(Theme.okOnDark) }
             }
             .frame(width: 14)
-            Text(activity.summary).foregroundStyle(.secondary).lineLimit(2).help(activity.name)
+            Text(activity.summary).foregroundStyle(Theme.textSecondary).lineLimit(2).help(activity.name)
             ForEach(activity.links.prefix(3), id: \.url) { l in
                 if let u = URL(string: l.url) { Link(l.title, destination: u).lineLimit(1) }
             }
@@ -261,13 +261,13 @@ private struct ApprovalCard: View {
                 BillAvatar(size: 24)
                 Text(pending.plan.title).font(.headline)
             }
-            Text("Program: \(pending.program)").font(.caption).foregroundStyle(.secondary)
+            Text("Program: \(pending.program)").font(.caption).foregroundStyle(Theme.textSecondary)
             ScrollView {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                     ForEach(Array(pending.plan.rows.enumerated()), id: \.offset) { _, r in
                         GridRow(alignment: .top) {
                             Text(r.record).bold().lineLimit(2)
-                            Text(r.field ?? r.object).foregroundStyle(.secondary)
+                            Text(r.field ?? r.object).foregroundStyle(Theme.textSecondary)
                             Text(change(r)).textSelection(.enabled)
                         }
                         .font(.callout)
@@ -277,12 +277,12 @@ private struct ApprovalCard: View {
             }
             .frame(maxHeight: 220)
             ForEach(pending.plan.warnings, id: \.self) { w in
-                Label(w, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
+                Label(w, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Theme.warnOnDark)
             }
             HStack {
                 Spacer()
                 Button("Reject") { bill.decide(.rejected) }
-                Button("Approve") { bill.decide(.approved) }.buttonStyle(.borderedProminent)
+                Button("Approve") { bill.decide(.approved) }.buttonStyle(.borderedProminent).tint(Theme.fbBlue)
             }
         }
         .padding(14)

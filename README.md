@@ -320,6 +320,16 @@ headings and quotes), `{{city}}`, `{{dates}}`, `{{year}}` and `{{date}}` (today)
 added at the end; marking, title or lead without a placeholder go at the top of the article. Without a template the
 reports are plain Google Docs.
 
+**Photos in the reports.** If the tour has a WhatsApp photos folder (see *WhatsApp group* below), the AI looks at
+reduced previews of up to 24 of its photos — preferably from the tour days, spread over time, labelled with the time
+taken only — and picks 3–5 for each report, with short captions that describe only what is visible (matched to an
+agenda entry by time, never naming people; for the publication report it prefers group and venue shots). The
+**original photos, at full resolution**, go into an *Impressions from the tour* section (before the sources in the
+internal report). Google Docs only inserts images from a public address, so each chosen photo is copied, the copy
+shared by link while Docs fetches it, then deleted; the originals are never shared. If that fails (e.g. link sharing is
+blocked for the domain), the report is created without photos and the status line says why. Check that the people shown
+agree before publishing.
+
 Both reports only use host visits that are **Closed Won**: the stages are reloaded from Salesforce right before
 drafting (the app refuses to draft if it can't check them), and agenda entries of other or unlinked visits and
 tentative entries are left out. If LinkedIn is connected (*Settings*, data portability), the connected team member's
@@ -344,7 +354,7 @@ approval), the feedback results (anonymous answers without names), PandaDoc, Str
 program's WhatsApp group (read-only). Every change is shown
 as a card and only made after approval; the tools are listed in `docs/plans/assistant-chat-mvp.md`.
 
-**WhatsApp group** (optional, Mac only — *Settings → WhatsApp*). In the *Program* and *Tour days* phases, *Choose
+**WhatsApp group** (optional, on the Mac — *Settings → WhatsApp*). In the *Program* and *Tour days* phases, *Choose
 group…* lists the group chats of WhatsApp for Mac on this computer (names only; the list isn't kept) and stores the
 chosen one on the program (`WhatsApp_Group__c`, "Group name (group id)"), so the whole team shares it. The app then
 keeps, in the tour's Drive folder, a folder *“<program> – WhatsApp photos”* with the photos posted in the group and a
@@ -353,7 +363,9 @@ minutes while the app runs or with *Sync now*. Only photos WhatsApp has download
 team members can sync the same group without duplicates. Bill can read the group's messages (`whatsapp_group_messages`),
 read-only. **Privacy:** WhatsApp's database is opened read-only in place (never copied), and every query is bound to
 the chosen group: direct messages and other groups are never read, stored, shared or cached; contact cards, locations
-and phone numbers are left out. macOS asks once to allow access to WhatsApp's data. WhatsApp's storage format is
+and phone numbers are left out. Turning WhatsApp on (and *Choose group…*) asks macOS for access to WhatsApp's data; if it is refused, the app opens
+*System Settings → Privacy & Security → Full Disk Access* and shows itself in Finder, to be dragged into the list and switched on (with an ad-hoc signed build,
+macOS may ask again after each rebuild). WhatsApp's storage format is
 undocumented — if an update changes it, the app reports that; `WHATSAPP_LIVE=1 swift test --filter WhatsAppLiveTests`
 checks it against the installed WhatsApp (prints counts only).
 

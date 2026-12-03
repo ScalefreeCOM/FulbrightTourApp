@@ -38,6 +38,7 @@ struct StudyToursApp: App {
                 .frame(minWidth: 1240, minHeight: 760)
                 #endif
                 .preferredColorScheme(.dark)
+                .readableText()
                 .onAppear {
                     #if os(macOS)
                     NSApp.activate(ignoringOtherApps: true)
@@ -71,7 +72,7 @@ struct StudyToursApp: App {
         #endif
         #if os(macOS)
         Settings {
-            SettingsView().environment(state).frame(width: 720, height: 560).preferredColorScheme(.dark)
+            SettingsView().environment(state).frame(width: 720, height: 560).preferredColorScheme(.dark).readableText()
         }
         #endif
     }
@@ -153,7 +154,7 @@ struct StatusBar: View {
                     }
                     Button { state.lastError = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).help("Dismiss")
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary)
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .frame(maxWidth: 640, alignment: .leading)
                 .background(Color(red: 0.42, green: 0.05, blue: 0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -194,7 +195,7 @@ struct Sidebar: View {
                     NavRow(title: "Inbox", icon: "tray.full", item: .inbox,
                            badge: state.inbox.filter { $0.important && !$0.answered && $0.identity.kind == .attendee }.count)
 
-                    Text("PHASES").font(.caption.bold()).kerning(1.5).opacity(0.6)
+                    Text("PHASES").font(.caption.bold()).kerning(1.5).opacity(0.85)
                         .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 4)
                     ForEach(PhaseID.allCases) { p in
                         NavRow(title: p.shortTitle, number: p.rawValue, item: .phase(p), progress: state.tour.progress(p))
@@ -208,7 +209,7 @@ struct Sidebar: View {
                 .padding(.horizontal, 6)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary)
         .frame(maxHeight: .infinity, alignment: .top)
         .glassPanel(cornerRadius: 22)
         .sheet(isPresented: Binding(get: { state.showNewProgram }, set: { state.showNewProgram = $0 })) { NewProgramSheet() }
@@ -300,7 +301,7 @@ struct NavRow: View {
                     Text("\(badge)").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(Theme.usRed))
                 }
-                if let progress { Text("\(Int(progress * 100))%").font(.caption2).opacity(0.7) }
+                if let progress { Text("\(Int(progress * 100))%").font(.caption2).opacity(0.9) }
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .contentShape(Rectangle())
@@ -400,7 +401,7 @@ struct MonitoringPanel: View {
 
                 if let next {
                     VStack(alignment: .leading, spacing: 3) {
-                        Label("Next on the agenda", systemImage: "clock").font(.caption).opacity(0.75)
+                        Label("Next on the agenda", systemImage: "clock").font(.caption).opacity(0.9)
                         Text(next.title).font(.callout.bold()).lineLimit(2)
                         Text(next.start.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())).font(.caption).opacity(0.8)
                     }
@@ -411,7 +412,7 @@ struct MonitoringPanel: View {
             }
             .padding(14)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary)
         .glassPanel(cornerRadius: 22)
     }
 }
@@ -435,12 +436,12 @@ struct Metric: View {
         VStack(alignment: .leading, spacing: 4) {
             Image(systemName: icon).font(.caption).opacity(0.85)
             Text(value).font(Theme.font(24, .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-            Text(label).font(.caption2).opacity(0.85).lineLimit(1)
+            Text(label).font(.caption2).lineLimit(1)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .insetPanel(cornerRadius: 14, tint: tint.opacity(0.4))
+        .insetPanel(cornerRadius: 14, tint: tint.opacity(0.3))
     }
 }
 
@@ -460,7 +461,7 @@ struct ConnectionDot: View {
                 Text(name).font(.system(size: 9.5, weight: .medium))
             }
             .frame(height: 12)
-            .foregroundStyle(.white.opacity(on ? 0.9 : 0.6))
+            .foregroundStyle(.white.opacity(on ? 0.95 : 0.78))
         }
         .buttonStyle(.plain)
         .help(!on ? "\(name): not set up — click to open Settings"
@@ -488,12 +489,10 @@ struct PartnerFooter: View {
             WebRemoteAddress()
             #endif
             Divider().frame(height: 22).overlay(.white.opacity(0.3))
-            Text("A cooperation of").font(.caption).foregroundStyle(.white.opacity(0.8))
+            Text("A cooperation of").font(.caption).foregroundStyle(.white.opacity(0.9))
             ForEach(Partner.allCases) { p in
-                PartnerLogo(partner: p, height: 30)
-                    .foregroundStyle(Theme.fbBlue)
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white))
+                PartnerLogo(partner: p, height: 30, white: true)
+                    .padding(.horizontal, 6)
                     .help(p.name)
             }
             Spacer()
@@ -502,7 +501,7 @@ struct PartnerFooter: View {
             let tokens = state.geminiTokensUsed.formatted(.number.notation(.compactName))
             if !sponsored && state.geminiConfigured {
                 // someone else's key: say so, separate from the Scalefree credit
-                Text("Custom \(state.settings.aiProvider.rawValue) AI key applied · \(tokens) tokens used").font(.caption).foregroundStyle(.white.opacity(0.7))
+                Text("Custom \(state.settings.aiProvider.rawValue) AI key applied · \(tokens) tokens used").font(.caption).foregroundStyle(Theme.textSecondary)
                     .padding(.trailing, 10)
                     .help("\(state.geminiTokensUsed.formatted()) AI tokens used on this Mac")
             }
@@ -559,7 +558,7 @@ struct WebRemoteAddress: View {
             Button { state.selection = .settings } label: {
                 Label("Web remote off", systemImage: "globe").font(.caption)
             }
-            .buttonStyle(.plain).foregroundStyle(.orange)
+            .buttonStyle(.plain).foregroundStyle(Theme.warnOnDark)
             .help(remote.status)
         }
     }
@@ -652,13 +651,13 @@ struct NewProgramSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("New study tour").font(.title2.bold())
             Text("Creates a program in the database. The whole team sees it in the program list.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(Theme.textSecondary)
             Form {
                 TextField("City / region", text: $city)
                 DatePicker("Start", selection: $start, displayedComponents: .date)
                 DatePicker("End", selection: $end, in: start..., displayedComponents: .date)
                 TextField("Program name", text: Binding(get: { nameEdited ? name : suggested }, set: { name = $0; nameEdited = true }))
-                Text("The program name is the tour's title everywhere.").font(.caption).foregroundStyle(.secondary)
+                Text("The program name is the tour's title everywhere.").font(.caption).foregroundStyle(Theme.textSecondary)
             }
             HStack {
                 Spacer()
@@ -697,7 +696,7 @@ struct CopyProgramSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Copy study tour").font(.title2.bold())
             Text("Starts a new tour from an earlier one — typically the same city next year.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(Theme.textSecondary)
             Form {
                 Picker("Copy from", selection: $sourceId) {
                     Text("Choose…").tag("")
@@ -710,7 +709,7 @@ struct CopyProgramSheet: View {
             GroupBox {
                 VStack(alignment: .leading, spacing: 6) {
                     if loading { ProgressView().controlSize(.small) }
-                    else if let error { Text(error).foregroundStyle(.red).font(.caption) }
+                    else if let error { Text(error).foregroundStyle(Theme.alertOnDark).font(.caption) }
                     else if let p = preview {
                         Label("Program fields (city, type, owner, budget …) — without its documents", systemImage: "checkmark.circle")
                         Label("\(p.visits) host visits\(p.declined > 0 ? ", incl. \(p.declined) declined" : "") — stage reset to “\(SFMap["hostVisit.stageIdentified"])”, visit times, list deadlines and checkboxes cleared, last year's stage noted in the description",
@@ -720,19 +719,19 @@ struct CopyProgramSheet: View {
                             Label("Member statuses: " + p.memberStatuses.joined(separator: ", "), systemImage: "checkmark.circle")
                         }
                         Label("Not copied: attendees, files\(p.files > 0 ? " (\(p.files) on the visits)" : ""), Drive folder, agenda, feedback form, responses, report, checklist, follow-up campaigns",
-                              systemImage: "xmark.circle").foregroundStyle(.secondary)
+                              systemImage: "xmark.circle").foregroundStyle(Theme.textSecondary)
                         Label("Knowledge base: the shared default document. A new tour folder (in the shared study-tour folder) with the agenda and a new feedback form from the template — all linked on the program — and the default checklist are created.", systemImage: "info.circle")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.textSecondary)
                         if state.googleConnected && state.feedbackFormTemplateId.isEmpty {
                             Label("No feedback form template chosen (Settings → Templates) — the feedback form is not created.",
-                                  systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                                  systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warnOnDark)
                         }
                         if !state.googleConnected {
                             Label("Google is not connected: the new tour folder cannot be created now — connect Google first, or create it later in the Setup phase.",
-                                  systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                                  systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warnOnDark)
                         }
                     } else {
-                        Text("Choose the program to copy.").foregroundStyle(.secondary)
+                        Text("Choose the program to copy.").foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .font(.caption).frame(maxWidth: .infinity, alignment: .leading)
@@ -749,7 +748,7 @@ struct CopyProgramSheet: View {
                           || state.programsInOrg.contains { $0.name == finalName.trimmingCharacters(in: .whitespaces) })
             }
             if state.programsInOrg.contains(where: { $0.name == finalName.trimmingCharacters(in: .whitespaces) }) {
-                Text("A program with this name exists already.").font(.caption).foregroundStyle(.orange)
+                Text("A program with this name exists already.").font(.caption).foregroundStyle(Theme.warnOnDark)
             }
         }
         .padding(20).frame(width: 560)
@@ -787,7 +786,7 @@ struct AskBillRow: View {
                 BillAvatar(size: 22)
                 Text("Ask Bill")
                 Spacer()
-                Text("⇧⌘B").font(.caption2).opacity(0.5)
+                Text("⇧⌘B").font(.caption2).opacity(0.8)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .contentShape(Rectangle())

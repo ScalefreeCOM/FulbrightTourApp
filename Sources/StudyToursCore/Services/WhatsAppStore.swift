@@ -21,7 +21,32 @@ public final class WhatsAppStore: WhatsAppSource, @unchecked Sendable {
     var messageFolder: URL { folder.appendingPathComponent("Message", isDirectory: true) }
 
     /// WhatsApp for Mac is installed and has chats.
-    public var isInstalled: Bool { FileManager.default.fileExists(atPath: databaseURL.path) }
+    /// WhatsApp for Mac is installed (the app, or its data folder — without access, the folder may look empty).
+    public var isInstalled: Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: "/Applications/WhatsApp.app") || fm.fileExists(atPath: folder.path)
+            || fm.fileExists(atPath: databaseURL.path)
+    }
+
+    // MARK: Access
+
+    public enum Access: Equatable, Sendable { case granted, denied, notInstalled }
+
+    /// Whether the app may read WhatsApp's data. Reads no chats: it only opens the database and prepares an empty
+    /// query. The first attempt makes macOS ask the user ("… would like to access data from other apps").
+    public func checkAccess() -> Access {
+        guard isInstalled else { return .notInstalled }
+        do {
+            _ = try withDatabase { db in try rows(db, "SELECT Z_PK FROM ZWACHATSESSION LIMIT 0", bind: []) { _ in 0 } }
+            return .granted
+        } catch {
+            return .denied
+        }
+    }
+
+    /// System Settings → Privacy & Security → Full Disk Access (apps can't grant it themselves; macOS has no prompt
+    /// for it, only this pane).
+    public static let fullDiskAccessSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
 
     // MARK: Queries
 

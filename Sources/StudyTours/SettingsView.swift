@@ -33,11 +33,11 @@ struct SignInSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             if prompt.service == "Google" {
                 Text("Use your own Google account. If Google says the app isn't verified, choose Advanced → Go to … (unsafe).")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.callout).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 ProgressView().controlSize(.small)
-                Text("Waiting for the sign-in… Keep this window open until the browser says “Signed in”.").font(.caption).foregroundStyle(.secondary)
+                Text("Waiting for the sign-in… Keep this window open until the browser says “Signed in”.").font(.caption).foregroundStyle(Theme.textSecondary)
             }
             HStack {
                 Button("Cancel", role: .cancel) { state.cancelSignIn() }
@@ -81,7 +81,7 @@ struct LinkedInSignInSheet: View {
             TextField("https://www.linkedin.com/developers/tools/oauth/redirect?code=…", text: $pasted, axis: .vertical)
                 .lineLimit(2...4)
             if let e = state.lastError {
-                Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.alertOnDark).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Button("Cancel", role: .cancel) { state.linkedInSignIn = nil }
@@ -140,7 +140,7 @@ struct ConnectionsSettings: View {
                 LabeledContent("Organisation", value: SalesforceSettings.productionURL)
                 SchemaStatus()
                 MaskedField(title: "Consumer Key (External Client App)", text: $state.settings.salesforce.clientId)
-                Text("Callback URL to register: http://localhost:\(state.settings.salesforce.callbackPort)/callback · OAuth scopes: api, refresh_token · PKCE on").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text("Callback URL to register: http://localhost:\(state.settings.salesforce.callbackPort)/callback · OAuth scopes: api, refresh_token · PKCE on").font(.caption).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                 status(state.salesforceConnected, state.salesforce.instanceURL) {
                     state.connectSalesforce()
                 } disconnect: { state.disconnectSalesforce() }
@@ -148,7 +148,7 @@ struct ConnectionsSettings: View {
             Section("Google (Gmail · Drive · Docs · Calendar · Chat)") {
                 MaskedField(title: "OAuth client ID (Desktop app)", text: $state.settings.google.clientId)
                 SecretField(title: "OAuth client secret", key: Keychain.Key.googleSecret)
-                Text("Sign in with your own Google account. Scopes: Gmail modify, Drive, Docs, Calendar events, Chat messages and spaces (read), directory (sender names in the chat).").font(.caption).foregroundStyle(.secondary)
+                Text("Sign in with your own Google account. Scopes: Gmail modify, Drive, Docs, Calendar events, Chat messages and spaces (read), directory (sender names in the chat).").font(.caption).foregroundStyle(Theme.textSecondary)
                 status(state.googleConnected, "") { state.connectGoogle() } disconnect: { state.disconnectGoogle() }
             }
             Section("Templates") {
@@ -158,18 +158,18 @@ struct ConnectionsSettings: View {
             Section("PandaDoc (signatures for invitation letters)") {
                 SecretField(title: "PandaDoc API key", key: Keychain.Key.pandaDocKey)
                 Text("Create the key in PandaDoc → Settings → API and Integrations (a sandbox key works for testing). It is stored in the Keychain and can be shared with the team key file.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
             }
             Section("Stripe (payments, used by Bill)") {
                 SecretField(title: "Stripe API key", key: Keychain.Key.stripeKey)
                 Text("Use a restricted key (Stripe → Developers → API keys → Create restricted key) with read access, plus write access to Products, Prices, Payment Links, Customers and Invoices if Bill may create payment links and invoices. A test key (rk_test_…) only touches test data. It is stored in the Keychain and can be shared with the team key file.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
             }
             Section("LinkedIn (optional, used by Bill)") {
                 MaskedField(title: "Client ID", text: $state.settings.linkedIn.clientId)
                 SecretField(title: "Client secret", key: Keychain.Key.linkedInSecret)
                 Text("Optional. Needs a LinkedIn developer app that LinkedIn has approved for the product “Member Data Portability API (3rd Party)”; only members in the EEA can connect. Redirect URL to register: \(LinkedInClient.redirectURI) · scope r_dma_portability_3rd_party. Without it, Bill has no LinkedIn functions. Bill reads only the connected member's professional data (no messages or contacts). New chats include LinkedIn once it is set up.")
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    .font(.caption).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                 if state.linkedInConfigured {
                     status(state.linkedInConnected, state.linkedIn.connectedUntil.map { "until \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "") {
                         state.connectLinkedIn()
@@ -177,12 +177,12 @@ struct ConnectionsSettings: View {
                     if state.linkedInConnected {
                         HStack {
                             Button("Test connection") { state.testLinkedIn() }.disabled(state.busy != nil)
-                            Text("Checks data sharing and that your posts can be read.").font(.caption).foregroundStyle(.secondary)
+                            Text("Checks data sharing and that your posts can be read.").font(.caption).foregroundStyle(Theme.textSecondary)
                         }
                         if let c = state.linkedInCheck {
                             VStack(alignment: .leading, spacing: 2) {
                                 Label(c.ok ? "Connection works" : "Needs attention", systemImage: c.ok ? "checkmark.circle" : "exclamationmark.triangle")
-                                    .foregroundStyle(c.ok ? .green : .orange)
+                                    .foregroundStyle(c.ok ? Theme.okOnDark : Theme.warnOnDark)
                                 ForEach(c.lines, id: \.self) { Text($0).font(.caption).textSelection(.enabled) }
                             }
                         }
@@ -236,7 +236,7 @@ struct ConnectionsSettings: View {
                         ForEach(["low", "medium", "high", "xhigh", "max"], id: \.self) { Text($0).tag($0) }
                     }
                     Text("Claude keys come from console.anthropic.com. A key created inside a workspace needs no workspace ID; a key valid for all workspaces needs the ID of the workspace to use (Console → Settings → Workspaces). Higher effort gives more careful drafts but is slower and uses more tokens.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 Toggle("Redact ID/passport/phone-like numbers before sending mail text to the AI", isOn: $state.settings.gemini.redactNumbers)
             }
@@ -283,10 +283,10 @@ struct FeedbackTemplateSettings: View {
             }
             Text(!g.feedbackFormTemplateId.isEmpty ? g.feedbackFormTemplateName
                  : fromConfig ? "From the config file" : "Not chosen — needed for “Create feedback form” (wrap-up)")
-                .font(.caption).foregroundStyle(state.feedbackFormTemplateId.isEmpty ? Theme.warnOnDark : .secondary)
+                .font(.caption).foregroundStyle(state.feedbackFormTemplateId.isEmpty ? Theme.warnOnDark : Theme.textSecondary)
             Text("Each tour gets a copy of this Google Form in its tour folder. Existing forms can also be linked to a tour directly (wrap-up → Feedback form).")
-                .font(.caption).foregroundStyle(.secondary)
-            if !state.googleConnected { Text("Connect Google first.").font(.caption).foregroundStyle(.secondary) }
+                .font(.caption).foregroundStyle(Theme.textSecondary)
+            if !state.googleConnected { Text("Connect Google first.").font(.caption).foregroundStyle(Theme.textSecondary) }
         }
         .sheet(isPresented: $choosing) {
             DriveFilePicker(kind: .feedbackForm, heading: "Choose the feedback form template",
@@ -307,7 +307,7 @@ struct SchemaStatus: View {
             HStack {
                 Text(state.schemaReport.isComplete ? "All study-tour fields are available"
                      : "\(state.schemaReport.missing.count) field\(state.schemaReport.missing.count == 1 ? "" : "s") missing")
-                    .font(.caption).foregroundStyle(state.schemaReport.isComplete ? .green : Theme.warnOnDark)
+                    .font(.caption).foregroundStyle(state.schemaReport.isComplete ? Theme.okOnDark : Theme.warnOnDark)
                 Spacer()
                 Button("Check again") { state.run("Checking Salesforce fields…") { await state.checkSchema() } }
                     .disabled(!state.salesforceConnected)
@@ -334,14 +334,14 @@ struct AssistantSettingsView: View {
             Section("Data quality") {
                 TextField("Default country calling code", text: $state.settings.cleansing.defaultCountryCallingCode)
                 Text("Passports/IDs must be valid until at least one week after the last day of the program.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
             }
             Section("Reply drafts") {
                 Text("Gemini drafts a reply for every mail that needs one — from members, officials and new senders. Nothing is ever sent automatically: you review, edit and send each reply yourself.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
                 TextField("Tone", text: $state.settings.assistant.tone)
                 Text("Drafts are signed with “Best regards,” and the first name of the Salesforce user who is signed in.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
             }
         }
         .formStyle(.grouped)
@@ -354,12 +354,12 @@ struct BrandingSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Partner logos").font(.headline)
-            Text("Drop a PNG/JPG on a slot (or click to choose). Logos are stored in the app's support folder.").font(.caption).foregroundStyle(.secondary)
+            Text("Drop a PNG/JPG on a slot (or click to choose). Logos are stored in the app's support folder.").font(.caption).foregroundStyle(Theme.textSecondary)
             ForEach(Partner.allCases) { p in
                 HStack {
                     PartnerLogo(partner: p, height: 44).frame(width: 260, height: 60, alignment: .leading)
                         .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(.white))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(Theme.textSecondary))
                         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                             _ = providers.first?.loadObject(ofClass: URL.self) { url, _ in
                                 if let url { DispatchQueue.main.async { install(url, for: p) } }
@@ -411,7 +411,7 @@ struct TeamKeysSettings: View {
 
     var body: some View {
         Text("Hand the shared keys (AI keys, Google client secret) to a team member as an encrypted file. Personal sign-ins are never included — everyone still signs in to Google and Salesforce themselves. Send the file and the passphrase through different channels, e.g. the file by email and the passphrase by phone.")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(Theme.textSecondary)
         HStack {
             Button("Export team key file…") { mode = .export }
             Button("Import team key file…") { showImporter = true }
@@ -459,10 +459,10 @@ struct PassphraseSheet: View {
             Text(exporting ? "Encrypt the team key file" : "Import team key file").font(.headline)
             Text(exporting ? "Choose a passphrase of at least \(TeamKeys.minimumPassphraseLength) characters. Your team member needs it to open the file." :
                              "Enter the passphrase you received separately from the file.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(Theme.textSecondary)
             SecureField("Passphrase", text: $pass)
             if exporting { SecureField("Repeat passphrase", text: $repeatPass) }
-            if let error { Text(error).font(.callout).foregroundStyle(.red) }
+            if let error { Text(error).font(.callout).foregroundStyle(Theme.alertOnDark) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -498,7 +498,7 @@ struct WebRemoteSettingsView: View {
             }
             .disabled(port == state.settings.webRemote.port)
             Spacer()
-            Text(remote.status).font(.caption).foregroundStyle(.secondary)
+            Text(remote.status).font(.caption).foregroundStyle(Theme.textSecondary)
         }
         .onAppear { port = state.settings.webRemote.port }
         if let url = remote.url {
@@ -515,7 +515,7 @@ struct WebRemoteSettingsView: View {
                 Text(remote.fingerprint).font(.caption.monospaced()).textSelection(.enabled)
             }
             HStack {
-                Text("\(remote.signedInBrowsers) browser session(s) signed in").font(.caption).foregroundStyle(.secondary)
+                Text("\(remote.signedInBrowsers) browser session(s) signed in").font(.caption).foregroundStyle(Theme.textSecondary)
                 Spacer()
                 Button("Sign out all browsers") { remote.signOutAll() }
                 Button("New certificate") { remote.restart(renewCertificate: true) }
@@ -523,7 +523,7 @@ struct WebRemoteSettingsView: View {
             }
         }
         Text("Anyone in the same network can open the page, but only the Mac user \(MacAccount.shortName) can sign in. The connection is encrypted with a certificate made on this Mac: the browser warns once; compare the fingerprint before you continue. After 5 wrong passwords that device is locked out for 15 minutes. Passport data and mail texts are never shown in the browser.")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 #endif

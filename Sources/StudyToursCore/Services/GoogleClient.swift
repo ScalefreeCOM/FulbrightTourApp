@@ -329,6 +329,17 @@ public final class GoogleClient: @unchecked Sendable {
         return DriveStructure.DriveFile.list(from: r)
     }
 
+    /// A Drive file's content (e.g. a photo), as stored.
+    public func fileContent(_ id: String) async throws -> Data {
+        try await data("https://www.googleapis.com/drive/v3/files/\(id)?alt=media&supportsAllDrives=true")
+    }
+
+    /// Lets anyone with the link view the file (used only for a temporary copy that is deleted right after).
+    public func shareWithLink(_ id: String) async throws {
+        try await call("POST", "https://www.googleapis.com/drive/v3/files/\(id)/permissions?supportsAllDrives=true",
+                       json: ["role": "reader", "type": "anyone"])
+    }
+
     /// Renames a Drive file.
     public func renameFile(_ id: String, to name: String) async throws {
         try await call("PATCH", "https://www.googleapis.com/drive/v3/files/\(id)?supportsAllDrives=true", json: ["name": name])
@@ -398,7 +409,7 @@ public final class GoogleClient: @unchecked Sendable {
 
     /// Permanently deletes a file (used by the data-protection scrub).
     public func deleteFile(_ id: String) async throws {
-        do { try await call("DELETE", "https://www.googleapis.com/drive/v3/files/\(id)") }
+        do { try await call("DELETE", "https://www.googleapis.com/drive/v3/files/\(id)?supportsAllDrives=true") }
         catch let e as APIError where e.status == 404 {}
     }
 

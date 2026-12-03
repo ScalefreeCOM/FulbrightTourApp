@@ -61,10 +61,10 @@ struct MissingFieldsList: View {
         let r = state.schemaReport
         VStack(alignment: .leading, spacing: 8) {
             if r.isComplete {
-                Label("All fields of the mapping are available", systemImage: "checkmark.circle").foregroundStyle(.green)
+                Label("All fields of the mapping are available", systemImage: "checkmark.circle").foregroundStyle(Theme.okOnDark)
             } else {
                 Text("Checked against the field names in the Salesforce mapping\(SFMap.overrideFile == nil ? " (defaults)" : " (\(SFMap.overrideFile!.lastPathComponent))").")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
                 ScrollView {
                     Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                         GridRow { Text("Field").bold(); Text("Label").bold(); Text("Type").bold(); Text("Problem").bold() }
@@ -73,14 +73,14 @@ struct MissingFieldsList: View {
                                 Text(m.id).font(.caption.monospaced()).textSelection(.enabled)
                                 Text(m.field.label).font(.caption)
                                 Text(Self.typeName(m.field.kind)).font(.caption)
-                                Text(Self.problem(m)).font(.caption).foregroundStyle(m.canCreate ? Color.primary : Color.orange)
+                                Text(Self.problem(m)).font(.caption).foregroundStyle(m.canCreate ? Color.primary : Theme.warnOnDark)
                             }
                         }
                     }
                 }
                 .frame(maxHeight: 260)
                 HStack {
-                    Text(Self.footnote(state)).font(.caption).foregroundStyle(.secondary)
+                    Text(Self.footnote(state)).font(.caption).foregroundStyle(Theme.textSecondary)
                     Spacer()
                     CreateFieldsButton(prominent: false)
                 }
@@ -138,6 +138,6 @@ struct CreateFieldsButton: View {
                      + (state.schemaReport.toCreate.isEmpty ? "\n\nNo fields are created." : "\n\nNew fields are added to the org for everyone.")
                      + " The permission set \(SalesforceClient.permissionSetName) gets read/edit access and is assigned to you.")
             }
-        if prominent { button.buttonStyle(.borderedProminent) } else { button }
+        if prominent { button.buttonStyle(.borderedProminent).tint(Theme.fbBlue) } else { button }
     }
 }

@@ -13,9 +13,30 @@ extension AppState {
     /// Name used for the user's own messages in the chat document.
     var whatsAppMe: String { signOffFullName }
 
+    /// Asks for access to WhatsApp's data: the attempt makes macOS show its permission prompt; if access is still
+    /// denied, opens System Settings → Full Disk Access (apps can't grant that themselves). Reads no chats.
+    @discardableResult
+    func requestWhatsAppAccess(openSettingsIfDenied: Bool = true) async -> Bool {
+        let store = Self.whatsAppStore
+        let access = await Task.detached { store.checkAccess() }.value
+        whatsAppAccessGranted = access == .granted
+        if access == .denied && openSettingsIfDenied { openFullDiskAccessSettings() }
+        return access == .granted
+    }
+
+    /// Opens System Settings → Full Disk Access and shows this app in Finder, so it can be dragged into the list
+    /// (apps can't add themselves).
+    func openFullDiskAccessSettings() {
+        Platform.open(WhatsAppStore.fullDiskAccessSettingsURL)
+        Platform.reveal(Bundle.main.bundleURL)
+    }
+
     /// Group chats on this Mac (names only), for the picker.
     func whatsAppGroups() async throws -> [WhatsAppGroup] {
         guard settings.whatsApp.enabled else { throw AppError("Turn on WhatsApp in Settings first.") }
+        guard await requestWhatsAppAccess() else {
+            throw AppError("The app may not read WhatsApp's data yet. Drag “Fulbright Study Tours” from the Finder window into System Settings → Privacy & Security → Full Disk Access, turn it on, then try again.")
+        }
         let store = Self.whatsAppStore
         return try await Task.detached { try store.groups() }.value
     }

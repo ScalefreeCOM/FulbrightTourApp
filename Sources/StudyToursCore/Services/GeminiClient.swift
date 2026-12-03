@@ -37,12 +37,18 @@ public final class GeminiClient: @unchecked Sendable {
         onModelChanged?(next)
     }
 
-    public func generate(system: String, prompt: String, json: Bool, temperature: Double = 0.2) async throws -> String {
+    public func generate(system: String, prompt: String, json: Bool, temperature: Double = 0.2, images: [AIImage] = []) async throws -> String {
         var config: [String: Any] = ["temperature": temperature]
         if json { config["responseMimeType"] = "application/json" }
+        var parts: [[String: Any]] = []
+        for i in images {
+            parts.append(["text": i.label])
+            parts.append(["inlineData": ["mimeType": i.mimeType, "data": i.data.base64EncodedString()]])
+        }
+        parts.append(["text": prompt])
         let body: [String: Any] = [
             "systemInstruction": ["parts": [["text": system]]],
-            "contents": [["role": "user", "parts": [["text": prompt]]]],
+            "contents": [["role": "user", "parts": parts]],
             "generationConfig": config,
         ]
         let r: [String: Any]
@@ -56,8 +62,8 @@ public final class GeminiClient: @unchecked Sendable {
             r = try await request("models/\(next):generateContent", method: "POST", body: body) as? [String: Any] ?? [:]
         }
         if let usage = r["usageMetadata"] as? [String: Any], let total = usage["totalTokenCount"] as? Int { onUsage?(total) }
-        let parts = ((r["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
-        let text = parts.compactMap { $0["text"] as? String }.joined()
+        let answer = ((r["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
+        let text = answer.compactMap { $0["text"] as? String }.joined()
         guard !text.isEmpty else { throw AppError("Gemini returned no text (possibly blocked by safety filters).") }
         return text
     }
