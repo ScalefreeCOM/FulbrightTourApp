@@ -97,5 +97,6 @@ public enum DriveStructure {
 
     public static func agendaName(program: String) -> String { "\(program) – Agenda" }
     public static func feedbackFormName(program: String) -> String { "\(program) – Feedback" }
-    public static func reportName(program: String) -> String { "\(program) – Report" }
+    public static func reportName(program: String) -> String { "\(program) – Report (for publication)" }
+    public static func internalReportName(program: String) -> String { "\(program) – Report (INTERNAL)" }
 }

@@ -187,7 +187,7 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 3 | Registration & data quality | Loads the attending members, cleans names, emails, dates and countries, converts phone numbers to international format (ITU-T E.164), checks ID documents (all details present, valid until one week after the last day of the program), finds duplicates — corrections are written back after review. Members with incomplete or invalid ID details can be asked by email to update them via a form; all attendees can be reminded to bring the document on record. These emails contain no document data and are logged on the member |
 | 4 | Host submissions & logistics | Fills each host's **own Excel registration form** (attached to the Opportunity) with the attending members, respecting the form's dropdowns, country codes and date formats; review, then send via Gmail to the host's contact. Creates the tour's **feedback form** from the template |
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
-| 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; finds the **contacts from the tour's emails** that are missing in Salesforce; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
+| 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (for publication, e.g. FRANKLY) and an **internal report** from all feedback; finds the **contacts from the tour's emails** that are missing in Salesforce; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
 **Invitation letters.** For each host visit the app prepares the letter in which the host institution invites the
 group, addressed to the visit's VIP and signed by two team members. It is semi-automated: every step is a button
@@ -301,10 +301,14 @@ days (a one-page agenda can be generated before any visit is confirmed). Two lay
 in *Settings → Templates* from your recent forms; `feedbackFormTemplateId` in the config file is the fallback) in the tour folder: *Create feedback form* copies it, titles it "Feedback: <tour>",
 publishes it and saves the link on the program (`Feedback_Form__c`). The link for attendees can be copied from the
 card. *Load responses* reads the answers via the Google Forms API and shows the overall ratings and the quotable
-answers. *Draft report* writes an article for the association and for publications such as FRANKLY from the
-agenda, the confirmed visits and speakers, the feedback figures and the attendees' quotes, and saves it as a Google
-Doc ("<tour> – Report") in the tour folder and on the program (`Feedback_Report__c`); an appendix for the editors
-lists all figures and quotable answers and is removed before publishing.
+answers. Two reports are drafted as Google Docs in the tour folder; both name the tour only by city and dates:
+- *Draft report for publication* ("<tour> – Report (for publication)", marked as such and linked on the program in
+  `Feedback_Report__c`) prepares an article for publications such as FRANKLY from the agenda, the confirmed visits
+  and speakers and the general impression of the feedback (no figures). It only uses the quotes attendees agreed to
+  publish (the "quote we can publish with your name" question), with their names.
+- *Draft internal report* ("<tour> – Report (INTERNAL)", marked not for publication) is a debrief for the organizing
+  team from every answer in the form: figures, criticism and recommendations, quoting answers anonymously. Only the
+  publishable quotes carry a name. Every free-text answer (without names or emails) is sent to the AI.
 
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the

@@ -73,6 +73,89 @@ final class FeedbackTests: XCTestCase {
         XCTAssertNil(Feedback.roles(Feedback.parseForm(formJSON), consentKeywords: ["zustimmung"]).consent)
     }
 
+    /// The 2026 form: collected emails instead of a name question, text-column grids, and a free-text
+    /// "quote we can publish with your name" question that is both the consent and the only quote source.
+    func testPublishQuoteFormCollectingEmails() {
+        func q(_ id: String, _ title: String, _ question: [String: Any]) -> [String: Any] {
+            ["title": title, "questionItem": ["question": question.merging(["questionId": id]) { a, _ in a }]]
+        }
+        let text: [String: Any] = ["textQuestion": [String: Any]()]
+        let para: [String: Any] = ["textQuestion": ["paragraph": true]]
+        let form = Feedback.parseForm(["info": ["title": "Brussels 2026 Study Tour: Post-Trip Feedback & Looking Ahead"], "items": [
+            q("sat", "Overall, how satisfied were you with the Brussels Study Tour?", ["ratingQuestion": ["ratingScaleLevel": 5]]),
+            q("why", "Regarding the previous question about your satisfaction: can you elaborate / provide more details on your answer?", para),
+            q("best", "Which session or site visit was the most interesting and resonated with you the most?",
+              ["choiceQuestion": ["type": "RADIO", "options": [["value": "Wednesday: European Parliament"], ["value": "Thursday: NATO Headquarters"]]]]),
+            ["title": "How are you satisfied with the organization of the following details?", "questionGroupItem": [
+                "grid": ["columns": ["type": "RADIO", "options": [["value": "Neutral"], ["value": "Satisfied"], ["value": "Very Satisfied"]]]],
+                "questions": [["questionId": "g_sched", "rowQuestion": ["title": "Schedule"]]]]],
+            q("take", "What was your single biggest takeaway or the most insightful moment from the trip?", para),
+            q("pub", "Do you have a quote that we can publish with your name? If so, please type here, otherwise leave empty.", text),
+            q("inv", "Would you like to get involved in organizing or supporting future study tours?",
+              ["choiceQuestion": ["type": "RADIO", "options": [["value": "Yes"], ["value": "No"]]]]),
+        ]])
+        let roles = Feedback.roles(form)
+        XCTAssertEqual(roles.publishQuote?.id, "pub")
+        XCTAssertNil(roles.consent)
+        XCTAssertNil(roles.name, "the quote question mentions “your name” but is not the name question")
+        XCTAssertEqual(roles.quoteSources.map(\.id), ["pub"])
+
+        let quote = "The week in Brussels showed me how much the institutions depend on each other every day."
+        let s = Feedback.summarize(form: form, responses: [
+            ["sat": ["5"], "g_sched": ["Very Satisfied"], "take": ["Not to be quoted: a long private takeaway about the trip."],
+             "pub": [quote], Feedback.respondentEmailKey: ["Jane@Example.com"]],
+            ["sat": ["4"], "g_sched": ["Neutral"], "pub": ["  "], Feedback.respondentEmailKey: ["john@example.com"]],
+        ], namesByEmail: ["jane@example.com": "Jane Doe", "john@example.com": "John Roe"])
+        XCTAssertEqual(s.consented, 1)
+        XCTAssertEqual(s.quotes.map(\.text), [quote])
+        XCTAssertEqual(s.quotes.first?.attribution, "Jane Doe")
+        XCTAssertEqual(s.ratings.map(\.average), [4.5])
+        XCTAssertTrue(s.choices.contains { $0.question.hasSuffix("– Schedule") && $0.total == 2 })
+
+        // internal: every free-text answer, anonymous; the publishable quote stays a named quote, not an answer
+        XCTAssertEqual(s.answers.map(\.text), ["Not to be quoted: a long private takeaway about the trip."])
+        XCTAssertEqual(s.answers.map(\.id), ["A1"])
+        XCTAssertNil(s.answers[0].attribution)
+
+        let facts = Feedback.Facts(tourName: "2026.09 Brussels Study Tour", city: "Brussels", start: Date(), end: Date(), attendees: 7, visits: [], agenda: [])
+        let (_, internalPrompt) = Feedback.internalReportPrompt(facts: facts, summary: s)
+        let (_, externalPrompt) = Feedback.reportPrompt(facts: facts, summary: s)
+        // the program's database name is never used, only city and dates
+        for prompt in [internalPrompt, externalPrompt] {
+            XCTAssertFalse(prompt.contains("2026.09"))
+            XCTAssertTrue(prompt.contains("European Fulbright Study Tour to Brussels"))
+        }
+        // the publication prompt has the general mood in words, no figures, and no anonymous answers
+        XCTAssertTrue(externalPrompt.contains("Overall, how satisfied were you with the Brussels Study Tour?: very positive"))
+        XCTAssertFalse(externalPrompt.contains("average 4"))
+        XCTAssertFalse(externalPrompt.contains("(of 2)"))
+        XCTAssertFalse(externalPrompt.contains("private takeaway"))
+        XCTAssertTrue(internalPrompt.contains("average 4.5"))
+        XCTAssertTrue(internalPrompt.contains("A1: Not to be quoted"))
+        for secret in ["Jane", "John", "example.com"] { XCTAssertFalse(internalPrompt.contains(secret)) }
+
+        let draft = Feedback.Draft(title: "T", lead: "Lead {{A1}}", sections: [.init(heading: "H", paragraphs: ["P {{Q1}} {{A1}}"])],
+                                   highlightQuotes: ["A1", "Q1"])
+        // the publication report drops anonymous answers even if the AI used their markers
+        let external = Feedback.reportHTML(draft, summary: s, facts: facts)
+        XCTAssertTrue(external.contains(Feedback.publicationBanner))
+        XCTAssertFalse(external.contains("private takeaway"))
+        XCTAssertTrue(external.contains("— Jane Doe"))
+        // the internal report quotes answers anonymously and names only the publishable quote
+        let internalHTML = Feedback.internalReportHTML(draft, summary: s, facts: facts)
+        XCTAssertTrue(internalHTML.hasPrefix("<html><head><meta charset=\"utf-8\"></head><body><p style=\"color:#b71c1c\"><b>INTERNAL"))
+        XCTAssertTrue(internalHTML.contains("“Not to be quoted: a long private takeaway about the trip.” — a participant"))
+        XCTAssertTrue(internalHTML.contains("— Jane Doe"))
+        XCTAssertFalse(internalHTML.contains("John"))
+        XCTAssertFalse(internalHTML.contains("example.com"))
+        // neither document has an editors' section or appendix
+        for html in [external, internalHTML] {
+            XCTAssertFalse(html.contains("editors"))
+            XCTAssertFalse(html.contains("Appendix"))
+            XCTAssertFalse(html.contains("Feedback in numbers"))
+        }
+    }
+
     func testConsentIsConservative() {
         XCTAssertEqual(Feedback.consent(["Yes, with my name"]), .named)
         XCTAssertEqual(Feedback.consent(["Ja, namentlich"]), .named)
@@ -125,7 +208,7 @@ final class FeedbackTests: XCTestCase {
                                    attendees: 25, visits: [(organization: "Example Parliament", date: nil, speakers: ["Speaker A"])],
                                    agenda: [])
         let p = Feedback.reportPrompt(facts: facts, summary: s).prompt
-        XCTAssertTrue(p.contains("Q1 (answer to"))
+        XCTAssertTrue(p.contains("Q1: "))
         XCTAssertTrue(p.contains("Example Parliament — speakers: Speaker A"))
         XCTAssertTrue(p.contains("Number of participants: 25"))
         for secret in ["Jane Doe", "John Roe", "Max Muster", "jane@example.com", "early mornings"] {
@@ -147,7 +230,8 @@ final class FeedbackTests: XCTestCase {
         XCTAssertTrue(html.contains("Voices from the participants"))
         XCTAssertFalse(html.contains("John Roe"))                            // anonymous respondent's name never appears
         XCTAssertFalse(html.contains("Max Muster"))
-        XCTAssertTrue(html.contains("For the editors"))
+        XCTAssertFalse(html.contains("For the editors"))                  // no editors' section any more
+        XCTAssertTrue(html.contains(Feedback.publicationBanner))
     }
 
     func testDraftDecodesFromAIOutput() {
@@ -162,7 +246,8 @@ final class FeedbackTests: XCTestCase {
     func testDriveNamesAndFormLinks() {
         XCTAssertEqual(DriveStructure.id(from: DriveStructure.formEditURL("1AbCdEfGhIjKlMnOpQ")), "1AbCdEfGhIjKlMnOpQ")
         XCTAssertEqual(DriveStructure.feedbackFormName(program: "Study Tour X"), "Study Tour X – Feedback")
-        XCTAssertEqual(DriveStructure.reportName(program: "Study Tour X"), "Study Tour X – Report")
+        XCTAssertEqual(DriveStructure.reportName(program: "Study Tour X"), "Study Tour X – Report (for publication)")
+        XCTAssertEqual(DriveStructure.internalReportName(program: "Study Tour X"), "Study Tour X – Report (INTERNAL)")
         XCTAssertEqual(SFMap["program.feedbackForm"], "Feedback_Form__c")
         XCTAssertTrue(PhasePlan.defaultTasks().contains { $0.title.contains("feedback form") && $0.phase == .submissions })
     }

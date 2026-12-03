@@ -204,6 +204,7 @@ final class RemoteControl {
         case "createFeedbackForm": state.createFeedbackForm()
         case "loadFeedback": state.loadFeedback()
         case "draftReport": state.draftReport()
+        case "draftInternalReport": state.draftInternalReport()
         case "fillFeedbackForm": state.updateFeedbackFormFromTour()
         case "createThankYouCampaign": state.createFollowUpCampaign(.thankYou)
         case "createSurveyCampaign": state.createFollowUpCampaign(.survey)
@@ -224,7 +225,7 @@ final class RemoteControl {
     static let longRunning: Set<String> = ["selectProgram", "refresh", "loadPrograms", "reconnectSalesforce", "scanInbox",
                                            "syncAgenda", "addVisitsToAgenda", "generateAgendaSlides", "createDriveFolder",
                                            "createChecklist", "loadMembers", "loadHostVisits", "createFeedbackForm",
-                                           "loadFeedback", "draftReport", "fillFeedbackForm",
+                                           "loadFeedback", "draftReport", "draftInternalReport", "fillFeedbackForm",
                                            "createThankYouCampaign", "createSurveyCampaign"]
 
     static func screen(_ s: String?) -> SidebarItem? {
@@ -242,6 +243,7 @@ final class RemoteControl {
         case .overview: return "overview"
         case .agenda: return "agenda"
         case .inbox: return "inbox"
+        case .bill: return "bill"
         case .settings: return "settings"
         case .phase(let p): return "phase\(p.rawValue)"
         }

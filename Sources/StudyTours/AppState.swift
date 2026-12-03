@@ -43,7 +43,7 @@ struct InboxItem: Identifiable, Hashable {
 }
 
 enum SidebarItem: Hashable {
-    case overview, phase(PhaseID), agenda, inbox, settings
+    case overview, phase(PhaseID), agenda, inbox, bill, settings
 }
 
 struct SignInPrompt: Identifiable, Equatable {
@@ -826,12 +826,7 @@ final class AppState {
         run("Drafting the report…") {
             guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
             if !self.tour.feedbackFormId.isEmpty { try await self.refreshFeedback() }
-            let visits = self.hostVisits.filter(\.isConfirmed).sorted { ($0.visitStart ?? .distantFuture) < ($1.visitStart ?? .distantFuture) }
-                .map { (organization: $0.organization.isEmpty ? $0.name : $0.organization, date: $0.visitStart, speakers: $0.speakers) }
-            let agenda = self.tour.agenda.filter(\.publicItem).sorted { $0.start < $1.start }
-                .map { (title: $0.title, date: $0.start, location: $0.location) }
-            let facts = Feedback.Facts(tourName: self.tour.name, city: self.tour.city, start: self.tour.startDate, end: self.tour.endDate,
-                                       attendees: self.memberCount, visits: visits, agenda: agenda)
+            let facts = self.reportFacts()
             let summary = self.feedbackLoadedFor == self.tour.feedbackFormId ? self.feedbackSummary : nil
             let (system, prompt) = Feedback.reportPrompt(facts: facts, summary: summary)
             let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.5)
@@ -861,6 +856,47 @@ final class AppState {
             } else {
                 self.flash("Report draft created in the tour folder")
             }
+        }
+    }
+
+    /// Public tour facts for both reports (no attendee data).
+    private func reportFacts() -> Feedback.Facts {
+        let visits = hostVisits.filter(\.isConfirmed).sorted { ($0.visitStart ?? .distantFuture) < ($1.visitStart ?? .distantFuture) }
+            .map { (organization: $0.organization.isEmpty ? $0.name : $0.organization, date: $0.visitStart, speakers: $0.speakers) }
+        let agenda = tour.agenda.filter(\.publicItem).sorted { $0.start < $1.start }
+            .map { (title: $0.title, date: $0.start, location: $0.location) }
+        return Feedback.Facts(tourName: tour.name, city: tour.city, start: tour.startDate, end: tour.endDate,
+                              attendees: memberCount, visits: visits, agenda: agenda)
+    }
+
+    /// Drafts the INTERNAL report for the organizing team from all form input (answers anonymous, only the
+    /// publishable quotes named) and saves it as a Google Doc in the tour folder. Not linked on the program.
+    func draftInternalReport() {
+        run("Drafting the internal report…") {
+            guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
+            guard !self.tour.feedbackFormId.isEmpty else { throw AppError("The internal report needs the tour's feedback form.") }
+            try await self.refreshFeedback()
+            guard let summary = self.feedbackSummary, summary.responseCount > 0 else {
+                throw AppError("The feedback form has no responses yet.")
+            }
+            let facts = self.reportFacts()
+            let (system, prompt) = Feedback.internalReportPrompt(facts: facts, summary: summary)
+            let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.4)
+            guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
+                throw AppError("The AI did not return a usable report — please try again.")
+            }
+            let html = Feedback.internalReportHTML(draft, summary: summary, facts: facts)
+            let name = DriveStructure.internalReportName(program: self.tour.name)
+            let previous = self.tour.internalReportDocId
+            let doc = try await self.google.upload(name: name, data: Data(html.utf8), mimeType: "text/html",
+                                                   parent: self.tour.driveFolderId, convertTo: "application/vnd.google-apps.document")
+            guard !doc.isEmpty else { throw AppError("Google Drive did not return the report document.") }
+            if !previous.isEmpty, previous != doc {
+                try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
+            }
+            self.tour.internalReportDocId = doc
+            if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
+            self.flash("Internal report created in the tour folder — not for publication")
         }
     }
 

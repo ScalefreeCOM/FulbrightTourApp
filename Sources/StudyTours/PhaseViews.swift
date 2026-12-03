@@ -803,17 +803,24 @@ struct ReportCard: View {
 
     var body: some View {
         Card(title: "Report for the association") {
-            Text("Drafts an article from the agenda, the confirmed visits and speakers, the feedback figures and the attendees' quotes — saved as a Google Doc in the tour folder for the team to edit. The AI sees quotes without names; names are added only where the attendee agreed to be named.")
+            Text("Two Google Docs in the tour folder. **For publication**: an article from the agenda, the visits and speakers, the feedback figures and only the quotes attendees agreed to publish, with their names. **Internal**: a debrief for the organizing team from every answer in the form, quoted anonymously — not for publication.")
                 .font(.caption).foregroundStyle(.secondary)
+            let blocked = !state.ai.isConfigured || !state.googleConnected || state.tour.driveFolderId.isEmpty
             HStack {
-                Button("Draft report with \(state.settings.aiProvider.rawValue)") { state.draftReport() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!state.ai.isConfigured || !state.googleConnected || state.tour.driveFolderId.isEmpty)
+                Button("Draft report for publication") { state.draftReport() }
+                    .buttonStyle(.borderedProminent).disabled(blocked)
                 if !state.tour.reportDocId.isEmpty, let u = URL(string: DriveStructure.docURL(state.tour.reportDocId)) {
-                    Link("Open latest report", destination: u)
+                    Link("Open", destination: u)
+                }
+                Button("Draft internal report") { state.draftInternalReport() }
+                    .disabled(blocked || state.tour.feedbackFormId.isEmpty)
+                if !state.tour.internalReportDocId.isEmpty, let u = URL(string: DriveStructure.docURL(state.tour.internalReportDocId)) {
+                    Link("Open internal", destination: u)
                 }
                 Spacer()
             }
+            Text("Drafted with \(state.settings.aiProvider.rawValue). The internal report sends every free-text answer (without names or emails) to the AI.")
+                .font(.caption2).foregroundStyle(.secondary)
             if state.tour.feedbackFormId.isEmpty {
                 Text("No feedback form for this tour — the report will be written without feedback and quotes.").font(.caption).foregroundStyle(.secondary)
             }
