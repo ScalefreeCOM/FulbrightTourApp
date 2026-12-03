@@ -189,8 +189,8 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
 | 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; finds the **contacts from the tour's emails** that are missing in Salesforce; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
-**Invitation letters.** For each host visit the app prepares the letter in which the host institution invites the
-group, addressed to the visit's VIP and signed by two team members. It is semi-automated: every step is a button
+**Invitation letters.** For each host visit the app prepares a formal letter requesting a meeting with the host
+(often an embassy) for the group, addressed to the visit's VIP and signed by two team members. It is semi-automated: every step is a button
 on the *Invitation letters* card (Host outreach), and the state is stored on the visit, so the whole team sees it.
 
 1. **Check the addressee.** The app proposes the VIP linked to the visit as contact role (the primary one first) and
@@ -204,17 +204,21 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    app proposes the ones chosen in Settings, else `invitationLetterSigners` from the config file. Their **role** and
    **sponsoring organization** come from two fields on the user record (`Signature_Role__c`, `Sponsoring_Organization__c`);
    they can be changed on the card or saved on the user record.
-3. **Create the letter.** The template (a Google Doc, chosen in Settings → Templates) is copied into the tour folder's
+3. **Topic.** Each program has a guiding topic (`Study_Tour_Topic__c` on the program, e.g. *European Sovereignty*),
+   entered at the top of the card. Letters are only created once it is set: the AI builds every letter around it and
+   connects the host, the group and the topic.
+4. **Create the letter.** The template (a Google Doc, chosen in Settings → Templates) is copied into the tour folder's
    sub-folder **Invitation letters** (name configurable) and filled in: `{{date}}`, `{{recipient_name}}`,
    `{{recipient_title}}`, `{{greeting}}`, `{{organization}}`, `{{address}}` (the organization's billing address),
-   `{{visit_date}}`, `{{visit_time}}`, `{{tour}}`, `{{city}}`, `{{dates}}`, `{{signer1_name}}`, `{{signer1_role}}`,
-   `{{signer1_organization}}` (and the same for signer 2). The **sample text** from Settings goes where the template has
-   `{{body}}`; the AI adapts it to the visit (institution, addressee, date, team notes) without inventing facts.
+   `{{visit_date}}`, `{{visit_time}}`, `{{tour}}`, `{{city}}`, `{{topic}}`, `{{dates}}`, `{{signer1_name}}`, `{{signer1_role}}`,
+   `{{signer1_organization}}` (and the same for signer 2). The **sample text** (from Settings, else
+   `invitationLetterSampleText` in the config file) goes where the template has `{{body}}`; the AI adapts it to the
+   visit (institution, addressee, dates, topic, team notes) in a formal diplomatic register, without inventing facts.
    `{{signature1}}` and `{{signature2}}` mark where the signatures go; without them a signature block is added at the end.
-4. **Review in Google Docs.** *Ask team to review* sets the status to *In review* and puts the request with the link
+5. **Review in Google Docs.** *Ask team to review* sets the status to *In review* and puts the request with the link
    into the team chat box (you press Send). The team comments and suggests in the Doc; *Check comments* lists the open
    ones. *Accept* when it is final, or go *Back to draft*.
-5. **Signature via PandaDoc.** *Send for signature* exports the accepted Doc as PDF and sends it to both signers in
+6. **Signature via PandaDoc.** *Send for signature* exports the accepted Doc as PDF and sends it to both signers in
    order. The signature fields come from invisible (white) field tags in the letter — keep the signature area when
    editing. *Check signature status* (also run when the card loads) asks PandaDoc; once both have signed, the **signed
    PDF is saved next to the Doc** in Drive and **attached to the visit** in Salesforce. After sending it to the host,

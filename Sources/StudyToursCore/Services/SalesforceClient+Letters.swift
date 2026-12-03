@@ -8,6 +8,7 @@ extension F {
     static var letterChecked: String { SFMap["hostVisit.letterAddresseeChecked"] }
     static var letterSigner1: String { SFMap["program.letterSigner1"] }
     static var letterSigner2: String { SFMap["program.letterSigner2"] }
+    static var programTopic: String { SFMap["program.topic"] }
     static var letterSigningId: String { SFMap["hostVisit.letterSigningId"] }
     static var signatureRole: String { SFMap["user.signatureRole"] }
     static var sponsoringOrganization: String { SFMap["user.sponsoringOrganization"] }
@@ -25,7 +26,7 @@ extension SalesforceClient {
     public func missingLetterFields() async throws -> [String] {
         let opp = try await fieldNames(of: "Opportunity"), program = try await fieldNames(of: "Campaign")
         return F.letterFields.filter { !opp.contains($0) }.map { "Opportunity.\($0)" }
-            + [F.letterSigner1, F.letterSigner2].filter { !program.contains($0) }.map { "Campaign.\($0)" }
+            + [F.letterSigner1, F.letterSigner2, F.programTopic].filter { !program.contains($0) }.map { "Campaign.\($0)" }
     }
 
     /// User Ids of the program's two signers ("" where not set).
@@ -35,6 +36,18 @@ extension SalesforceClient {
         guard fields.count == 2 else { return [] }
         let r = try await query("SELECT \(fields.joined(separator: ", ")) FROM Campaign WHERE Id = '\(Self.esc(programId))' LIMIT 1").first
         return fields.map { r?[$0] as? String ?? "" }
+    }
+
+    /// The program's guiding topic ("" if not set or the org lacks the field). The letters are written around it.
+    public func programTopic(programId: String) async throws -> String {
+        guard try await fieldNames(of: "Campaign").contains(F.programTopic) else { return "" }
+        let r = try await query("SELECT \(F.programTopic) FROM Campaign WHERE Id = '\(Self.esc(programId))' LIMIT 1").first
+        return (r?[F.programTopic] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func setProgramTopic(programId: String, topic: String) async throws {
+        let t = topic.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await call("PATCH", "/sobjects/Campaign/\(programId)", body: [F.programTopic: t.isEmpty ? NSNull() : String(t.prefix(255))] as [String: Any])
     }
 
     /// Sets the program's two signers (used for every invitation letter of the program).
