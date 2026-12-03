@@ -337,27 +337,29 @@ public enum Feedback {
     /// The tour facts block shared by both report prompts. The tour is named by city and dates only — never by the
     /// program's database name.
     private static func factsBlock(_ facts: Facts) -> String {
-        var p = "The tour: a European Fulbright Study Tour" + (facts.city.isEmpty ? "" : " to \(facts.city)") + "\n"
-        p += "Dates: \(day(facts.start)) – \(day(facts.end))\n"
-        if let a = facts.attendees, a > 0 { p += "Number of participants: \(a)\n" }
+        var p = "[T] The tour: a European Fulbright Study Tour" + (facts.city.isEmpty ? "" : " to \(facts.city)") + "\n"
+        p += "[T] Dates: \(day(facts.start)) – \(day(facts.end))\n"
+        if let a = facts.attendees, a > 0 { p += "[T] Number of participants: \(a)\n" }
         if !facts.visits.isEmpty {
             p += "\nConfirmed visits:\n"
-            for v in facts.visits {
-                p += "- \(v.organization)" + (v.date.map { " (\(day($0)))" } ?? "")
+            for (i, v) in facts.visits.enumerated() {
+                p += "[V\(i + 1)] \(v.organization)" + (v.date.map { " (\(day($0)))" } ?? "")
                 p += v.speakers.isEmpty ? "\n" : " — speakers: \(v.speakers.joined(separator: "; "))\n"
             }
         }
         if !facts.agenda.isEmpty {
             p += "\nPublic agenda:\n"
-            for a in facts.agenda { p += "- \(day(a.date)): \(a.title)" + (a.location.isEmpty ? "" : " (\(a.location))") + "\n" }
+            for (i, a) in facts.agenda.enumerated() {
+                p += "[G\(i + 1)] \(day(a.date)): \(a.title)" + (a.location.isEmpty ? "" : " (\(a.location))") + "\n"
+            }
         }
         if !facts.posts.isEmpty {
             p += "\nThe organizer's own LinkedIn posts about this tour — a first-hand account. Use them as the main source " +
                  "for what happened at the visits (topics, speakers, moments, atmosphere). They are not participant feedback: " +
                  "do not present them as quotes from participants, and do not name individual participants mentioned in them " +
                  "(hosts, speakers and institutions may be named):\n"
-            for post in facts.posts {
-                p += "\n[" + (post.date.map(day) ?? "undated") + "]\n" + post.text + "\n"
+            for (i, post) in facts.posts.enumerated() {
+                p += "\n[L\(i + 1)] posted " + (post.date.map(day) ?? "undated") + ":\n" + post.text + "\n"
             }
         }
         return p
@@ -371,12 +373,61 @@ public enum Feedback {
     private static let namingRule = "Refer to the tour only by its city and dates (e.g. “the Fulbright Study Tour to Brussels " +
         "in September 2026”); it has no other name."
 
+    /// The rule for citing sources: the AI ends each statement with the ids of the material it rests on, e.g. [[V2]];
+    /// the app turns them into footnotes (`ReportDocument`, `documentHTML`).
+    private static let citationRule = """
+    Cite your sources: every item of the material carries an id in square brackets (T = tour facts, V = confirmed \
+    visits, G = agenda, L = the organizer's LinkedIn posts, F = feedback questions, Q/A = quotes and answers). End every \
+    sentence that states a fact, an impression or an assessment with the ids it rests on in double square brackets, \
+    placed after the full stop, e.g. "… on energy policy. [[V2, L1]]". A sentence no item supports must not be written. \
+    Quotes inserted with {{…}} markers are sourced automatically and need no citation. The citations become footnotes.
+    """
+
+    /// A source the reports may cite: `[[id]]` in the AI's text becomes a footnote with `text`.
+    public struct Source: Hashable, Sendable {
+        public var id: String
+        public var text: String
+        public init(id: String, text: String) { self.id = id; self.text = text }
+    }
+
+    /// Every source of a report, with the ids the prompts show. `answers`: the anonymous free-text answers are
+    /// sources too (internal report only — the publication report can never cite them).
+    public static func sources(facts: Facts, summary: Summary?, answers: Bool) -> [Source] {
+        var out = [Source(id: "T", text: "Tour record in Salesforce (city, dates, participants)")]
+        for (i, v) in facts.visits.enumerated() {
+            out.append(Source(id: "V\(i + 1)", text: "Confirmed host visit in Salesforce: \(v.organization)" + (v.date.map { ", \(day($0))" } ?? "")
+                              + (v.speakers.isEmpty ? "" : "; speakers: " + v.speakers.joined(separator: "; "))))
+        }
+        for (i, a) in facts.agenda.enumerated() {
+            out.append(Source(id: "G\(i + 1)", text: "Tour agenda: \(a.title), \(day(a.date))"))
+        }
+        for (i, post) in facts.posts.enumerated() {
+            out.append(Source(id: "L\(i + 1)", text: "LinkedIn post by the organizer" + (post.date.map { ", \(day($0))" } ?? "")
+                              + (post.link.map { ": \($0)" } ?? "")))
+        }
+        if let s = summary, s.responseCount > 0 {
+            for (i, r) in s.ratings.enumerated() {
+                out.append(Source(id: "F\(i + 1)", text: "Feedback form, question “\(r.question)” (\(r.count) answers)"))
+            }
+            for (i, c) in s.choices.enumerated() {
+                out.append(Source(id: "F\(s.ratings.count + i + 1)", text: "Feedback form, question “\(c.question)” (\(c.total) answers)"))
+            }
+            for q in s.quotes {
+                out.append(Source(id: q.id, text: "Feedback form: quote the respondent agreed to publish with their name"))
+            }
+            if answers {
+                for a in s.answers { out.append(Source(id: a.id, text: "Feedback form: anonymous answer to “\(a.question)”")) }
+            }
+        }
+        return out
+    }
+
     /// Ratings and choice counts of the feedback form.
     private static func figuresBlock(_ s: Summary) -> String {
         var p = "\nAttendee feedback (\(s.responseCount) responses):\n"
-        for r in s.ratings { p += "- \(r.question): average \(String(format: "%.1f", r.average)) on a scale of \(r.low)–\(r.high) (\(r.count) answers)\n" }
-        for c in s.choices {
-            p += "- \(c.question): " + c.counts.map { "\($0.option) \($0.count)" }.joined(separator: ", ") + " (of \(c.total))\n"
+        for (i, r) in s.ratings.enumerated() { p += "[F\(i + 1)] \(r.question): average \(String(format: "%.1f", r.average)) on a scale of \(r.low)–\(r.high) (\(r.count) answers)\n" }
+        for (i, c) in s.choices.enumerated() {
+            p += "[F\(s.ratings.count + i + 1)] \(c.question): " + c.counts.map { "\($0.option) \($0.count)" }.joined(separator: ", ") + " (of \(c.total))\n"
         }
         return p
     }
@@ -385,13 +436,13 @@ public enum Feedback {
     /// choice question — background for the article, not statistics.
     private static func moodBlock(_ s: Summary) -> String {
         var p = "\nGeneral impression from the participants' feedback (background only):\n"
-        for r in s.ratings {
+        for (i, r) in s.ratings.enumerated() {
             let share = (r.average - Double(r.low)) / Double(max(1, r.high - r.low))
-            p += "- \(r.question): " + (share >= 0.8 ? "very positive" : share >= 0.6 ? "positive" : share >= 0.4 ? "mixed" : "critical") + "\n"
+            p += "[F\(i + 1)] \(r.question): " + (share >= 0.8 ? "very positive" : share >= 0.6 ? "positive" : share >= 0.4 ? "mixed" : "critical") + "\n"
         }
-        for c in s.choices {
+        for (i, c) in s.choices.enumerated() {
             guard let top = c.counts.max(by: { $0.count < $1.count }) else { continue }
-            p += "- \(c.question): most often “\(top.option)”\n"
+            p += "[F\(s.ratings.count + i + 1)] \(c.question): most often “\(top.option)”\n"
         }
         return p
     }
@@ -422,6 +473,7 @@ public enum Feedback {
         Weave the most telling quotes into the text using their markers, and pick up to 3 further quotes to highlight \
         separately. Reflect the general impression in a sentence or two at most — no figures, averages, counts or \
         percentages, and leave out organisational matters such as fees, transport, schedule or pacing.
+        \(citationRule)
         JSON: {"title": "...", "lead": "...", "sections": [{"heading": "...", "paragraphs": ["..."]}], "highlightQuotes": ["Q1"]}
         """
         return (system, p)
@@ -458,7 +510,9 @@ public enum Feedback {
         section of concrete recommendations for the next tour as short action items. \
         Quote answers directly by placing their marker, e.g. {{A12}} or {{Q2}}, where the quote should appear; never \
         retype, translate or paraphrase a quoted answer, and never add a name — the attribution is inserted automatically. \
-        Use the figures wherever they support a point. Pick up to 5 further markers to highlight separately.
+        Use the figures wherever they support a point. Pick up to 5 further markers to highlight separately. \
+        An answer can also be cited as a source without quoting it, e.g. [[A4, A9]].
+        \(citationRule)
         JSON: {"title": "...", "lead": "...", "sections": [{"heading": "...", "paragraphs": ["..."]}], "highlightQuotes": ["A1"]}
         """
         return (system, p)
@@ -473,35 +527,54 @@ public enum Feedback {
     }
 
     /// Replaces {{Qn}} / {{An}} markers with the exact quote and its attribution; markers not in `quotes` are removed
-    /// (so an anonymous answer can never reach the external report).
+    /// (so an anonymous answer can never reach the external report). [[…]] citations are dropped.
     public static func insertQuotes(_ text: String, quotes: [Quote]) -> String {
-        let byId = Dictionary(uniqueKeysWithValues: quotes.map { ($0.id, $0) })
-        var out = esc(text)
-        let re = try! NSRegularExpression(pattern: #"\{\{\s*([QA]\d+)\s*\}\}"#)
-        for m in re.matches(in: out, range: NSRange(out.startIndex..., in: out)).reversed() {
-            guard let r = Range(m.range, in: out), let idR = Range(m.range(at: 1), in: out) else { continue }
-            out.replaceSubrange(r, with: byId[String(out[idR])].map(quoteHTML) ?? "")
+        var notes: [String] = []
+        return paragraphHTML(text, quotes: quotes, sources: [:], notes: &notes)
+    }
+
+    /// A paragraph as HTML: quotes inserted, [[…]] citations as numbered footnote references whose texts are
+    /// appended to `notes` (same rules as the Google Doc, see `ReportDocument.resolve`).
+    static func paragraphHTML(_ text: String, quotes: [Quote], sources: [String: String], notes: inout [String]) -> String {
+        let r = ReportDocument.resolve(text, quotes: quotes, sources: sources)
+        let u = Array(r.text.utf16)
+        var out = "", last = 0
+        for f in r.footnotes {
+            out += esc(String(decoding: u[last..<f.offset], as: UTF16.self))
+            notes.append(f.text)
+            out += "<sup>\(notes.count)</sup>"
+            last = f.offset
         }
-        return out.replacingOccurrences(of: "  ", with: " ")
+        return out + esc(String(decoding: u[last...], as: UTF16.self))
     }
 
     public static let publicationBanner = "FOR PUBLICATION — uses only quotes participants agreed to publish"
     public static let internalBanner = "INTERNAL — NOT FOR PUBLICATION. Contains all attendee feedback (anonymised); do not forward outside the organizing team."
 
-    /// A report document: banner, title, lead, sections and highlighted quotes — no editors' section.
-    private static func documentHTML(_ d: Draft, banner: String, color: String, quotes: [Quote], highlightsHeading: String) -> String {
+    /// A report document: banner, title, lead, sections, highlighted quotes and the footnotes. No editors' section.
+    private static func documentHTML(_ d: Draft, banner: String, color: String, quotes: [Quote], sources: [Source],
+                                     highlightsHeading: String) -> String {
+        let src = Dictionary(sources.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
+        var notes: [String] = []
         var h = "<html><head><meta charset=\"utf-8\"></head><body>"
         h += "<p style=\"color:\(color)\"><b>\(esc(banner))</b></p>"
         h += "<h1>\(esc(d.title))</h1>"
-        h += "<p><i>\(insertQuotes(d.lead, quotes: quotes))</i></p>"
+        h += "<p><i>\(paragraphHTML(d.lead, quotes: quotes, sources: src, notes: &notes))</i></p>"
         for s in d.sections {
             h += "<h2>\(esc(s.heading))</h2>"
-            for p in s.paragraphs { h += "<p>\(insertQuotes(p, quotes: quotes))</p>" }
+            for p in s.paragraphs { h += "<p>\(paragraphHTML(p, quotes: quotes, sources: src, notes: &notes))</p>" }
         }
         let highlights = (d.highlightQuotes ?? []).compactMap { id in quotes.first { $0.id == id } }
         if !highlights.isEmpty {
             h += "<h2>\(esc(highlightsHeading))</h2>"
-            for q in highlights { h += "<blockquote><p><i>\(quoteHTML(q))</i></p></blockquote>" }
+            for q in highlights {
+                h += "<blockquote><p><i>\(quoteHTML(q))</i>"
+                if let t = src[q.id] { notes.append(t); h += "<sup>\(notes.count)</sup>" }
+                h += "</p></blockquote>"
+            }
+        }
+        if !notes.isEmpty {
+            h += "<hr><p><b>Sources</b></p><ol>" + notes.map { "<li>\(esc($0))</li>" }.joined() + "</ol>"
         }
         return h + "</body></html>"
     }
@@ -510,12 +583,12 @@ public enum Feedback {
     /// It only ever contains the publishable quotes.
     public static func reportHTML(_ d: Draft, summary: Summary?, facts: Facts) -> String {
         documentHTML(d, banner: publicationBanner, color: "#1b5e20", quotes: summary?.quotes ?? [],
-                     highlightsHeading: "Voices from the participants")
+                     sources: sources(facts: facts, summary: summary, answers: false), highlightsHeading: "Voices from the participants")
     }
 
     /// The internal report as HTML, marked as internal. Answers are quoted anonymously; only publishable quotes are named.
     public static func internalReportHTML(_ d: Draft, summary: Summary, facts: Facts) -> String {
         documentHTML(d, banner: internalBanner, color: "#b71c1c", quotes: summary.quotes + summary.answers,
-                     highlightsHeading: "Selected voices")
+                     sources: sources(facts: facts, summary: summary, answers: true), highlightsHeading: "Selected voices")
     }
 }

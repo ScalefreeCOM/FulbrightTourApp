@@ -551,6 +551,42 @@ struct TourDayTools: View {
                 state.shareToTeam("*\(state.tour.name) – today*\n" + lines.joined(separator: "\n"))
             }.disabled(today.isEmpty)
         }
+        if state.linkedInConfigured { LinkedInPostsCard() }
+    }
+}
+
+/// The connected team member's LinkedIn posts about the tour, per tour day, with links to the posts. The same
+/// posts are a source for the reports.
+struct LinkedInPostsCard: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        Card(title: "LinkedIn posts") {
+            Text("Your posts during the tour, and posts from a week before to two months after it that mention the city, Fulbright, the study tour or a confirmed host. The reports use them as a source.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button(state.tourPostsFor == state.tour.campaignId ? "Reload posts" : "Load posts") { state.loadTourPosts() }
+                    .disabled(!state.linkedInConnected || state.busy != nil)
+                if !state.linkedInConnected { Text("Connect LinkedIn in Settings first.").font(.caption).foregroundStyle(.secondary) }
+            }
+            if state.tourPostsFor == state.tour.campaignId {
+                if state.tourPosts.isEmpty { Text("No posts about this tour found.").foregroundStyle(.secondary) }
+                ForEach(Array(LinkedInPosts.byDay(state.tourPosts, start: state.tour.startDate, end: state.tour.endDate).enumerated()), id: \.offset) { _, group in
+                    Text(group.label).font(.callout.bold()).padding(.top, 4)
+                    ForEach(Array(group.posts.enumerated()), id: \.offset) { _, post in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                if let d = post.date { Text(d.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
+                                Spacer()
+                                if let l = post.link, let u = URL(string: l) { Link("Open post", destination: u).font(.caption) }
+                            }
+                            Text(post.text).font(.callout).lineLimit(4)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
     }
 }
 

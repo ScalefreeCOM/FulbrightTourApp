@@ -133,6 +133,9 @@ final class AppState {
     var feedbackSummary: Feedback.Summary?
     /// Form id the two values above belong to (they are ignored after switching to another tour).
     var feedbackLoadedFor = ""
+    /// The connected member's LinkedIn posts about the current tour (Tour days phase), and the program they belong to.
+    var tourPosts: [LinkedInPost] = []
+    var tourPostsFor: String?
     /// Result of the last automatic fill of the feedback form (shown on the card).
     var lastFormFill: FormAutoFill.Plan?
     #if os(macOS)
@@ -836,7 +839,8 @@ final class AppState {
             let name = DriveStructure.reportName(program: self.tour.name)
             let previous = self.tour.reportDocId
             let doc = try await self.createReportDocument(
-                name: name, draft: draft, quotes: summary?.quotes ?? [], classification: Feedback.publicationBanner,
+                name: name, draft: draft, quotes: summary?.quotes ?? [],
+                sources: Feedback.sources(facts: facts, summary: summary, answers: false), classification: Feedback.publicationBanner,
                 color: (0.11, 0.37, 0.13), highlightsHeading: "Voices from the participants", facts: facts) {
                 Feedback.reportHTML(draft, summary: summary, facts: facts)
             }
@@ -863,9 +867,9 @@ final class AppState {
 
     /// Creates a report as a copy of the report template (config `reportTemplateId`), filled with the draft;
     /// without a template, the HTML version is uploaded as a plain Google Doc.
-    private func createReportDocument(name: String, draft: Feedback.Draft, quotes: [Feedback.Quote], classification: String,
-                                      color: (red: Double, green: Double, blue: Double), highlightsHeading: String,
-                                      facts: Feedback.Facts, html: () -> String) async throws -> String {
+    private func createReportDocument(name: String, draft: Feedback.Draft, quotes: [Feedback.Quote], sources: [Feedback.Source],
+                                      classification: String, color: (red: Double, green: Double, blue: Double),
+                                      highlightsHeading: String, facts: Feedback.Facts, html: () -> String) async throws -> String {
         let template = AppConfig.current.reportTemplateId
         guard !template.isEmpty else {
             return try await google.upload(name: name, data: Data(html().utf8), mimeType: "text/html",
@@ -874,10 +878,14 @@ final class AppState {
         let doc = try await google.copyFile(template, name: name, parent: tour.driveFolderId)
         let structure = try await google.document(doc)
         let blocks = ReportDocument.blocks(draft, quotes: quotes, highlightsHeading: highlightsHeading,
-                                           classification: classification, templateText: InvitationLetter.plainText(structure))
+                                           classification: classification, templateText: InvitationLetter.plainText(structure),
+                                           sources: sources)
         let values = ReportDocument.values(draft, quotes: quotes, classification: classification, facts: facts)
-        try await google.updateDocument(doc, requests: ReportDocument.fillRequests(document: structure, blocks: blocks, values: values,
-                                                                                   classificationColor: color))
+        let replies = try await google.updateDocument(doc, requests: ReportDocument.fillRequests(
+            document: structure, blocks: blocks, values: values, classificationColor: color))
+        // the sources as footnotes: their texts go into the footnotes the first batch created
+        try await google.updateDocument(doc, requests: ReportDocument.footnoteRequests(replies: replies,
+                                                                                       texts: ReportDocument.footnoteTexts(blocks)))
         return doc
     }
 
@@ -904,8 +912,7 @@ final class AppState {
                 note += " · LinkedIn not connected, drafted without your posts"
             } else {
                 do {
-                    facts.posts = LinkedInPosts.about(try await LinkedInPosts.fetch(linkedIn), city: tour.city, start: tour.startDate,
-                                                      end: tour.endDate, hosts: facts.visits.map(\.organization))
+                    facts.posts = try await fetchTourPosts(hosts: facts.visits.map(\.organization))
                     note += " · \(facts.posts.count) LinkedIn post\(facts.posts.count == 1 ? "" : "s") used"
                 } catch {
                     note += " · LinkedIn posts not read (\(error.localizedDescription))"
@@ -913,6 +920,29 @@ final class AppState {
             }
         }
         return (facts, note)
+    }
+
+    /// The connected member's LinkedIn posts about this tour (see `LinkedInPosts.about`).
+    private func fetchTourPosts(hosts: [String]) async throws -> [LinkedInPost] {
+        let posts = LinkedInPosts.about(try await LinkedInPosts.fetch(linkedIn), city: tour.city, start: tour.startDate,
+                                        end: tour.endDate, hosts: hosts)
+        tourPosts = posts; tourPostsFor = tour.campaignId
+        return posts
+    }
+
+    /// Button (Tour days): loads the LinkedIn posts about the tour, listed per day with links to the posts.
+    func loadTourPosts() {
+        run("Reading your LinkedIn posts…") {
+            guard self.linkedIn.isConfigured, self.linkedIn.isConnected else {
+                throw AppError("Connect LinkedIn in Settings first.")
+            }
+            if !self.tour.campaignId.isEmpty, self.salesforce.isConnected {
+                self.hostVisits = (try? await self.salesforce.hostVisits(programId: self.tour.campaignId)) ?? self.hostVisits
+            }
+            let posts = try await self.fetchTourPosts(hosts: self.hostVisits.filter(\.isConfirmed).map {
+                $0.organization.isEmpty ? $0.name : $0.organization })
+            self.flash(posts.isEmpty ? "No LinkedIn posts about this tour found" : "\(posts.count) LinkedIn posts about this tour")
+        }
     }
 
     /// Drafts the INTERNAL report for the organizing team from all form input (answers anonymous, only the
@@ -934,7 +964,8 @@ final class AppState {
             let name = DriveStructure.internalReportName(program: self.tour.name)
             let previous = self.tour.internalReportDocId
             let doc = try await self.createReportDocument(
-                name: name, draft: draft, quotes: summary.quotes + summary.answers, classification: Feedback.internalBanner,
+                name: name, draft: draft, quotes: summary.quotes + summary.answers,
+                sources: Feedback.sources(facts: facts, summary: summary, answers: true), classification: Feedback.internalBanner,
                 color: (0.72, 0.11, 0.11), highlightsHeading: "Selected voices", facts: facts) {
                 Feedback.internalReportHTML(draft, summary: summary, facts: facts)
             }

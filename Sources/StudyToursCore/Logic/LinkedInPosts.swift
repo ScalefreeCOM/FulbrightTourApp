@@ -83,6 +83,28 @@ public enum LinkedInPosts {
         }
     }
 
+    /// Posts grouped by day, oldest first, each labelled "Before the tour", "Day 2 – Thursday, 1 October" or
+    /// "After the tour"; posts without a date come last.
+    public static func byDay(_ posts: [LinkedInPost], start: Date, end: Date, calendar: Calendar = .current)
+        -> [(label: String, posts: [LinkedInPost])] {
+        let first = calendar.startOfDay(for: start), last = calendar.startOfDay(for: end)
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.dateFormat = "EEEE, d MMMM"
+        func label(_ d: Date?) -> String {
+            guard let d else { return "Undated" }
+            let day = calendar.startOfDay(for: d)
+            if day < first { return "Before the tour" }
+            if day > last { return "After the tour" }
+            let n = (calendar.dateComponents([.day], from: first, to: day).day ?? 0) + 1
+            return "Day \(n) – \(f.string(from: day))"
+        }
+        var out: [(label: String, posts: [LinkedInPost])] = []
+        for p in posts.sorted(by: { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }) {
+            let l = label(p.date)
+            if out.last?.label == l { out[out.count - 1].posts.append(p) } else { out.append((l, [p])) }
+        }
+        return out
+    }
+
     private static func fold(_ s: String) -> String {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "#", with: "")
     }

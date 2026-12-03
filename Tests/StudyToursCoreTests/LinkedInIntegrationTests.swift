@@ -190,4 +190,14 @@ final class LinkedInPostsTests: XCTestCase {
         XCTAssertTrue(system.contains("Never invent"))
         XCTAssertFalse(prompt.contains("2026.09"))
     }
+
+    func testGroupsPostsByTourDay() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let posts = [LinkedInPost(date: d("2026-10-20 10:00:00"), text: "after"), LinkedInPost(date: d("2026-10-01 09:00:00"), text: "day 2 a"),
+                     LinkedInPost(date: d("2026-09-25 10:00:00"), text: "before"), LinkedInPost(date: d("2026-10-01 18:00:00"), text: "day 2 b"),
+                     LinkedInPost(date: nil, text: "undated")]
+        let g = LinkedInPosts.byDay(posts, start: d("2026-09-30"), end: d("2026-10-03"), calendar: cal)
+        XCTAssertEqual(g.map(\.label), ["Before the tour", "Day 2 – Thursday, 1 October", "After the tour", "Undated"])
+        XCTAssertEqual(g[1].posts.map(\.text), ["day 2 a", "day 2 b"])
+    }
 }

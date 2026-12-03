@@ -8,10 +8,13 @@ extension GoogleClient {
         try await call("GET", "https://docs.googleapis.com/v1/documents/\(id)") as? [String: Any] ?? [:]
     }
 
-    /// Applies Docs API requests (replaceAllText, insertText, updateTextStyle …) in one batch.
-    public func updateDocument(_ id: String, requests: [[String: Any]]) async throws {
-        guard !requests.isEmpty else { return }
-        try await call("POST", "https://docs.googleapis.com/v1/documents/\(id):batchUpdate", json: ["requests": requests])
+    /// Applies Docs API requests (replaceAllText, insertText, updateTextStyle …) in one batch. Returns the replies,
+    /// one per request (e.g. the new footnote's id for createFootnote).
+    @discardableResult
+    public func updateDocument(_ id: String, requests: [[String: Any]]) async throws -> [[String: Any]] {
+        guard !requests.isEmpty else { return [] }
+        let r = try await call("POST", "https://docs.googleapis.com/v1/documents/\(id):batchUpdate", json: ["requests": requests])
+        return (r as? [String: Any])?["replies"] as? [[String: Any]] ?? []
     }
 
     /// Exports a Google Doc (e.g. as "application/pdf").

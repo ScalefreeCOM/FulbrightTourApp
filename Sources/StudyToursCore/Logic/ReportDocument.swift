@@ -12,59 +12,95 @@ public enum ReportDocument {
 
     public enum Style: Equatable, Sendable { case classification, title, lead, heading, paragraph, quote }
 
+    /// A footnote at a UTF-16 offset within a block's text.
+    public struct Footnote: Equatable, Sendable {
+        public var offset: Int
+        public var text: String
+    }
+
     public struct Block: Equatable, Sendable {
         public var style: Style
         public var text: String
         /// UTF-16 ranges within `text` to set in italics (inline quotes).
         public var italic: [Range<Int>] = []
+        /// Source footnotes (from the AI's [[id]] citations and for every quote).
+        public var footnotes: [Footnote] = []
+    }
+
+    /// A citation: `[[V2]]`, `[[L1, F3]]`, with the whitespace before it.
+    static let citationRE = try! NSRegularExpression(pattern: #"\s*\[\[\s*([A-Za-z]+\d*(?:\s*[,;]\s*[A-Za-z]+\d*)*)\s*\]\]"#)
+    static let quoteRE = try! NSRegularExpression(pattern: #"\{\{\s*([QA]\d+)\s*\}\}"#)
+
+    /// The footnote text for a citation's ids ("V2, L1"), or nil if none of them is a known source.
+    static func citationText(_ ids: String, sources: [String: String]) -> String? {
+        var seen = Set<String>()
+        let texts = ids.split(whereSeparator: { $0 == "," || $0 == ";" })
+            .map { $0.trimmingCharacters(in: .whitespaces).uppercased() }
+            .filter { seen.insert($0).inserted }
+            .compactMap { sources[$0] }
+        return texts.isEmpty ? nil : texts.joined(separator: "; ")
     }
 
     public static let placeholders = ["body", "title", "lead", "classification", "city", "dates", "year", "date"]
 
-    /// Resolves {{Qn}} / {{An}} markers into “quote” — attribution; unknown markers are dropped first, so the
-    /// italic ranges (UTF-16) of the inserted quotes stay exact.
-    static func resolve(_ text: String, quotes: [Feedback.Quote]) -> (text: String, italic: [Range<Int>]) {
-        let byId = Dictionary(uniqueKeysWithValues: quotes.map { ($0.id, $0) })
-        let re = try! NSRegularExpression(pattern: #"\{\{\s*([QA]\d+)\s*\}\}"#)
-        // 1. drop unknown markers and tidy the gaps
+    /// Resolves {{Qn}} / {{An}} markers into “quote” — attribution and [[id]] citations into footnotes; unknown
+    /// markers and ids are dropped first, so the italic ranges and footnote offsets (UTF-16) stay exact. Each quote
+    /// gets a footnote with its source (if `sources` has it).
+    static func resolve(_ text: String, quotes: [Feedback.Quote], sources: [String: String] = [:])
+        -> (text: String, italic: [Range<Int>], footnotes: [Footnote]) {
+        let byId = Dictionary(quotes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // 1. drop unknown quote markers and tidy the gaps
         var clean = text
-        for m in re.matches(in: clean, range: NSRange(location: 0, length: (clean as NSString).length)).reversed() {
+        for m in quoteRE.matches(in: clean, range: NSRange(location: 0, length: (clean as NSString).length)).reversed() {
             let id = (clean as NSString).substring(with: m.range(at: 1))
             if byId[id] == nil { clean = (clean as NSString).replacingCharacters(in: m.range, with: "") }
         }
         while clean.contains("  ") { clean = clean.replacingOccurrences(of: "  ", with: " ") }
         clean = clean.trimmingCharacters(in: .whitespaces)
-        // 2. resolve the known markers
+        // 2. resolve quotes and citations in text order
         let ns = clean as NSString
-        var out = "", italic: [Range<Int>] = [], last = 0
-        for m in re.matches(in: clean, range: NSRange(location: 0, length: ns.length)) {
+        let full = NSRange(location: 0, length: ns.length)
+        let matches = (quoteRE.matches(in: clean, range: full) + citationRE.matches(in: clean, range: full))
+            .sorted { $0.range.location < $1.range.location }
+        var out = "", italic: [Range<Int>] = [], notes: [Footnote] = [], last = 0
+        for m in matches where m.range.location >= last {
             out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
-            let q = byId[ns.substring(with: m.range(at: 1))]!
-            let start = out.utf16.count
-            out += "“\(q.text)”"
-            italic.append(start..<out.utf16.count)
-            out += " — \(q.attribution ?? "a participant")"
+            let id = ns.substring(with: m.range(at: 1))
+            if m.regularExpression === quoteRE, let q = byId[id] {
+                let start = out.utf16.count
+                out += "“\(q.text)”"
+                italic.append(start..<out.utf16.count)
+                out += " — \(q.attribution ?? "a participant")"
+                if let t = sources[q.id] { notes.append(Footnote(offset: out.utf16.count, text: t)) }
+            } else if let t = citationText(id, sources: sources) {
+                notes.append(Footnote(offset: out.utf16.count, text: t))
+            }
             last = m.range.location + m.range.length
         }
         out += ns.substring(from: last)
-        return (out, italic)
+        // a citation that ended the text leaves nothing behind; keep offsets inside the text
+        let trimmed = out.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
+        let len = trimmed.utf16.count
+        return (trimmed, italic, notes.map { Footnote(offset: min($0.offset, len), text: $0.text) })
     }
 
     /// The article as blocks. Title, lead and classification are included only when the template has no
     /// placeholder for them.
     public static func blocks(_ d: Feedback.Draft, quotes: [Feedback.Quote], highlightsHeading: String,
-                              classification: String, templateText: String) -> [Block] {
+                              classification: String, templateText: String, sources: [Feedback.Source] = []) -> [Block] {
+        let src = Dictionary(sources.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
         var b: [Block] = []
         if !templateText.contains("{{classification}}") { b.append(Block(style: .classification, text: classification)) }
         if !templateText.contains("{{title}}") { b.append(Block(style: .title, text: d.title)) }
         if !templateText.contains("{{lead}}") {
-            let r = resolve(d.lead, quotes: quotes); b.append(Block(style: .lead, text: r.text, italic: r.italic))
+            let r = resolve(d.lead, quotes: quotes, sources: src)
+            b.append(Block(style: .lead, text: r.text, italic: r.italic, footnotes: r.footnotes))
         }
         for s in d.sections {
             b.append(Block(style: .heading, text: s.heading))
             for p in s.paragraphs {
-                let r = resolve(p, quotes: quotes)
-                if !r.text.isEmpty { b.append(Block(style: .paragraph, text: r.text, italic: r.italic)) }
+                let r = resolve(p, quotes: quotes, sources: src)
+                if !r.text.isEmpty { b.append(Block(style: .paragraph, text: r.text, italic: r.italic, footnotes: r.footnotes)) }
             }
         }
         let highlights = (d.highlightQuotes ?? []).compactMap { id in quotes.first { $0.id == id } }
@@ -72,7 +108,9 @@ public enum ReportDocument {
             b.append(Block(style: .heading, text: highlightsHeading))
             for q in highlights {
                 let quoted = "“\(q.text)”"
-                b.append(Block(style: .quote, text: quoted + " — " + (q.attribution ?? "a participant"), italic: [0..<quoted.utf16.count]))
+                let text = quoted + " — " + (q.attribution ?? "a participant")
+                b.append(Block(style: .quote, text: text, italic: [0..<quoted.utf16.count],
+                               footnotes: src[q.id].map { [Footnote(offset: text.utf16.count, text: $0)] } ?? []))
             }
         }
         return b
@@ -140,11 +178,31 @@ public enum ReportDocument {
                 }
                 pos += len + 1
             }
+            // footnote references last, from the end backwards so earlier indexes stay valid
+            var refs: [Int] = []
+            pos = at + prefix.utf16.count
+            for b in blocks {
+                for f in b.footnotes { refs.append(pos + f.offset) }
+                pos += b.text.utf16.count + 1
+            }
+            for i in refs.reversed() { r.append(["createFootnote": ["location": ["index": i]]]) }
         }
         for (k, v) in values.sorted(by: { $0.key < $1.key }) {
             r.append(["replaceAllText": ["containsText": ["text": "{{\(k)}}", "matchCase": true], "replaceText": v]])
         }
         return r
+    }
+
+    /// The footnote texts in the order `fillRequests` creates the footnotes (from the end of the article backwards).
+    public static func footnoteTexts(_ blocks: [Block]) -> [String] {
+        blocks.flatMap { $0.footnotes.map(\.text) }.reversed()
+    }
+
+    /// Second batch: writes the texts into the footnotes created by `fillRequests` (their ids are in its replies).
+    public static func footnoteRequests(replies: [[String: Any]], texts: [String]) -> [[String: Any]] {
+        let ids = replies.compactMap { ($0["createFootnote"] as? [String: Any])?["footnoteId"] as? String }
+        // a new footnote holds " \n"; the text goes after the space
+        return zip(ids, texts).map { ["insertText": ["location": ["segmentId": $0, "index": 1], "text": $1]] }
     }
 
     private static func namedStyle(_ s: Style) -> String {
@@ -164,7 +222,7 @@ public enum ReportDocument {
         f.dateFormat = Calendar.current.isDate(facts.start, equalTo: facts.end, toGranularity: .month) ? "d" : "d MMMM"
         let dates = facts.start == facts.end ? end : "\(f.string(from: facts.start)) – \(end)"
         f.dateFormat = "d MMMM yyyy"
-        return ["title": d.title, "lead": resolve(d.lead, quotes: quotes).text, "classification": classification,
+        return ["title": d.title, "lead": resolve(d.lead, quotes: quotes).text,   // no footnotes in placeholder text "classification": classification,
                 "city": facts.city, "dates": dates, "year": String(Calendar.current.component(.year, from: facts.start)),
                 "date": f.string(from: today)]
     }

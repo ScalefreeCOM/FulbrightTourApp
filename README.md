@@ -324,6 +324,15 @@ before to two months after it that mention the city, Fulbright, the study tour o
 AI uses them for what happened at the visits, not as participant quotes, and is told to leave out anything the tour
 facts, posts and feedback don't say. The status line after drafting names what was left out and how many posts were used.
 
+Every statement in both reports carries its **sources as footnotes**: the AI cites the material it used (tour record,
+confirmed visit, agenda entry, LinkedIn post with its link, feedback question; in the internal report also the
+anonymous answers) and the app turns the citations into Google Docs footnotes; quotes get a footnote with their source
+automatically. Sentences without a source are not to be written. Without a template, the footnotes are numbered and
+listed under "Sources".
+
+In the **Tour days** phase, the *LinkedIn posts* card (shown when LinkedIn is set up) lists the same posts per tour day
+(before the tour, Day 1, Day 2 …, after the tour), each with a link to the post on LinkedIn.
+
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the
 feedback and report cards lists your recently used Google Forms, Sheets or Docs (searchable by name) and saves the chosen
