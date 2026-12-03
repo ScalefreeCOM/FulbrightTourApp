@@ -331,7 +331,8 @@ automatically. Sentences without a source are not to be written. Without a templ
 listed under "Sources".
 
 In the **Tour days** phase, the *LinkedIn posts* card (shown when LinkedIn is set up) lists the same posts per tour day
-(before the tour, Day 1, Day 2 …, after the tour), each with a link to the post on LinkedIn.
+(before the tour, Day 1, Day 2 …, after the tour), each with a link to the post on LinkedIn. Bill sees exactly the same
+posts (tool `linkedin_tour_posts`); other posts are not available to him.
 
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the

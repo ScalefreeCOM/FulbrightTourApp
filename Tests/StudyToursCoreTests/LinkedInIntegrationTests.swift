@@ -52,7 +52,7 @@ final class LinkedInToolTests: XCTestCase {
 
     func testSensitiveDomainsAreRefused() async {
         let f = FakeLinkedIn()
-        for d in ["INBOX", "CONNECTIONS", "EMAIL_ADDRESSES", "LOGIN", "AD_TARGETING"] {
+        for d in ["INBOX", "CONNECTIONS", "EMAIL_ADDRESSES", "LOGIN", "AD_TARGETING", "MEMBER_SHARE_INFO"] {
             do { _ = try await tool(f, "linkedin_snapshot").run(["domain": .string(d)], nil); XCTFail(d) } catch {}
         }
         XCTAssertTrue(f.snapshots.isEmpty)
@@ -61,8 +61,9 @@ final class LinkedInToolTests: XCTestCase {
     func testChangelogDropsMessagesAndClampsDays() async throws {
         let f = FakeLinkedIn()
         let out = try await tool(f, "linkedin_changelog").run(["sinceDays": 90], nil)
-        XCTAssertEqual(out.content["events"]?.array?.count, 1)
-        XCTAssertEqual(out.content["omitted"]?.int, 2)
+        // messages, invitations and posts (posts only via linkedin_tour_posts) are left out
+        XCTAssertEqual(out.content["events"]?.array?.count, 0)
+        XCTAssertEqual(out.content["omitted"]?.int, 3)
         XCTAssertEqual(f.since, now.addingTimeInterval(-28 * 86_400))
     }
 
@@ -199,5 +200,24 @@ final class LinkedInPostsTests: XCTestCase {
         let g = LinkedInPosts.byDay(posts, start: d("2026-09-30"), end: d("2026-10-03"), calendar: cal)
         XCTAssertEqual(g.map(\.label), ["Before the tour", "Day 2 – Thursday, 1 October", "After the tour", "Undated"])
         XCTAssertEqual(g[1].posts.map(\.text), ["day 2 a", "day 2 b"])
+    }
+
+    func testBillsTourPostsMatchTheCard() async throws {
+        let api = Posts([
+            [["Date": "2026-10-01 09:00:00", "ShareCommentary": "Great talk at Example Agency.", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:2"],
+             ["Date": "2026-05-01 10:00:00", "ShareCommentary": "An older Fulbright post."]],
+        ])
+        let w = LinkedInPosts.TourWindow(city: "Brussels", start: d("2026-09-30"), end: d("2026-10-03"), hosts: [])
+        let i = LinkedInIntegration(api: api, isConnected: { true }, tour: { w })
+        let out = try await i.tools.first { $0.spec.name == "linkedin_tour_posts" }!.run([:], nil)
+        let days = out.content["days"]?.array ?? []
+        XCTAssertEqual(days.count, 1)
+        XCTAssertEqual(days[0]["posts"]?.array?.first?["link"]?.string, "https://www.linkedin.com/feed/update/urn:li:share:2")
+        XCTAssertEqual(out.links.map(\.url), ["https://www.linkedin.com/feed/update/urn:li:share:2"])
+        let card = LinkedInPosts.about(try await LinkedInPosts.fetch(api), tour: w)
+        XCTAssertEqual(card.map(\.text), ["Great talk at Example Agency."])   // same selection as the card and the reports
+
+        let none = LinkedInIntegration(api: api, isConnected: { true })   // no program selected
+        do { _ = try await none.tools.first { $0.spec.name == "linkedin_tour_posts" }!.run([:], nil); XCTFail() } catch {}
     }
 }

@@ -56,7 +56,8 @@ final class BillSession {
             StripeIntegration(api: stripe, isConnected: { stripe.isConfigured }),
         ]
         optional = [
-            LinkedInIntegration(api: linkedIn, isConnected: { linkedIn.isConfigured && linkedIn.isConnected }),
+            LinkedInIntegration(api: linkedIn, isConnected: { linkedIn.isConfigured && linkedIn.isConnected },
+                                tour: { [weak app] in await app?.linkedInTourWindow() }),
         ]
         // Every launch starts with an empty chat; nothing is kept between sessions (a file left by earlier
         // versions is removed).

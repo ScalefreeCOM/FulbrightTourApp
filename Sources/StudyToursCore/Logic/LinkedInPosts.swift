@@ -61,6 +61,21 @@ public enum LinkedInPosts {
         return nil
     }
 
+    /// What decides which posts belong to a tour: its city, dates and confirmed hosts.
+    public struct TourWindow: Equatable, Sendable {
+        public var city: String
+        public var start: Date
+        public var end: Date
+        public var hosts: [String]
+        public init(city: String, start: Date, end: Date, hosts: [String]) {
+            self.city = city; self.start = start; self.end = end; self.hosts = hosts
+        }
+    }
+
+    public static func about(_ posts: [LinkedInPost], tour w: TourWindow) -> [LinkedInPost] {
+        about(posts, city: w.city, start: w.start, end: w.end, hosts: w.hosts)
+    }
+
     /// The posts about this tour: everything published during the tour, and posts from a week before until two
     /// months after it that mention the city, Fulbright, the study tour (English or German) or a confirmed host.
     /// Oldest first, at most 15, long texts shortened.

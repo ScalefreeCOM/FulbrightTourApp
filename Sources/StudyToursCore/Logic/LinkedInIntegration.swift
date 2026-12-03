@@ -20,19 +20,23 @@ public struct LinkedInIntegration: AssistantIntegration {
     let api: any LinkedInAPI
     let connected: @Sendable () -> Bool
     let now: @Sendable () -> Date
+    /// The selected tour (city, dates, confirmed hosts), or nil without a selected program.
+    let tour: @Sendable () async -> LinkedInPosts.TourWindow?
 
-    public init(api: any LinkedInAPI, isConnected: @escaping @Sendable () -> Bool, now: @escaping @Sendable () -> Date = { Date() }) {
-        self.api = api; self.connected = isConnected; self.now = now
+    public init(api: any LinkedInAPI, isConnected: @escaping @Sendable () -> Bool, now: @escaping @Sendable () -> Date = { Date() },
+                tour: @escaping @Sendable () async -> LinkedInPosts.TourWindow? = { nil }) {
+        self.api = api; self.connected = isConnected; self.now = now; self.tour = tour
     }
 
     public var isConnected: Bool { connected() }
 
-    /// Snapshot domains Bill may read: the member's professional profile and what they published.
-    /// Messages, contacts, connections, account, security, ads and search data stay out.
+    /// Snapshot domains Bill may read: the member's professional profile and articles. Posts (MEMBER_SHARE_INFO)
+    /// only through linkedin_tour_posts, filtered like the app's LinkedIn posts card. Messages, contacts,
+    /// connections, account, security, ads and search data stay out.
     static let allowedDomains: [String] = [
         "PROFILE", "PROFILE_SUMMARY", "POSITIONS", "EDUCATION", "SKILLS", "LANGUAGES", "CERTIFICATIONS", "HONORS",
         "ORGANIZATIONS", "PUBLICATIONS", "PROJECTS", "PATENTS", "COURSES", "TEST_SCORES", "VOLUNTEERING_EXPERIENCES",
-        "RECOMMENDATIONS", "ENDORSEMENTS", "ARTICLES", "MEMBER_SHARE_INFO",
+        "RECOMMENDATIONS", "ENDORSEMENTS", "ARTICLES",
     ]
     /// Private fields removed from every record (compared case- and space-insensitively).
     static let strippedFields: Set<String> = [
@@ -40,19 +44,24 @@ public struct LinkedInIntegration: AssistantIntegration {
     ]
     /// Changelog resources that are never passed on (messages and other people's data).
     static let blockedResources = ["message", "conversation", "invitation", "connection", "contact"]
+    /// Changelog resources of posts: left out too, posts come only from linkedin_tour_posts.
+    static let postResources = ["ugcpost", "share", "post"]
     static let maxChangelogDays = 28
 
     public var systemNotes: String {
         """
         LinkedIn: the LinkedIn data of the team member who connected LinkedIn in Settings (not of other people), \
-        under LinkedIn's data portability program. Read-only. linkedin_snapshot reads one domain of their \
-        professional data (\(Self.allowedDomains.joined(separator: ", "))); linkedin_changelog lists their recent \
-        activity (at most \(Self.maxChangelogDays) days). Use it only when the user asks about their own LinkedIn \
-        data. Messages, contacts and account data are not available.
+        under LinkedIn's data portability program. Read-only. linkedin_tour_posts lists their posts about the \
+        selected tour, with links — the same posts the app shows in the Tour days phase and uses for the reports \
+        (posted during the tour, or from a week before to two months after it and mentioning the city, Fulbright, \
+        the study tour or a confirmed host). Other posts are not available. linkedin_snapshot reads one domain of \
+        their professional data (\(Self.allowedDomains.joined(separator: ", "))); linkedin_changelog lists their \
+        recent activity other than posts (at most \(Self.maxChangelogDays) days). Use it only when the user asks \
+        about their own LinkedIn data. Messages, contacts and account data are not available.
         """
     }
 
-    public var tools: [AssistantTool] { [statusTool, snapshotTool, changelogTool] }
+    public var tools: [AssistantTool] { [statusTool, tourPostsTool, snapshotTool, changelogTool] }
 
     // MARK: Filtering
 
@@ -73,7 +82,7 @@ public struct LinkedInIntegration: AssistantIntegration {
 
     static func isBlocked(_ event: JSONValue) -> Bool {
         let r = (event["resourceName"]?.string ?? "").lowercased()
-        return blockedResources.contains { r.contains($0) }
+        return (blockedResources + postResources).contains { r.contains($0) }
     }
 
     // MARK: Tools
@@ -85,6 +94,33 @@ public struct LinkedInIntegration: AssistantIntegration {
               run: { [api] _ in
                   let r = try await api.authorization()
                   return ToolOutput(content: r, summary: "Checked LinkedIn data sharing")
+              })
+    }
+
+    var tourPostsTool: AssistantTool {
+        .read("linkedin_tour_posts",
+              "Lists the connected member's LinkedIn posts about the selected tour, grouped by tour day (before the tour, Day 1 …, after the tour), each with its date, text and link.",
+              schema: ["type": "object", "properties": [:], "additionalProperties": false],
+              run: { [api, tour] _ in
+                  guard let w = await tour() else {
+                      throw AppError("No program is selected. Ask the user to select the tour's program in the app first.")
+                  }
+                  let posts = LinkedInPosts.about(try await LinkedInPosts.fetch(api), tour: w)
+                  let f = ISO8601DateFormatter()
+                  let days: [JSONValue] = LinkedInPosts.byDay(posts, start: w.start, end: w.end).map { g in
+                      ["day": .string(g.label), "posts": .array(g.posts.map { p in
+                          var o: [String: JSONValue] = ["text": .string(p.text)]
+                          if let d = p.date { o["date"] = .string(f.string(from: d)) }
+                          if let l = p.link { o["link"] = .string(l) }
+                          return .object(o)
+                      })]
+                  }
+                  var links: [ToolLink] = []
+                  for (i, p) in posts.enumerated() {
+                      if let l = p.link { links.append(ToolLink(title: "Post \(i + 1)", url: l)) }
+                  }
+                  return ToolOutput(content: ["tour": .string(w.city), "days": .array(days)],
+                                    summary: "LinkedIn posts about the tour — \(posts.count)", links: links)
               })
     }
 

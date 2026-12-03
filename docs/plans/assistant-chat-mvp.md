@@ -350,8 +350,9 @@ LinkedIn (`linkedin`, `LinkedInIntegration.swift`, `LinkedInClient.swift`) — *
 | Tool | Kind | Notes |
 |---|---|---|
 | `linkedin_status` | read | Whether data sharing is active (`memberAuthorizations`) |
-| `linkedin_snapshot` (domain, start?) | read | One page of a domain; allowlist of profile-type domains (PROFILE, POSITIONS, EDUCATION, SKILLS, …, ARTICLES, MEMBER_SHARE_INFO); private fields (birth date, address, zip code, phone, email …) removed |
-| `linkedin_changelog` (sinceDays?, count?) | read | Last 1–28 days of activity; messages, invitations, connections and contacts left out |
+| `linkedin_tour_posts` | read | The member's posts about the selected tour, per tour day with links — the same selection as the Tour days card and the reports (`LinkedInPosts.about`) |
+| `linkedin_snapshot` (domain, start?) | read | One page of a domain; allowlist of profile-type domains (PROFILE, POSITIONS, EDUCATION, SKILLS, …, ARTICLES; posts only via `linkedin_tour_posts`); private fields (birth date, address, zip code, phone, email …) removed |
+| `linkedin_changelog` (sinceDays?, count?) | read | Last 1–28 days of activity; messages, invitations, connections, contacts and posts (see `linkedin_tour_posts`) left out |
 
 - Read-only; no program scope needed. Messages, contacts, connections, account, security, ads and search domains
   are not available to Bill. `LinkedInClient` itself can read any domain for the later uses.

@@ -922,10 +922,23 @@ final class AppState {
         return (facts, note)
     }
 
+    /// What decides which LinkedIn posts belong to the selected tour — the same for the LinkedIn posts card, the
+    /// reports and Bill. Reloads the visits so only currently Closed Won hosts count; nil without a program.
+    func linkedInTourWindow() async -> LinkedInPosts.TourWindow? {
+        guard !tour.campaignId.isEmpty else { return nil }
+        if salesforce.isConnected {
+            hostVisits = (try? await salesforce.hostVisits(programId: tour.campaignId)) ?? hostVisits
+        }
+        return window(hosts: hostVisits.filter(\.isConfirmed).map { $0.organization.isEmpty ? $0.name : $0.organization })
+    }
+
+    private func window(hosts: [String]) -> LinkedInPosts.TourWindow {
+        LinkedInPosts.TourWindow(city: tour.city, start: tour.startDate, end: tour.endDate, hosts: hosts)
+    }
+
     /// The connected member's LinkedIn posts about this tour (see `LinkedInPosts.about`).
     private func fetchTourPosts(hosts: [String]) async throws -> [LinkedInPost] {
-        let posts = LinkedInPosts.about(try await LinkedInPosts.fetch(linkedIn), city: tour.city, start: tour.startDate,
-                                        end: tour.endDate, hosts: hosts)
+        let posts = LinkedInPosts.about(try await LinkedInPosts.fetch(linkedIn), tour: window(hosts: hosts))
         tourPosts = posts; tourPostsFor = tour.campaignId
         return posts
     }
@@ -936,11 +949,8 @@ final class AppState {
             guard self.linkedIn.isConfigured, self.linkedIn.isConnected else {
                 throw AppError("Connect LinkedIn in Settings first.")
             }
-            if !self.tour.campaignId.isEmpty, self.salesforce.isConnected {
-                self.hostVisits = (try? await self.salesforce.hostVisits(programId: self.tour.campaignId)) ?? self.hostVisits
-            }
-            let posts = try await self.fetchTourPosts(hosts: self.hostVisits.filter(\.isConfirmed).map {
-                $0.organization.isEmpty ? $0.name : $0.organization })
+            guard let w = await self.linkedInTourWindow() else { throw AppError("Select the tour's program first.") }
+            let posts = try await self.fetchTourPosts(hosts: w.hosts)
             self.flash(posts.isEmpty ? "No LinkedIn posts about this tour found" : "\(posts.count) LinkedIn posts about this tour")
         }
     }
