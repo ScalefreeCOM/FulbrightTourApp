@@ -295,6 +295,31 @@ public enum Feedback {
         }
     }
 
+    /// The report's tour facts. Only Closed Won host visits (Opportunities) count: the visit list holds just those,
+    /// and the agenda drops every entry linked to another visit, every tentative entry and visit entries that are
+    /// not linked to an Opportunity (they cannot be checked). `excluded` names the agenda entries left out.
+    /// `visits` should be freshly loaded from the database.
+    public static func reportFacts(tour: Tour, visits: [HostVisit], attendees: Int?) -> (facts: Facts, excluded: [String]) {
+        let won = visits.filter(\.isConfirmed).sorted { ($0.visitStart ?? .distantFuture) < ($1.visitStart ?? .distantFuture) }
+        let wonIds = Set(won.map(\.id))
+        var agenda: [AgendaItem] = [], excluded: [String] = []
+        for item in tour.agenda.filter(\.publicItem).sorted(by: { $0.start < $1.start }) {
+            if let opp = item.opportunityId {
+                // the visit itself is in the visit list; a non-won one is left out
+                if !wonIds.contains(opp) { excluded.append(item.title) }
+            } else if item.tentative == true || item.kind == .visit {
+                excluded.append(item.title)
+            } else {
+                agenda.append(item)
+            }
+        }
+        let facts = Facts(tourName: tour.name, city: tour.city, start: tour.startDate, end: tour.endDate, attendees: attendees,
+                          visits: won.map { (organization: $0.organization.isEmpty ? $0.name : $0.organization,
+                                             date: $0.visitStart, speakers: $0.speakers) },
+                          agenda: agenda.map { (title: $0.title, date: $0.start, location: $0.location) })
+        return (facts, excluded)
+    }
+
     public struct Draft: Codable, Hashable, Sendable {
         public struct Section: Codable, Hashable, Sendable { public var heading: String; public var paragraphs: [String] }
         public var title: String

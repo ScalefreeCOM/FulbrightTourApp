@@ -73,6 +73,30 @@ final class FeedbackTests: XCTestCase {
         XCTAssertNil(Feedback.roles(Feedback.parseForm(formJSON), consentKeywords: ["zustimmung"]).consent)
     }
 
+    /// Only Closed Won visits reach the report — the visit list and the agenda (fictitious data).
+    func testReportFactsUseOnlyClosedWonVisits() {
+        func visit(_ id: String, _ org: String, _ stage: String) -> HostVisit {
+            HostVisit(id: id, name: "Visit \(org)", stage: stage, accountId: nil, organization: org, visitStart: Date(), visitEnd: nil,
+                      listDeadline: nil, recipientId: nil, recipientName: "", recipientEmail: "", recipientGreeting: "")
+        }
+        let visits = [visit("006A", "Example Ministry", "Closed Won"), visit("006B", "Example Agency", "Qualification"),
+                      visit("006C", "Example Council", "Closed Lost")]
+        var t = Tour(name: "2026.09 Example Study Tour", startDate: Date(), endDate: Date())
+        t.city = "Brussels"
+        func item(_ title: String, _ kind: AgendaKind, opp: String? = nil, tentative: Bool? = nil) -> AgendaItem {
+            var i = AgendaItem(title: title, kind: kind, start: Date(), end: Date()); i.opportunityId = opp; i.tentative = tentative; return i
+        }
+        t.agenda = [item("Example Ministry", .visit, opp: "006A"), item("Example Agency", .visit, opp: "006B", tentative: true),
+                    item("Example Council", .visit, opp: "006C"), item("Unlinked visit", .visit), item("Maybe dinner", .meal, tentative: true),
+                    item("Welcome reception", .meal)]
+        let (facts, excluded) = Feedback.reportFacts(tour: t, visits: visits, attendees: 12)
+        XCTAssertEqual(facts.visits.map(\.organization), ["Example Ministry"])
+        XCTAssertEqual(facts.agenda.map(\.title), ["Welcome reception"])
+        XCTAssertEqual(Set(excluded), ["Example Agency", "Example Council", "Unlinked visit", "Maybe dinner"])
+        let prompt = Feedback.reportPrompt(facts: facts, summary: nil).prompt
+        for name in ["Example Agency", "Example Council", "Unlinked visit", "Maybe dinner"] { XCTAssertFalse(prompt.contains(name), name) }
+    }
+
     /// The 2026 form: collected emails instead of a name question, text-column grids, and a free-text
     /// "quote we can publish with your name" question that is both the consent and the only quote source.
     func testPublishQuoteFormCollectingEmails() {

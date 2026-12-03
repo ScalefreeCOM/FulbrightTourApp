@@ -826,7 +826,7 @@ final class AppState {
         run("Drafting the report…") {
             guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
             if !self.tour.feedbackFormId.isEmpty { try await self.refreshFeedback() }
-            let facts = self.reportFacts()
+            let (facts, excluded) = try await self.verifiedReportFacts()
             let summary = self.feedbackLoadedFor == self.tour.feedbackFormId ? self.feedbackSummary : nil
             let (system, prompt) = Feedback.reportPrompt(facts: facts, summary: summary)
             let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.5)
@@ -851,12 +851,12 @@ final class AppState {
                 do {
                     try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.feedbackReport"],
                                                              url: DriveStructure.docURL(doc))
-                    self.flash("Report draft created in the tour folder and linked to the program")
+                    self.flash("Report draft created in the tour folder and linked to the program" + self.excludedNote(excluded))
                 } catch {
-                    self.flash("Report draft created in the tour folder (not linked in the database: \(error.localizedDescription))")
+                    self.flash("Report draft created in the tour folder (not linked in the database: \(error.localizedDescription))" + self.excludedNote(excluded))
                 }
             } else {
-                self.flash("Report draft created in the tour folder")
+                self.flash("Report draft created in the tour folder" + self.excludedNote(excluded))
             }
         }
     }
@@ -881,14 +881,23 @@ final class AppState {
         return doc
     }
 
-    /// Public tour facts for both reports (no attendee data).
-    private func reportFacts() -> Feedback.Facts {
-        let visits = hostVisits.filter(\.isConfirmed).sorted { ($0.visitStart ?? .distantFuture) < ($1.visitStart ?? .distantFuture) }
-            .map { (organization: $0.organization.isEmpty ? $0.name : $0.organization, date: $0.visitStart, speakers: $0.speakers) }
-        let agenda = tour.agenda.filter(\.publicItem).sorted { $0.start < $1.start }
-            .map { (title: $0.title, date: $0.start, location: $0.location) }
-        return Feedback.Facts(tourName: tour.name, city: tour.city, start: tour.startDate, end: tour.endDate,
-                              attendees: memberCount, visits: visits, agenda: agenda)
+    /// Public tour facts for both reports (no attendee data). Reloads the host visits from the database first, so
+    /// only visits that are Closed Won right now count (see `Feedback.reportFacts`); refuses if that can't be checked.
+    private func verifiedReportFacts() async throws -> (facts: Feedback.Facts, excluded: [String]) {
+        if !tour.campaignId.isEmpty {
+            guard salesforce.isConnected else {
+                throw AppError("Connect to the database first — the report only uses Closed Won visits, which must be checked before drafting.")
+            }
+            do { hostVisits = try await salesforce.hostVisits(programId: tour.campaignId) }
+            catch { throw AppError("Could not check the visits' stages in the database: \(error.localizedDescription)") }
+        } else {
+            hostVisits = []
+        }
+        return Feedback.reportFacts(tour: tour, visits: hostVisits, attendees: memberCount)
+    }
+
+    private func excludedNote(_ excluded: [String]) -> String {
+        excluded.isEmpty ? "" : " · left out (not Closed Won): " + excluded.joined(separator: ", ")
     }
 
     /// Drafts the INTERNAL report for the organizing team from all form input (answers anonymous, only the
@@ -901,7 +910,7 @@ final class AppState {
             guard let summary = self.feedbackSummary, summary.responseCount > 0 else {
                 throw AppError("The feedback form has no responses yet.")
             }
-            let facts = self.reportFacts()
+            let (facts, excluded) = try await self.verifiedReportFacts()
             let (system, prompt) = Feedback.internalReportPrompt(facts: facts, summary: summary)
             let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.4)
             guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
@@ -920,7 +929,7 @@ final class AppState {
             }
             self.tour.internalReportDocId = doc
             if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
-            self.flash("Internal report created in the tour folder — not for publication")
+            self.flash("Internal report created in the tour folder — not for publication" + self.excludedNote(excluded))
         }
     }
 
