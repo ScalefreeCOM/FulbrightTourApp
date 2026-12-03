@@ -357,9 +357,15 @@ public enum Feedback {
             p += "\nThe organizer's own LinkedIn posts about this tour — a first-hand account. Use them as the main source " +
                  "for what happened at the visits (topics, speakers, moments, atmosphere). They are not participant feedback: " +
                  "do not present them as quotes from participants, and do not name individual participants mentioned in them " +
-                 "(hosts, speakers and institutions may be named):\n"
+                 "(hosts, speakers and institutions may be named). A repost only shows that the organizer shared that post; its " +
+                 "content is unknown, so mention it at most as shared, never describe what it says:\n"
             for (i, post) in facts.posts.enumerated() {
-                p += "\n[L\(i + 1)] posted " + (post.date.map(day) ?? "undated") + ":\n" + post.text + "\n"
+                let when = post.date.map(day) ?? "undated"
+                if post.isRepost {
+                    p += "\n[L\(i + 1)] reposted \(when), without own words: \(post.sharedUrl ?? post.link ?? "")\n"
+                } else {
+                    p += "\n[L\(i + 1)] posted \(when)" + (post.sharedUrl.map { " (sharing \($0))" } ?? "") + ":\n" + post.text + "\n"
+                }
             }
         }
         return p
@@ -402,7 +408,7 @@ public enum Feedback {
             out.append(Source(id: "G\(i + 1)", text: "Tour agenda: \(a.title), \(day(a.date))"))
         }
         for (i, post) in facts.posts.enumerated() {
-            out.append(Source(id: "L\(i + 1)", text: "LinkedIn post by the organizer" + (post.date.map { ", \(day($0))" } ?? "")
+            out.append(Source(id: "L\(i + 1)", text: (post.isRepost ? "LinkedIn repost by the organizer" : "LinkedIn post by the organizer") + (post.date.map { ", \(day($0))" } ?? "")
                               + (post.link.map { ": \($0)" } ?? "")))
         }
         if let s = summary, s.responseCount > 0 {

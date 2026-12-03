@@ -174,6 +174,19 @@ struct ConnectionsSettings: View {
                     status(state.linkedInConnected, state.linkedIn.connectedUntil.map { "until \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "") {
                         state.connectLinkedIn()
                     } disconnect: { state.disconnectLinkedIn() }
+                    if state.linkedInConnected {
+                        HStack {
+                            Button("Test connection") { state.testLinkedIn() }.disabled(state.busy != nil)
+                            Text("Checks data sharing and that your posts can be read.").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let c = state.linkedInCheck {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(c.ok ? "Connection works" : "Needs attention", systemImage: c.ok ? "checkmark.circle" : "exclamationmark.triangle")
+                                    .foregroundStyle(c.ok ? .green : .orange)
+                                ForEach(c.lines, id: \.self) { Text($0).font(.caption).textSelection(.enabled) }
+                            }
+                        }
+                    }
                 }
             }
             .onChange(of: state.settings.linkedIn.clientId) { state.refreshConnectionState() }

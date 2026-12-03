@@ -351,6 +351,7 @@ LinkedIn (`linkedin`, `LinkedInIntegration.swift`, `LinkedInClient.swift`) — *
 |---|---|---|
 | `linkedin_status` | read | Whether data sharing is active (`memberAuthorizations`) |
 | `linkedin_tour_posts` | read | The member's posts about the selected tour, per tour day with links — the same selection as the Tour days card and the reports (`LinkedInPosts.about`) |
+| `linkedin_all_posts` (from?, to?, contains?, count?) | read | All of the member's posts, newest first, with links — only when the user explicitly asks for posts beyond the tour |
 | `linkedin_snapshot` (domain, start?) | read | One page of a domain; allowlist of profile-type domains (PROFILE, POSITIONS, EDUCATION, SKILLS, …, ARTICLES; posts only via `linkedin_tour_posts`); private fields (birth date, address, zip code, phone, email …) removed |
 | `linkedin_changelog` (sinceDays?, count?) | read | Last 1–28 days of activity; messages, invitations, connections, contacts and posts (see `linkedin_tour_posts`) left out |
 

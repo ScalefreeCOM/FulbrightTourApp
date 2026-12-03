@@ -43,8 +43,8 @@ final class LinkedInToolTests: XCTestCase {
         XCTAssertEqual(rec?["Headline"]?.string, "Editor at Example Media")
         XCTAssertNil(rec?["Birth Date"])
         XCTAssertNil(rec?["Zip Code"])
-        XCTAssertEqual(out.content["nextStart"]?.int, 10)
-        let end = try await tool(f, "linkedin_snapshot").run(["domain": "PROFILE", "start": 10], nil)
+        XCTAssertEqual(out.content["nextStart"]?.int, 1)   // pages are counted in elements
+        let end = try await tool(f, "linkedin_snapshot").run(["domain": "PROFILE", "start": 1], nil)
         XCTAssertEqual(end.content["records"]?.array?.count, 0)
         XCTAssertNil(end.content["nextStart"])
         XCTAssertEqual(f.snapshots.map(\.domain), ["PROFILE", "PROFILE"])
@@ -142,16 +142,21 @@ final class SchemaFixSummaryTests: XCTestCase {
 final class LinkedInPostsTests: XCTestCase {
     private final class Posts: LinkedInAPI, @unchecked Sendable {
         let pages: [[JSONValue]]
-        init(_ pages: [[JSONValue]]) { self.pages = pages }
+        let nextLinks: Bool
+        init(_ pages: [[JSONValue]], nextLinks: Bool = false) { self.pages = pages; self.nextLinks = nextLinks }
         func snapshot(domain: String, start: Int) async throws -> JSONValue? {
             XCTAssertEqual(domain, "MEMBER_SHARE_INFO")
-            let i = start / 2
-            guard i < pages.count else { return nil }
-            return ["paging": ["start": .number(Double(start)), "count": 2],
-                    "elements": [["snapshotDomain": "MEMBER_SHARE_INFO", "snapshotData": .array(pages[i])]]]
+            // one element per page, like LinkedIn; with `nextLinks` the paging carries a "next" link instead
+            guard start < pages.count else { return nil }
+            var paging: [String: JSONValue] = ["start": .number(Double(start)), "count": 10]
+            if nextLinks, start + 1 < pages.count {
+                paging["links"] = [["rel": "next", "href": .string("/rest/memberSnapshotData?q=criteria&domain=MEMBER_SHARE_INFO&start=\(start + 1)")]]
+            }
+            return ["paging": .object(paging),
+                    "elements": [["snapshotDomain": "MEMBER_SHARE_INFO", "snapshotData": .array(pages[start])]]]
         }
         func changelog(since startTime: Date, count: Int) async throws -> JSONValue { [:] }
-        func authorization() async throws -> JSONValue { [:] }
+        func authorization() async throws -> JSONValue { ["elements": [["regulatedAt": 1_790_000_000_000]]] }
     }
 
     private func d(_ s: String) -> Date { LinkedInPosts.date(s)! }
@@ -219,5 +224,77 @@ final class LinkedInPostsTests: XCTestCase {
 
         let none = LinkedInIntegration(api: api, isConnected: { true })   // no program selected
         do { _ = try await none.tools.first { $0.spec.name == "linkedin_tour_posts" }!.run([:], nil); XCTFail() } catch {}
+    }
+
+    func testAllPostsFiltersByDateAndPhrase() async throws {
+        let api = Posts([
+            [["Date": "2026-03-10 09:00:00", "ShareCommentary": "Spring Fulbright meetup.", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:3"],
+             ["Date": "2026-05-01 10:00:00", "ShareCommentary": "Data vault workshop recap."]],
+            [["Date": "2026-10-01 09:00:00", "ShareCommentary": "Great talk at Example Agency."]],
+        ])
+        let tool = LinkedInIntegration(api: api, isConnected: { true }).tools.first { $0.spec.name == "linkedin_all_posts" }!
+        let all = try await tool.run([:], nil)
+        XCTAssertEqual(all.content["posts"]?.array?.map { $0["text"]?.string ?? "" },
+                       ["Great talk at Example Agency.", "Data vault workshop recap.", "Spring Fulbright meetup."])   // newest first
+        let march = try await tool.run(["from": "2026-03-01", "to": "2026-03-31"], nil)
+        XCTAssertEqual(march.content["posts"]?.array?.count, 1)
+        XCTAssertEqual(march.links.map(\.url), ["https://www.linkedin.com/feed/update/urn:li:share:3"])
+        let phrase = try await tool.run(["contains": "DATA VAULT", "count": 1], nil)
+        XCTAssertEqual(phrase.content["matching"]?.int, 1)
+        XCTAssertTrue(LinkedInIntegration(api: api, isConnected: { true }).systemNotes.contains("ONLY when the user explicitly asks"))
+    }
+
+    func testDiagnoseReportsFieldsWithoutContent() async {
+        let good = Posts([[["Date": "2026-10-01 09:00:00", "ShareCommentary": "Private thoughts.", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:2"]]])
+        let r = await LinkedInPosts.diagnose(good)
+        XCTAssertTrue(r.ok, r.lines.joined(separator: "\n"))
+        XCTAssertTrue(r.lines.contains { $0.contains("ShareCommentary") && $0.contains("ShareLink") })
+        XCTAssertFalse(r.lines.joined().contains("Private thoughts"))   // field names and counts only
+        let odd = Posts([[["When": "yesterday", "Body": "Hello"]]])
+        let bad = await LinkedInPosts.diagnose(odd)
+        XCTAssertFalse(bad.ok)
+        XCTAssertTrue(bad.lines.contains { $0.contains("not recognised") && !$0.isEmpty })
+    }
+
+    func testPagingFollowsNextLinksAndDropsDuplicates() async throws {
+        let a: JSONValue = ["Date": "2017-02-21 10:00:00", "ShareCommentary": "Old post", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:1"]
+        let b: JSONValue = ["Date": "2026-10-01 10:00:00", "ShareCommentary": "Recent post", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:9"]
+        let linked = try await LinkedInPosts.fetch(Posts([[a], [b]], nextLinks: true))
+        XCTAssertEqual(linked.map(\.text), ["Recent post", "Old post"])   // newest first, across pages
+        let repeated = try await LinkedInPosts.fetch(Posts([[a], [a], [b]]))   // a page with nothing new stops paging
+        XCTAssertEqual(repeated.map(\.text), ["Old post"])
+        let repost: JSONValue = ["Date": "2020-01-01 10:00:00", "ShareCommentary": "", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:5"]
+        let afterReposts = try await LinkedInPosts.fetch(Posts([[a], [repost], [b]]))   // a page of reposts does not stop it
+        XCTAssertEqual(afterReposts.map(\.text), ["Recent post", "", "Old post"])   // the repost is kept too
+        let flagged = await LinkedInPosts.diagnose(Posts([[a]]))
+        XCTAssertFalse(flagged.ok)   // newest post over a year old: probably not all pages read
+    }
+
+    func testRepostsAreKeptMatchedByTheirLinkAndNeverDescribed() async throws {
+        let w = LinkedInPosts.TourWindow(city: "Brussels", start: d("2026-09-30"), end: d("2026-10-03"), hosts: [])
+        let api = Posts([[
+            ["Date": "2026-10-02 10:00:00", "ShareCommentary": "", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:7",
+             "SharedUrl": "https://www.linkedin.com/posts/example-agency_some-talk-activity-1"],                     // during the tour
+            ["Date": "2026-10-15 10:00:00", "ShareCommentary": "", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:8",
+             "SharedUrl": "https://www.linkedin.com/posts/fulbright-alumni_study-tour-activity-2"],                   // after, link matches
+            ["Date": "2026-10-16 10:00:00", "ShareCommentary": "", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:9",
+             "SharedUrl": "https://www.linkedin.com/posts/someone_unrelated-activity-3"],                            // after, no match
+        ]])
+        let posts = LinkedInPosts.about(try await LinkedInPosts.fetch(api), tour: w)
+        XCTAssertEqual(posts.map(\.link), ["https://www.linkedin.com/feed/update/urn:li:share:7", "https://www.linkedin.com/feed/update/urn:li:share:8"])
+        XCTAssertTrue(posts.allSatisfy(\.isRepost))
+
+        var facts = Feedback.Facts(tourName: "x", city: "Brussels", start: w.start, end: w.end, attendees: nil, visits: [], agenda: [])
+        facts.posts = posts
+        let prompt = Feedback.reportPrompt(facts: facts, summary: nil).prompt
+        XCTAssertTrue(prompt.contains("[L1] reposted"))
+        XCTAssertTrue(prompt.contains("never describe what it says"))
+        XCTAssertEqual(Feedback.sources(facts: facts, summary: nil, answers: false).first { $0.id == "L1" }?.text.hasPrefix("LinkedIn repost"), true)
+
+        let out = try await LinkedInIntegration(api: api, isConnected: { true }, tour: { w }).tools
+            .first { $0.spec.name == "linkedin_tour_posts" }!.run([:], nil)
+        let first = out.content["days"]?.array?.first?["posts"]?.array?.first
+        XCTAssertEqual(first?["repost"], .bool(true))
+        XCTAssertEqual(first?["shared"]?.string, "https://www.linkedin.com/posts/example-agency_some-talk-activity-1")
     }
 }

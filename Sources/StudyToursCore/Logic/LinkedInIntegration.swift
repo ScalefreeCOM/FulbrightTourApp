@@ -54,14 +54,16 @@ public struct LinkedInIntegration: AssistantIntegration {
         under LinkedIn's data portability program. Read-only. linkedin_tour_posts lists their posts about the \
         selected tour, with links — the same posts the app shows in the Tour days phase and uses for the reports \
         (posted during the tour, or from a week before to two months after it and mentioning the city, Fulbright, \
-        the study tour or a confirmed host). Other posts are not available. linkedin_snapshot reads one domain of \
+        the study tour or a confirmed host). Use it for every question about posts. linkedin_all_posts reads their \
+        other posts too — call it ONLY when the user explicitly asks for posts beyond the tour (e.g. "all my posts", \
+        "my posts from March", "my posts about X"), never on your own to fill in details. linkedin_snapshot reads one domain of \
         their professional data (\(Self.allowedDomains.joined(separator: ", "))); linkedin_changelog lists their \
         recent activity other than posts (at most \(Self.maxChangelogDays) days). Use it only when the user asks \
         about their own LinkedIn data. Messages, contacts and account data are not available.
         """
     }
 
-    public var tools: [AssistantTool] { [statusTool, tourPostsTool, snapshotTool, changelogTool] }
+    public var tools: [AssistantTool] { [statusTool, tourPostsTool, allPostsTool, snapshotTool, changelogTool] }
 
     // MARK: Filtering
 
@@ -99,7 +101,7 @@ public struct LinkedInIntegration: AssistantIntegration {
 
     var tourPostsTool: AssistantTool {
         .read("linkedin_tour_posts",
-              "Lists the connected member's LinkedIn posts about the selected tour, grouped by tour day (before the tour, Day 1 …, after the tour), each with its date, text and link.",
+              "Lists the connected member's LinkedIn posts about the selected tour, grouped by tour day (before the tour, Day 1 …, after the tour), each with its date, text and link. Reposts are marked \"repost\" with the shared post's link; their content is unknown.",
               schema: ["type": "object", "properties": [:], "additionalProperties": false],
               run: { [api, tour] _ in
                   guard let w = await tour() else {
@@ -109,7 +111,8 @@ public struct LinkedInIntegration: AssistantIntegration {
                   let f = ISO8601DateFormatter()
                   let days: [JSONValue] = LinkedInPosts.byDay(posts, start: w.start, end: w.end).map { g in
                       ["day": .string(g.label), "posts": .array(g.posts.map { p in
-                          var o: [String: JSONValue] = ["text": .string(p.text)]
+                          var o: [String: JSONValue] = p.isRepost ? ["repost": true] : ["text": .string(p.text)]
+                          if let u = p.sharedUrl { o["shared"] = .string(u) }
                           if let d = p.date { o["date"] = .string(f.string(from: d)) }
                           if let l = p.link { o["link"] = .string(l) }
                           return .object(o)
@@ -121,6 +124,44 @@ public struct LinkedInIntegration: AssistantIntegration {
                   }
                   return ToolOutput(content: ["tour": .string(w.city), "days": .array(days)],
                                     summary: "LinkedIn posts about the tour — \(posts.count)", links: links)
+              })
+    }
+
+    var allPostsTool: AssistantTool {
+        .read("linkedin_all_posts",
+              "All of the connected member's LinkedIn posts, newest first, with date, text and link — not limited to the tour. Use ONLY when the user explicitly asks for posts beyond the selected tour; for the tour use linkedin_tour_posts. Optional filters: from/to dates (YYYY-MM-DD) and a word or phrase the post must contain.",
+              schema: ["type": "object",
+                       "properties": ["from": ["type": "string", "description": "Earliest date, YYYY-MM-DD"],
+                                      "to": ["type": "string", "description": "Latest date, YYYY-MM-DD"],
+                                      "contains": ["type": "string", "description": "Word or phrase the post must contain"],
+                                      "count": ["type": "integer", "description": "1–50, default 20"]],
+                       "additionalProperties": false],
+              run: { [api] args in
+                  let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "yyyy-MM-dd"
+                  day.timeZone = TimeZone(identifier: "UTC")
+                  let from = args["from"]?.string.flatMap(day.date(from:))
+                  let to = args["to"]?.string.flatMap(day.date(from:)).map { $0.addingTimeInterval(86_400) }
+                  let phrase = (args["contains"]?.string ?? "").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                  let count = Swift.min(Swift.max(args["count"]?.int ?? 20, 1), 50)
+                  let matching = try await LinkedInPosts.fetch(api).filter { p in
+                      if let from, (p.date ?? .distantPast) < from { return false }
+                      if let to, (p.date ?? .distantFuture) >= to { return false }
+                      return phrase.isEmpty || (p.text + " " + (p.sharedUrl ?? "")).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).contains(phrase)
+                  }
+                  let posts = Array(matching.prefix(count))
+                  let iso = ISO8601DateFormatter()
+                  let items: [JSONValue] = posts.map { p in
+                      var o: [String: JSONValue] = p.isRepost ? ["repost": true]
+                          : ["text": .string(p.text.count > 2_000 ? String(p.text.prefix(2_000)) + " …" : p.text)]
+                      if let u = p.sharedUrl { o["shared"] = .string(u) }
+                      if let d = p.date { o["date"] = .string(iso.string(from: d)) }
+                      if let l = p.link { o["link"] = .string(l) }
+                      return .object(o)
+                  }
+                  var content: [String: JSONValue] = ["posts": .array(items), "matching": .number(Double(matching.count))]
+                  if matching.count > posts.count { content["note"] = "More posts match; narrow the dates or raise count (max 50)." }
+                  let links = posts.enumerated().compactMap { i, p in p.link.map { ToolLink(title: "Post \(i + 1)", url: $0) } }
+                  return ToolOutput(content: .object(content), summary: "LinkedIn posts (all) — \(posts.count) of \(matching.count)", links: links)
               })
     }
 
@@ -144,8 +185,7 @@ public struct LinkedInIntegration: AssistantIntegration {
                   let records = (page["elements"]?.array ?? []).flatMap { $0["snapshotData"]?.array ?? [] }.map(Self.strip)
                   var content: [String: JSONValue] = ["domain": .string(domain), "records": .array(records)]
                   if !records.isEmpty {
-                      let step = Swift.max(page["paging"]?["count"]?.int ?? 1, 1)
-                      content["nextStart"] = .number(Double(start + step))
+                      if let next = LinkedInPosts.nextStart(page, after: start), next > start { content["nextStart"] = .number(Double(next)) }
                   }
                   return ToolOutput(content: .object(content), summary: "LinkedIn \(domain.lowercased()) — \(records.count) records")
               })

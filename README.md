@@ -331,8 +331,13 @@ automatically. Sentences without a source are not to be written. Without a templ
 listed under "Sources".
 
 In the **Tour days** phase, the *LinkedIn posts* card (shown when LinkedIn is set up) lists the same posts per tour day
-(before the tour, Day 1, Day 2 …, after the tour), each with a link to the post on LinkedIn. Bill sees exactly the same
-posts (tool `linkedin_tour_posts`); other posts are not available to him.
+(before the tour, Day 1, Day 2 …, after the tour), each with a link to the post on LinkedIn. Reposts count too (marked
+as such, with a link to the original post; outside the tour days they match through that link); the reports and Bill
+treat them as "shared by the organizer", without describing their content. Bill sees exactly the same
+posts (tool `linkedin_tour_posts`). Only when explicitly asked for posts beyond the tour (e.g. "all my posts from
+March") does he read the others (`linkedin_all_posts`). *Settings → LinkedIn → Test connection* checks that data
+sharing is active and that posts can be read and their date, text and link recognised (it shows field names and
+counts, never post content).
 
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the

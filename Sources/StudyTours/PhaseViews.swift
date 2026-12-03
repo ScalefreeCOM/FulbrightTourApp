@@ -580,7 +580,14 @@ struct LinkedInPostsCard: View {
                                 Spacer()
                                 if let l = post.link, let u = URL(string: l) { Link("Open post", destination: u).font(.caption) }
                             }
-                            Text(post.text).font(.callout).lineLimit(4)
+                            if post.isRepost {
+                                HStack(spacing: 4) {
+                                    Label("Repost", systemImage: "arrow.2.squarepath").font(.callout)
+                                    if let l = post.sharedUrl, let u = URL(string: l) { Link("original post", destination: u).font(.caption) }
+                                }
+                            } else {
+                                Text(post.text).font(.callout).lineLimit(4)
+                            }
                         }
                         .padding(.vertical, 2)
                     }

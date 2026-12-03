@@ -413,6 +413,17 @@ final class AppState {
 
     func disconnectLinkedIn() { linkedIn.disconnect(); refreshConnectionState() }
 
+    /// Result of the last LinkedIn connection test (Settings).
+    var linkedInCheck: (ok: Bool, lines: [String])?
+
+    /// Button (Settings): checks data sharing and that posts can be read and their fields recognised.
+    func testLinkedIn() {
+        run("Testing the LinkedIn connection…") {
+            self.linkedInCheck = await LinkedInPosts.diagnose(self.linkedIn)
+            self.refreshConnectionState()
+        }
+    }
+
     func refreshConnectionState() {
         salesforceConnected = salesforce.isConnected
         googleConnected = google.isConnected
