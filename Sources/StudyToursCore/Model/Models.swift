@@ -498,9 +498,11 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var webRemote = WebRemoteSettings()
     public var letters = InvitationLetterSettings()
     public var linkedIn = LinkedInSettings()
+    /// WhatsApp group of the study tour (Mac only, off by default).
+    public var whatsApp = WhatsAppSettings()
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing, webRemote, letters, linkedIn }
+    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing, webRemote, letters, linkedIn, whatsApp }
 
     /// Tolerates settings saved by older versions (missing keys keep their defaults).
     public init(from decoder: Decoder) throws {
@@ -515,6 +517,20 @@ public struct AppSettings: Codable, Hashable, Sendable {
         webRemote = (try? c.decodeIfPresent(WebRemoteSettings.self, forKey: .webRemote)) ?? WebRemoteSettings()
         letters = (try? c.decodeIfPresent(InvitationLetterSettings.self, forKey: .letters)) ?? InvitationLetterSettings()
         linkedIn = (try? c.decodeIfPresent(LinkedInSettings.self, forKey: .linkedIn)) ?? LinkedInSettings()
+        whatsApp = (try? c.decodeIfPresent(WhatsAppSettings.self, forKey: .whatsApp)) ?? WhatsAppSettings()
+    }
+}
+
+/// WhatsApp (Mac only, optional): reads the program's group from WhatsApp for Mac on this computer.
+public struct WhatsAppSettings: Codable, Hashable, Sendable {
+    public var enabled: Bool = false
+    /// Keep the group's photos and chat document in Drive up to date while the app runs.
+    public var autoSync: Bool = true
+    public init() {}
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        autoSync = try c.decodeIfPresent(Bool.self, forKey: .autoSync) ?? true
     }
 }
 
@@ -625,6 +641,13 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     public var handledMessageIds: [String] = []
     /// Mail addresses the user dismissed in "Contacts from emails" (not shown again for this tour).
     public var ignoredContactEmails: [String] = []
+    /// The participants' WhatsApp group (Mac, optional; the program's WhatsApp group field is the shared truth).
+    public var whatsappGroupJid: String = ""
+    public var whatsappGroupName: String = ""
+    /// Drive folder with the group's photos and the Google Doc with its messages (in the tour folder).
+    public var whatsappPhotosFolderId: String = ""
+    public var whatsappChatDocId: String = ""
+    public var whatsappLastSync: Date? = nil
 
     public init(name: String, startDate: Date, endDate: Date) {
         self.name = name; self.startDate = startDate; self.endDate = endDate
@@ -635,7 +658,8 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, city, startDate, endDate, campaignId, campaignName, programs, driveFolderId, team, tasks,
              hosts, links, agenda, agendaDocId, googleCalendarId, knowledgeBase, scrubLog, handledMessageIds,
-             feedbackFormId, reportDocId, internalReportDocId, feedbackResponsesId, ignoredContactEmails
+             feedbackFormId, reportDocId, internalReportDocId, feedbackResponsesId, ignoredContactEmails,
+             whatsappGroupJid, whatsappGroupName, whatsappPhotosFolderId, whatsappChatDocId, whatsappLastSync
     }
 
     public init(from d: Decoder) throws {
@@ -664,6 +688,11 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
         scrubLog = try c.decodeIfPresent([ScrubLogEntry].self, forKey: .scrubLog) ?? []
         handledMessageIds = try c.decodeIfPresent([String].self, forKey: .handledMessageIds) ?? []
         ignoredContactEmails = try c.decodeIfPresent([String].self, forKey: .ignoredContactEmails) ?? []
+        whatsappGroupJid = try c.decodeIfPresent(String.self, forKey: .whatsappGroupJid) ?? ""
+        whatsappGroupName = try c.decodeIfPresent(String.self, forKey: .whatsappGroupName) ?? ""
+        whatsappPhotosFolderId = try c.decodeIfPresent(String.self, forKey: .whatsappPhotosFolderId) ?? ""
+        whatsappChatDocId = try c.decodeIfPresent(String.self, forKey: .whatsappChatDocId) ?? ""
+        whatsappLastSync = try c.decodeIfPresent(Date.self, forKey: .whatsappLastSync)
     }
 
     public func dueDate(_ task: TaskItem, calendar: Calendar = .current) -> Date {

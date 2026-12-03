@@ -13,6 +13,7 @@ Deploy: validate first (check-only), then deploy, then assign the permission set
 | Program (Campaign) | `Feedback_Responses__c` | Feedback Responses | Url |  | Link to the Google Sheet with the feedback form's responses; chosen in the app from recent spreadsheets. |
 | Program (Campaign) | `Report_External__c` | Report External | Url |  | Link to the tour report for publication (Google Doc); set when the app drafts it or chosen in the app from recent documents. Replaces `Feedback_Report__c`. |
 | Program (Campaign) | `Report_Internal__c` | Report Internal | Url |  | Link to the internal tour report (Google Doc, not for publication); set when the app drafts it or chosen in the app from recent documents. |
+| Program (Campaign) | `WhatsApp_Group__c` | Public WhatsApp Group | Text | length 255 | The study group's WhatsApp group as "Group name (group id)"; chosen in the app (Mac, optional). No messages or phone numbers. |
 | Program (Campaign) | `Drive_Folder__c` | Drive Folder | Url |  | Link to the tour folder in the shared study-tour Drive folder; set when the app creates the folder. |
 | Program (Campaign) | `Knowledge_Base__c` | Knowledge Base | Url | default: `knowledgeBaseURL` from the config file (filled in by `deploy.sh`) | Google Doc the email assistant uses; defaults to the shared knowledge base, can point to a program-specific doc. |
 | Program (Campaign) | `Study_Tour_City__c` | Study Tour City | Text | length 80 | City/region of the tour; shown in the app header. |
@@ -40,6 +41,7 @@ Access to the study tour fields used by the Fulbright Study Tours app. Assign to
 | `Campaign.Feedback_Responses__c` | ✓ | ✓ |
 | `Campaign.Report_External__c` | ✓ | ✓ |
 | `Campaign.Report_Internal__c` | ✓ | ✓ |
+| `Campaign.WhatsApp_Group__c` | ✓ | ✓ |
 | `Campaign.Knowledge_Base__c` | ✓ | ✓ |
 | `Campaign.Study_Tour_City__c` | ✓ | ✓ |
 | `Lead.Dietary_Needs__c` | ✓ | ✓ |

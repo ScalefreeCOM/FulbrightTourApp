@@ -340,8 +340,22 @@ counts, never post content).
 **Bill** (the AI assistant) works with the same connections as the app: Salesforce, Drive (list, search, read Docs and
 Slides, open comments, create Docs in the program folder), Gmail, the tour calendar (read), the team's Google Chat space
 (read, and post after approval), the app's agenda (read; add or change entries that are not host visits, after
-approval), the feedback results (anonymous answers without names), PandaDoc, Stripe and LinkedIn. Every change is shown
+approval), the feedback results (anonymous answers without names), PandaDoc, Stripe, LinkedIn and, on the Mac, the
+program's WhatsApp group (read-only). Every change is shown
 as a card and only made after approval; the tools are listed in `docs/plans/assistant-chat-mvp.md`.
+
+**WhatsApp group** (optional, Mac only — *Settings → WhatsApp*). In the *Program* and *Tour days* phases, *Choose
+group…* lists the group chats of WhatsApp for Mac on this computer (names only; the list isn't kept) and stores the
+chosen one on the program (`WhatsApp_Group__c`, "Group name (group id)"), so the whole team shares it. The app then
+keeps, in the tour's Drive folder, a folder *“<program> – WhatsApp photos”* with the photos posted in the group and a
+Google Doc *“<program> – WhatsApp chat”* with its messages: new messages are appended (deleted ones stay), every 15
+minutes while the app runs or with *Sync now*. Only photos WhatsApp has downloaded on this Mac can be copied. Several
+team members can sync the same group without duplicates. Bill can read the group's messages (`whatsapp_group_messages`),
+read-only. **Privacy:** WhatsApp's database is opened read-only in place (never copied), and every query is bound to
+the chosen group: direct messages and other groups are never read, stored, shared or cached; contact cards, locations
+and phone numbers are left out. macOS asks once to allow access to WhatsApp's data. WhatsApp's storage format is
+undocumented — if an update changes it, the app reports that; `WHATSAPP_LIVE=1 swift test --filter WhatsAppLiveTests`
+checks it against the installed WhatsApp (prints counts only).
 
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the

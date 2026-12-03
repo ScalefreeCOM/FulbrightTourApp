@@ -93,6 +93,8 @@ public enum SFFieldCatalog {
                  description: "Link to the tour report for publication (Google Doc)."),
             Spec(key: "program.reportInternal", label: "Report Internal", kind: .url,
                  description: "Link to the internal tour report with all feedback (Google Doc); not for publication."),
+            Spec(key: "program.whatsappGroup", label: "Public WhatsApp Group", kind: .text(255),
+                 description: "The study group's WhatsApp group as \"Group name (group id)\"; chosen in the app (Mac, optional)."),
             Spec(key: "program.letterSigner1", label: "Invitation Letter Signer 1",
                  kind: .lookup(to: "User", relationshipName: "Program_Letter_Signer_1", relationshipLabel: "Programs (Invitation Letter Signer 1)"),
                  description: "First teammate who signs the invitation letters of all host visits of this program."),

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>WhatsApp_Group__c</fullName>
+    <label>Public WhatsApp Group</label>
+    <description>The study group's WhatsApp group for this program, as "Group name (group id)". Chosen in the Fulbright Study Tours app (Mac, optional); the app keeps the group's photos and a chat log in the program's Drive folder. Holds no messages or phone numbers.</description>
+    <inlineHelpText>The participants' WhatsApp group of this study tour — chosen in the app.</inlineHelpText>
+    <type>Text</type>
+    <length>255</length>
+    <required>false</required>
+    <unique>false</unique>
+    <externalId>false</externalId>
+    <trackHistory>false</trackHistory>
+</CustomField>

@@ -120,6 +120,10 @@ final class AppState {
     /// LinkedIn (optional): app set up in Settings / a member signed in.
     private(set) var linkedInConfigured = false
     private(set) var linkedInConnected = false
+    /// WhatsApp group sync (Mac only): last result shown on the card, and whether a sync is running.
+    var whatsAppStatus = ""
+    var whatsAppSyncing = false
+    @ObservationIgnored var whatsAppTask: Task<Void, Never>?
     private(set) var geminiConfigured = false
     /// The saved Gemini key is the sponsored one (footer: "Gemini AI is sponsored by Scalefree").
     private(set) var geminiSponsored = false
@@ -222,6 +226,9 @@ final class AppState {
         startPolling()
         startPulling()
         startChatPolling()
+        #if os(macOS)
+        startWhatsAppSync()
+        #endif
     }
 
     // MARK: Tour access
@@ -548,6 +555,10 @@ final class AppState {
             if let f = r.feedbackResponses { t.feedbackResponsesId = DriveStructure.id(from: f) ?? "" }
             if let f = r.reportExternal { t.reportDocId = DriveStructure.id(from: f) ?? "" }
             if let f = r.reportInternal { t.internalReportDocId = DriveStructure.id(from: f) ?? "" }
+            if let w = r.whatsappGroup {
+                let g = WhatsAppGroup.parse(fieldValue: w)
+                t.whatsappGroupJid = g?.jid ?? ""; t.whatsappGroupName = g?.name ?? ""
+            }
             for c in try await salesforce.childCampaigns(parentId: cid) where !t.programs.contains(where: { $0.id == c.id }) {
                 t.programs.append(LinkedProgram(id: c.id, name: c.name, purpose: "Linked"))
             }

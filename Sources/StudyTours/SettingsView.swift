@@ -193,6 +193,9 @@ struct ConnectionsSettings: View {
             .sheet(item: Binding(get: { state.linkedInSignIn.map(LinkedInSignIn.init) }, set: { if $0 == nil { state.linkedInSignIn = nil } })) {
                 LinkedInSignInSheet(url: $0.url)
             }
+            #if os(macOS)
+            WhatsAppSettingsSection()
+            #endif
             Section("Team chat (Google Chat)") {
                 ChatSpaceSettings()
             }

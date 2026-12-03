@@ -329,6 +329,12 @@ Gmail (`gmail`, same Google connection):
 | `gmail_read` (id) | read | Full text of one message |
 | `gmail_send` (to[], cc[]?, subject?, body, replyTo?) | write | Plain text with the user's signature; validated addresses (max 20), no line breaks in the subject; reply threads and defaults to "Re: …"; the card shows the whole email; needs a selected program but recipients are not limited to the program. Not yet logged as a Salesforce activity |
 
+WhatsApp group (`whatsapp`, `WhatsApp.swift` + `WhatsAppStore.swift`) — **optional, Mac only** (Settings → WhatsApp):
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `whatsapp_group_messages` (from?, to?, contains?, max?) | read | Messages of the selected program's group only (`Campaign.WhatsApp_Group__c`), oldest first; photos etc. as `[Photo] caption`; no tool argument selects a chat, so direct messages and other groups are unreachable. No posting |
+
 PandaDoc (`pandadoc`, `PandaDocIntegration.swift`):
 
 | Tool | Kind | Notes |

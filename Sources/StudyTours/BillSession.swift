@@ -66,10 +66,16 @@ final class BillSession {
                 },
                 feedback: { [weak app] in try await app?.billFeedback() })),
         ]
-        optional = [
+        var optional: [any AssistantIntegration] = [
             LinkedInIntegration(api: linkedIn, isConnected: { linkedIn.isConfigured && linkedIn.isConnected },
                                 tour: { [weak app] in await app?.linkedInTourWindow() }),
         ]
+        #if os(macOS)
+        // read-only, the selected program's group only
+        optional.append(WhatsAppIntegration(messages: { [weak app] from, to in try await app?.billWhatsApp(from: from, to: to) },
+                                            me: { [weak app] in await app?.whatsAppMe ?? "" }))
+        #endif
+        self.optional = optional
         // Every launch starts with an empty chat; nothing is kept between sessions (a file left by earlier
         // versions is removed).
         BillConversation.delete()
@@ -96,7 +102,11 @@ final class BillSession {
 
     /// Optional integrations that are set up on this Mac; a new chat includes exactly these.
     private static func available(_ app: AppState) -> [String] {
-        app.linkedIn.isConfigured ? [LinkedInIntegration.integrationId] : []
+        var ids = app.linkedIn.isConfigured ? [LinkedInIntegration.integrationId] : []
+        #if os(macOS)
+        if app.whatsAppAvailable { ids.append(WhatsAppIntegration.integrationId) }
+        #endif
+        return ids
     }
 
     /// Whether a system is available in this chat right now (e.g. LinkedIn), for features that need it.

@@ -54,6 +54,7 @@
     "feedbackForm" : "Feedback_Form__c",
     "reportExternal" : "Report_External__c",
     "reportInternal" : "Report_Internal__c",
+    "whatsappGroup" : "WhatsApp_Group__c",
     "feedbackResponses" : "Feedback_Responses__c",
     "followUpTypeValue" : "Email",
     "knowledgeBase" : "Knowledge_Base__c",

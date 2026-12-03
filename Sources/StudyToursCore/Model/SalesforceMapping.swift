@@ -36,6 +36,7 @@ public enum SFMap {
             "feedbackResponses": "Feedback_Responses__c",   // Google Sheet with the form's responses
             "reportExternal": "Report_External__c",         // report for publication (Google Doc)
             "reportInternal": "Report_Internal__c",         // internal report (Google Doc)
+            "whatsappGroup": "WhatsApp_Group__c",           // participants' WhatsApp group, "Name (jid)" (Mac, optional)
             // the two teammates who sign the invitation letters of all host visits of the program
             "letterSigner1": "Invitation_Letter_Signer_1__c", "letterSigner2": "Invitation_Letter_Signer_2__c",
         ],

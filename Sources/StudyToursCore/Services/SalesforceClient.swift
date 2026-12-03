@@ -42,6 +42,7 @@ enum F {
     static var feedbackResponses: String { SFMap["program.feedbackResponses"] }
     static var reportExternal: String { SFMap["program.reportExternal"] }
     static var reportInternal: String { SFMap["program.reportInternal"] }
+    static var whatsappGroup: String { SFMap["program.whatsappGroup"] }
     static var programType: String { SFMap["program.type"] }
     static var studyTourType: String { SFMap["program.studyTourTypeValue"] }
     static var followUpType: String { SFMap["program.followUpTypeValue"] }
@@ -258,6 +259,8 @@ public final class SalesforceClient: @unchecked Sendable {
         public var feedbackResponses: String? = nil
         public var reportExternal: String? = nil
         public var reportInternal: String? = nil
+        /// "" = field deployed but empty; nil = field not deployed.
+        public var whatsappGroup: String? = nil
     }
 
     /// Custom schema the app relies on — derived from the Salesforce mapping.
@@ -395,7 +398,7 @@ public final class SalesforceClient: @unchecked Sendable {
 
     public func loadProgram(_ id: String) async throws -> ProgramRecord {
         let available = try await fieldNames(of: "Campaign")
-        let optional = [F.city, F.folder, F.agenda, F.feedbackForm, F.feedbackResponses, F.reportExternal, F.reportInternal].filter(available.contains)
+        let optional = [F.city, F.folder, F.agenda, F.feedbackForm, F.feedbackResponses, F.reportExternal, F.reportInternal, F.whatsappGroup].filter(available.contains)
         let rows = try await query("SELECT \((["Id", "Name", "StartDate", "EndDate"] + optional).joined(separator: ", ")) FROM Campaign WHERE Id = '\(Self.esc(id))' LIMIT 1")
         guard let r = rows.first else { throw AppError("Program \(id) not found in the database") }
         func v(_ k: String) -> String? { (r[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
@@ -407,7 +410,8 @@ public final class SalesforceClient: @unchecked Sendable {
                              // "" = field deployed but empty (a team mate removed the link)
                              feedbackResponses: available.contains(F.feedbackResponses) ? (r[F.feedbackResponses] as? String ?? "") : nil,
                              reportExternal: available.contains(F.reportExternal) ? (r[F.reportExternal] as? String ?? "") : nil,
-                             reportInternal: available.contains(F.reportInternal) ? (r[F.reportInternal] as? String ?? "") : nil)
+                             reportInternal: available.contains(F.reportInternal) ? (r[F.reportInternal] as? String ?? "") : nil,
+                             whatsappGroup: available.contains(F.whatsappGroup) ? (r[F.whatsappGroup] as? String ?? "") : nil)
     }
 
     /// Name, dates and city of the program.

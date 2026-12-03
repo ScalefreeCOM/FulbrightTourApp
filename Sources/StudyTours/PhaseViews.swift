@@ -280,6 +280,9 @@ struct ProgramTools: View {
             }
         }
         KnowledgeBaseCard()
+        #if os(macOS)
+        if state.settings.whatsApp.enabled { WhatsAppGroupCard() }
+        #endif
         Card(title: "Documents & links (flyer, marketing, registration form)") {
             ForEach(state.tour.links, id: \.self) { l in
                 HStack { if let u = URL(string: l) { Link(l, destination: u) } else { Text(l) }
@@ -552,6 +555,9 @@ struct TourDayTools: View {
             }.disabled(today.isEmpty)
         }
         if state.linkedInConfigured { LinkedInPostsCard() }
+        #if os(macOS)
+        if state.settings.whatsApp.enabled { WhatsAppGroupCard() }
+        #endif
     }
 }
 
