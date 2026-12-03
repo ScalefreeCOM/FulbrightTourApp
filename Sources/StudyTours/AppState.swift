@@ -953,6 +953,38 @@ final class AppState {
         return posts
     }
 
+    // MARK: Tour data for Bill
+
+    /// The selected tour's calendar and dates (Bill's calendar_events); nil without a program.
+    func billCalendar() -> (calendarId: String, start: Date, end: Date)? {
+        tour.campaignId.isEmpty ? nil : (tour.googleCalendarId, tour.startDate, tour.endDate)
+    }
+
+    /// The team chat space from Settings (Bill's chat tools); nil if none is set up.
+    func billChatSpace() -> String? {
+        let s = settings.google.effectiveChatSpace
+        return s.isEmpty ? nil : s
+    }
+
+    /// The selected tour's agenda as the app keeps it (Bill's tour_agenda); nil without a program.
+    func billAgenda() -> (programId: String, items: [AgendaItem])? {
+        tour.campaignId.isEmpty ? nil : (tour.campaignId, tour.agenda)
+    }
+
+    /// Saves an agenda entry Bill changed (after the user approved it); the calendars follow as for any edit.
+    func billSaveAgenda(_ item: AgendaItem) throws {
+        guard !tour.campaignId.isEmpty else { throw AppError("No program is selected.") }
+        guard item.opportunityId == nil else { throw AppError("Host visit entries follow Salesforce.") }
+        touchAgenda(item)
+    }
+
+    /// The feedback form's results, freshly loaded (Bill's tour_feedback); nil if the tour has no form.
+    func billFeedback() async throws -> Feedback.Summary? {
+        guard !tour.feedbackFormId.isEmpty else { return nil }
+        try await refreshFeedback()
+        return feedbackSummary
+    }
+
     /// Button (Tour days): loads the LinkedIn posts about the tour, listed per day with links to the posts.
     func loadTourPosts() {
         run("Reading your LinkedIn posts…") {

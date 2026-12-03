@@ -144,4 +144,19 @@ final class ReportDocumentTests: XCTestCase {
         XCTAssertTrue(internalHTML.contains("<li>Feedback form: anonymous answer to “Pacing?”; LinkedIn post by the organizer: https://www.linkedin.com/feed/update/urn:li:share:1</li>"))
         XCTAssertTrue(Feedback.internalReportPrompt(facts: facts, summary: summary).prompt.contains("[V1] Example Agency"))
     }
+
+    func testPublicationPromptLeavesOutNegativeFeedback() {
+        let facts = Feedback.Facts(tourName: "x", city: "Brussels", start: Date(), end: Date(), attendees: nil, visits: [], agenda: [])
+        let summary = Feedback.Summary(responseCount: 3, roles: .init(consent: nil, name: nil, quoteSources: []),
+                                       ratings: [.init(question: "Overall experience?", average: 4.8, low: 1, high: 5, count: 3),
+                                                 .init(question: "Transport?", average: 2.1, low: 1, high: 5, count: 3)],
+                                       choices: [], quotes: [quotes[0]], consented: 1, named: 1, answers: [quotes[1]])
+        let p = Feedback.reportPrompt(facts: facts, summary: summary).prompt
+        XCTAssertTrue(p.contains("Overall experience?: very positive"))
+        XCTAssertFalse(p.contains("Transport?"))            // a poor rating is not passed on at all
+        XCTAssertFalse(p.contains("critical"))
+        XCTAssertTrue(p.contains("Never quote or report negative feedback"))
+        XCTAssertTrue(p.contains("Use only quotes that are positive or appreciative"))
+        XCTAssertFalse(p.contains("Too rushed"))            // anonymous answers never reach it
+    }
 }

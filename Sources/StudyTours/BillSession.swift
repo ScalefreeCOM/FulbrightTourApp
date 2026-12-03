@@ -54,6 +54,17 @@ final class BillSession {
             GmailIntegration(api: google, isConnected: { google.isConnected }),
             PandaDocIntegration(api: pandaDoc, salesforce: sf, isConnected: { pandaDoc.isConfigured }),
             StripeIntegration(api: stripe, isConnected: { stripe.isConfigured }),
+            GoogleCalendarIntegration(api: google, isConnected: { google.isConnected },
+                                      tour: { [weak app] in await app?.billCalendar() }),
+            TeamChatIntegration(api: google, isConnected: { google.isConnected },
+                                space: { [weak app] in await app?.billChatSpace() }),
+            TourIntegration(access: TourAccess(
+                agenda: { [weak app] in await app?.billAgenda() },
+                saveAgenda: { [weak app] item in
+                    guard let app else { throw AppError("The app is closing.") }
+                    try await app.billSaveAgenda(item)
+                },
+                feedback: { [weak app] in try await app?.billFeedback() })),
         ]
         optional = [
             LinkedInIntegration(api: linkedIn, isConnected: { linkedIn.isConfigured && linkedIn.isConnected },

@@ -137,7 +137,7 @@ public final class GoogleClient: @unchecked Sendable {
         }
     }
 
-    private static func q(_ s: String) -> String {
+    static func q(_ s: String) -> String {
         s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+?/:"))) ?? s
     }
 

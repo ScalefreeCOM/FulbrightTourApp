@@ -337,6 +337,12 @@ March") does he read the others (`linkedin_all_posts`). *Settings → LinkedIn �
 sharing is active and that posts can be read and their date, text and link recognised (it shows field names and
 counts, never post content).
 
+**Bill** (the AI assistant) works with the same connections as the app: Salesforce, Drive (list, search, read Docs and
+Slides, open comments, create Docs in the program folder), Gmail, the tour calendar (read), the team's Google Chat space
+(read, and post after approval), the app's agenda (read; add or change entries that are not host visits, after
+approval), the feedback results (anonymous answers without names), PandaDoc, Stripe and LinkedIn. Every change is shown
+as a card and only made after approval; the tools are listed in `docs/plans/assistant-chat-mvp.md`.
+
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the
 feedback and report cards lists your recently used Google Forms, Sheets or Docs (searchable by name) and saves the chosen

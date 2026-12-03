@@ -20,6 +20,29 @@ public protocol GoogleAPI: Sendable {
     func mailMessage(_ id: String) async throws -> MailMessage
     /// Sends from the signed-in account (with the user's signature); returns the Gmail message id.
     func sendMail(_ mail: OutgoingMail) async throws -> String
+    /// Files whose name contains `name` (any folder the account can see), most recently modified first:
+    /// `{id, name, mimeType, modifiedTime, webViewLink}`. `mimeType` nil = any type.
+    func searchFiles(name: String, mimeType: String?, max: Int) async throws -> [JSONValue]
+    /// Title and the text of each slide of a Google Slides presentation.
+    func presentationText(_ id: String) async throws -> (title: String, slides: [String])
+    /// Open (unresolved) comments on a file, "Author: text".
+    func comments(_ id: String) async throws -> [String]
+    /// Events of a calendar between two dates (single events, by start time): Calendar API event objects.
+    func calendarEvents(calendarId: String, from: Date, to: Date) async throws -> [JSONValue]
+    /// The newest messages of a Google Chat space, oldest first.
+    func teamChatMessages(space: String, max: Int) async throws -> [ChatMessage]
+    /// Posts a message to a Google Chat space as the signed-in user.
+    func postTeamChat(space: String, text: String) async throws
+}
+
+/// Calls not every fake needs (tests): unavailable unless implemented.
+public extension GoogleAPI {
+    func searchFiles(name: String, mimeType: String?, max: Int) async throws -> [JSONValue] { throw AppError("Not available.") }
+    func presentationText(_ id: String) async throws -> (title: String, slides: [String]) { throw AppError("Not available.") }
+    func comments(_ id: String) async throws -> [String] { throw AppError("Not available.") }
+    func calendarEvents(calendarId: String, from: Date, to: Date) async throws -> [JSONValue] { throw AppError("Not available.") }
+    func teamChatMessages(space: String, max: Int) async throws -> [ChatMessage] { throw AppError("Not available.") }
+    func postTeamChat(space: String, text: String) async throws { throw AppError("Not available.") }
 }
 
 public struct OutgoingMail: Sendable, Equatable {
@@ -68,6 +91,43 @@ extension GoogleClient: GoogleAPI {
 
     public func mailMessage(_ id: String) async throws -> MailMessage { try await message(id) }
 
+    public func searchFiles(name: String, mimeType: String?, max: Int) async throws -> [JSONValue] {
+        let escaped = name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+        var q = "name contains '\(escaped)' and trashed = false"
+        if let mimeType { q += " and mimeType = '\(mimeType)'" }
+        var c = URLComponents(string: "https://www.googleapis.com/drive/v3/files")!
+        c.queryItems = [.init(name: "q", value: q), .init(name: "orderBy", value: "modifiedTime desc"),
+                        .init(name: "pageSize", value: String(max)),
+                        .init(name: "fields", value: "files(id,name,mimeType,modifiedTime,webViewLink)"),
+                        .init(name: "supportsAllDrives", value: "true"), .init(name: "includeItemsFromAllDrives", value: "true")]
+        let r = JSONValue(any: try await call("GET", c.url!.absoluteString.replacingOccurrences(of: "+", with: "%2B")))
+        return r["files"]?.array ?? []
+    }
+
+    public func presentationText(_ id: String) async throws -> (title: String, slides: [String]) {
+        GoogleIds.slidesText(JSONValue(any: try await presentation(id)))
+    }
+
+    public func comments(_ id: String) async throws -> [String] { try await openComments(id) }
+
+    public func calendarEvents(calendarId: String, from: Date, to: Date) async throws -> [JSONValue] {
+        let f = ISO8601DateFormatter()
+        var c = URLComponents(string: "https://www.googleapis.com/calendar/v3/calendars/\(GoogleClient.q(calendarId))/events")!
+        c.queryItems = [.init(name: "timeMin", value: f.string(from: from)), .init(name: "timeMax", value: f.string(from: to)),
+                        .init(name: "singleEvents", value: "true"), .init(name: "orderBy", value: "startTime"),
+                        .init(name: "maxResults", value: "250")]
+        let r = JSONValue(any: try await call("GET", c.url!.absoluteString.replacingOccurrences(of: "+", with: "%2B")))
+        return r["items"]?.array ?? []
+    }
+
+    public func teamChatMessages(space: String, max: Int) async throws -> [ChatMessage] {
+        try await chatMessages(space: space, max: max)
+    }
+
+    public func postTeamChat(space: String, text: String) async throws {
+        try await postChatMessage(space: space, text: text)
+    }
+
     public func sendMail(_ m: OutgoingMail) async throws -> String {
         let body = Assistant.withFooter(m.body, signature: (try? await gmailSignature()) ?? "")
         let raw = MailComposer.raw(to: m.to.joined(separator: ", "), cc: m.cc, subject: m.subject, body: body, attachments: [],
@@ -103,6 +163,31 @@ public enum GoogleIds {
 
     static let folderType = "application/vnd.google-apps.folder"
     static let docType = "application/vnd.google-apps.document"
+
+    /// Title and per-slide text of a Slides API presentation (shapes and table cells).
+    static func slidesText(_ p: JSONValue) -> (title: String, slides: [String]) {
+        func text(_ t: JSONValue?) -> String {
+            (t?["textElements"]?.array ?? []).compactMap { $0["textRun"]?["content"]?.string }.joined()
+        }
+        let slides = (p["slides"]?.array ?? []).map { slide -> String in
+            (slide["pageElements"]?.array ?? []).flatMap { e -> [String] in
+                var parts = [text(e["shape"]?["text"])]
+                for row in e["table"]?["tableRows"]?.array ?? [] {
+                    parts.append((row["tableCells"]?.array ?? []).map { text($0["text"]).trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .joined(separator: " | "))
+                }
+                return parts
+            }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+        return (p["title"]?.string ?? "", slides)
+    }
+
+    static let mimeTypes: [String: String] = [
+        "document": docType, "spreadsheet": "application/vnd.google-apps.spreadsheet",
+        "presentation": "application/vnd.google-apps.presentation", "form": "application/vnd.google-apps.form",
+        "folder": folderType, "pdf": "application/pdf",
+    ]
 
     static func kind(_ mime: String?) -> String {
         switch mime {
@@ -185,12 +270,78 @@ public struct GoogleDriveIntegration: AssistantIntegration {
         """
         Google Drive: every program has a Drive folder (the program's "Drive folder" field in Salesforce); its \
         subfolders hold letters, agendas and reports. Files and folders are given by id or by Drive/Docs URL. \
-        google_list_folder without a folder lists the selected program's folder. New documents can only be created \
-        in the selected program's folder or a subfolder of it.
+        google_list_folder without a folder lists the selected program's folder; google_search_files finds files \
+        by name anywhere the account can see. google_read_doc reads a Google Doc, google_read_slides a Slides \
+        presentation (e.g. the tour's agenda slides, the program's "agenda" field), google_doc_comments the open \
+        review comments on a file. New documents can only be created in the selected program's folder or a \
+        subfolder of it.
         """
     }
 
-    public var tools: [AssistantTool] { [listTool, readTool, createDocTool] }
+    public var tools: [AssistantTool] { [listTool, searchTool, readTool, slidesTool, commentsTool, createDocTool] }
+
+    var searchTool: AssistantTool {
+        .read("google_search_files",
+              "Finds Drive files by (part of their) name, most recently modified first. Optionally only one kind: document, spreadsheet, presentation, form, folder or pdf.",
+              schema: ["type": "object",
+                       "properties": ["name": ["type": "string", "description": "Text the file name contains"],
+                                      "kind": ["type": "string", "enum": .array(GoogleIds.mimeTypes.keys.sorted().map { .string($0) })],
+                                      "max": ["type": "integer", "description": "1–50, default 20"]],
+                       "required": ["name"], "additionalProperties": false],
+              run: { [api] args in
+                  let name = (args["name"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                  guard !name.isEmpty, name.count <= 100 else { throw AppError("Give part of the file name (at most 100 characters).") }
+                  let kind = args["kind"]?.string
+                  if let kind, GoogleIds.mimeTypes[kind] == nil { throw AppError("Unknown kind \(kind).") }
+                  let max = Swift.min(Swift.max(args["max"]?.int ?? 20, 1), 50)
+                  let files = try await api.searchFiles(name: name, mimeType: kind.flatMap { GoogleIds.mimeTypes[$0] }, max: max)
+                  let rows: [JSONValue] = files.map {
+                      ["name": $0["name"] ?? .null, "kind": .string(GoogleIds.kind($0["mimeType"]?.string)), "id": $0["id"] ?? .null,
+                       "modified": $0["modifiedTime"] ?? .null, "url": $0["webViewLink"] ?? .null]
+                  }
+                  return ToolOutput(content: ["files": .array(rows)],
+                                    summary: "Searched Drive for “\(name)” — \(files.count) file\(files.count == 1 ? "" : "s")",
+                                    links: files.prefix(5).compactMap { f in f["webViewLink"]?.string.map { ToolLink(title: f["name"]?.string ?? "file", url: $0) } })
+              })
+    }
+
+    var slidesTool: AssistantTool {
+        .read("google_read_slides",
+              "Returns the text of each slide of a Google Slides presentation (by id or URL), e.g. the tour's agenda slides.",
+              schema: ["type": "object",
+                       "properties": ["file": ["type": "string", "description": "Presentation id or URL"]],
+                       "required": ["file"], "additionalProperties": false],
+              run: { [api] args in
+                  guard let id = GoogleIds.fileId(from: args["file"]?.string) else { throw AppError("Not a Google Slides id or URL.") }
+                  let meta = try await api.fileMetadata(id)
+                  guard meta["mimeType"]?.string == GoogleIds.mimeTypes["presentation"] else {
+                      throw AppError("\(meta["name"]?.string ?? id) is a \(GoogleIds.kind(meta["mimeType"]?.string)), not a presentation.")
+                  }
+                  let p = try await api.presentationText(id)
+                  let name = meta["name"]?.string ?? p.title
+                  let slides: [JSONValue] = p.slides.enumerated().map { ["slide": .number(Double($0.offset + 1)), "text": .string($0.element)] }
+                  return ToolOutput(content: ["title": .string(name), "slides": .array(slides)],
+                                    summary: "Read “\(name)” — \(p.slides.count) slides",
+                                    links: meta["webViewLink"]?.string.map { [ToolLink(title: name, url: $0)] } ?? [])
+              })
+    }
+
+    var commentsTool: AssistantTool {
+        .read("google_doc_comments",
+              "Lists the open (unresolved) review comments on a Drive file (by id or URL), with their authors.",
+              schema: ["type": "object",
+                       "properties": ["file": ["type": "string", "description": "File id or URL"]],
+                       "required": ["file"], "additionalProperties": false],
+              run: { [api] args in
+                  guard let id = GoogleIds.fileId(from: args["file"]?.string) else { throw AppError("Not a Drive file id or URL.") }
+                  let meta = try await api.fileMetadata(id)
+                  let c = try await api.comments(id)
+                  let name = meta["name"]?.string ?? id
+                  return ToolOutput(content: ["file": .string(name), "openComments": .array(c.map { .string($0) })],
+                                    summary: "Open comments on “\(name)” — \(c.count)",
+                                    links: meta["webViewLink"]?.string.map { [ToolLink(title: name, url: $0)] } ?? [])
+              })
+    }
 
     var listTool: AssistantTool {
         .read("google_list_folder",

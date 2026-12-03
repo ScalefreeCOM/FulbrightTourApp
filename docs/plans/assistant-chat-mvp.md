@@ -287,7 +287,7 @@ the custom field names from `SFMap`, so Claude writes correct SOQL without guess
 `copyProgram`, which now calls them. The tool skips visits whose organisation or name the selected program already has;
 date shift = target start − source start.
 
-### 6. Google, Gmail and PandaDoc integrations
+### 6. Google, Gmail, Calendar, Chat, tour data and PandaDoc integrations
 
 Google Drive (`google`, `GoogleIntegration.swift`):
 
@@ -296,6 +296,30 @@ Google Drive (`google`, `GoogleIntegration.swift`):
 | `google_list_folder` (folder?) | read | Defaults to the selected program's Drive folder; any folder readable |
 | `google_read_doc` (file) | read | Google Docs only; id or URL; redacted like every result |
 | `google_create_doc` (title, markdown, folder?) | write | Simple Markdown → HTML → Google Doc; folder must be the program folder or below it (checked through the parents, failing closed after 25 levels); card shows title, folder and the first lines |
+| `google_search_files` (name, kind?) | read | Drive files whose name contains the text, newest first; kind = document, spreadsheet, presentation, form, folder or pdf |
+| `google_read_slides` (file) | read | Text of each slide of a Google Slides presentation (shapes and table cells), e.g. the agenda slides |
+| `google_doc_comments` (file) | read | Open (unresolved) comments with author and the quoted text |
+
+Google Calendar (`calendar`, `AppIntegrations.swift`, scope `calendar.events`):
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `calendar_events` (from?, to?) | read | Events of the calendar the app syncs the tour to; defaults to the tour days. Read-only: calendar changes go through the agenda (`tour_agenda_save`), which the app syncs as before |
+
+Team chat (`chat`, `AppIntegrations.swift`, Workspace accounts only):
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `chat_read` (max?) | read | Latest messages of the team's Google Chat space (Settings), with sender names |
+| `chat_post` (text) | write | Posts as the signed-in user; only to the configured team space (scope check); the card shows the full text |
+
+The app's tour data (`tour`, `AppIntegrations.swift`):
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `tour_agenda` | read | The selected program's agenda as the app keeps it, including entries not yet synced; each entry with id, kind, times, location, details and whether it is public, from a host visit, tentative or not yet synced |
+| `tour_agenda_save` (id?, title?, kind?, start?, end?, location?, details?, public?) | write | Adds an entry or changes one; times `yyyy-MM-ddTHH:mm` local time; moving the start keeps the duration. Entries from host visits are refused (they follow the Opportunity). The card shows old → new; applying checks the selected program hasn't changed, then saves like the agenda editor (sync and the agenda document follow) |
+| `tour_feedback` | read | Response count, ratings (average, scale), choices, publishable quotes (consent, with the name if given) and the other answers without names |
 
 Gmail (`gmail`, same Google connection):
 

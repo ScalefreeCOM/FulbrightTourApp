@@ -441,13 +441,15 @@ public enum Feedback {
 
     /// The general mood of the feedback, without figures: overall ratings in words and the most frequent answer per
     /// choice question — background for the article, not statistics.
+    /// Only positive ratings are passed on: the publication report never reports negative feedback.
     private static func moodBlock(_ s: Summary) -> String {
         var p = "\nGeneral impression from the participants' feedback (background only):\n"
-        for (i, r) in s.ratings.enumerated() {
+        for r in s.ratings {
             let share = (r.average - Double(r.low)) / Double(max(1, r.high - r.low))
-            p += "- \(r.question): " + (share >= 0.8 ? "very positive" : share >= 0.6 ? "positive" : share >= 0.4 ? "mixed" : "critical") + "\n"
+            guard share >= 0.6 else { continue }
+            p += "- \(r.question): " + (share >= 0.8 ? "very positive" : "positive") + "\n"
         }
-        for (i, c) in s.choices.enumerated() {
+        for c in s.choices {
             guard let top = c.counts.max(by: { $0.count < $1.count }) else { continue }
             p += "- \(c.question): most often “\(top.option)”\n"
         }
@@ -467,7 +469,9 @@ public enum Feedback {
         if let s = summary, s.responseCount > 0 {
             p += moodBlock(s)
             if !s.quotes.isEmpty {
-                p += "\nQuotes participants agreed to publish with their name. Refer to a quote ONLY by its marker, e.g. {{Q3}}, " +
+                p += "\nQuotes participants agreed to publish with their name. Use only quotes that are positive or appreciative; " +
+                     "never use a quote that criticises, complains or is negative, not even in part. " +
+                     "Refer to a quote ONLY by its marker, e.g. {{Q3}}, " +
                      "placed where the quote should appear; never retype, translate or paraphrase a quote, and do not add a name — " +
                      "the attribution is inserted automatically:\n"
                 for q in s.quotes { p += "\(q.id): \(q.text)\n" }
@@ -478,8 +482,10 @@ public enum Feedback {
         Write the article (600–900 words): a title, a short lead paragraph, then 3–6 sections with headings \
         (e.g. the programme and the visits day by day, highlights and encounters, what participants took away). \
         Weave the most telling quotes into the text using their markers, and pick up to 3 further quotes to highlight \
-        separately. Reflect the general impression in a sentence or two at most — no figures, averages, counts or \
-        percentages, and leave out organisational matters such as fees, transport, schedule or pacing.
+        separately (positive ones only). Reflect the general impression in a sentence or two at most — no figures, \
+        averages, counts or percentages, and leave out organisational matters such as fees, transport, schedule or \
+        pacing. Never quote or report negative feedback, criticism or complaints from the survey; that belongs in the \
+        internal report only.
         JSON: {"title": "...", "lead": "...", "sections": [{"heading": "...", "paragraphs": ["..."]}], "highlightQuotes": ["Q1"]}
         """
         return (system, p)
