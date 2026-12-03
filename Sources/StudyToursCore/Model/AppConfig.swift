@@ -31,6 +31,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var feedbackConsentKeywords: [String] = []
     /// Google Doc copied for each invitation letter. Optional; can be chosen in Settings.
     public var invitationLetterTemplateId: String = ""
+    /// Google Doc copied for both feedback reports (publication and internal); see `ReportDocument` for its
+    /// placeholders. Optional — without it the reports are plain Google Docs.
+    public var reportTemplateId: String = ""
     /// Default signers of invitation letters: names, first names or emails of Salesforce users (two). Optional.
     public var invitationLetterSigners: [String] = []
 
@@ -57,6 +60,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         feedbackFormTemplateId = try s(.feedbackFormTemplateId)
         feedbackConsentKeywords = try c.decodeIfPresent([String].self, forKey: .feedbackConsentKeywords) ?? []
         invitationLetterTemplateId = try s(.invitationLetterTemplateId)
+        reportTemplateId = try s(.reportTemplateId)
         invitationLetterSigners = try c.decodeIfPresent([String].self, forKey: .invitationLetterSigners) ?? []
     }
 

@@ -833,11 +833,13 @@ final class AppState {
             guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
                 throw AppError("The AI did not return a usable report — please try again.")
             }
-            let html = Feedback.reportHTML(draft, summary: summary, facts: facts)
             let name = DriveStructure.reportName(program: self.tour.name)
             let previous = self.tour.reportDocId
-            let doc = try await self.google.upload(name: name, data: Data(html.utf8), mimeType: "text/html",
-                                                   parent: self.tour.driveFolderId, convertTo: "application/vnd.google-apps.document")
+            let doc = try await self.createReportDocument(
+                name: name, draft: draft, quotes: summary?.quotes ?? [], classification: Feedback.publicationBanner,
+                color: (0.11, 0.37, 0.13), highlightsHeading: "Voices from the participants", facts: facts) {
+                Feedback.reportHTML(draft, summary: summary, facts: facts)
+            }
             guard !doc.isEmpty else { throw AppError("Google Drive did not return the report document.") }
             if !previous.isEmpty, previous != doc {
                 try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
@@ -857,6 +859,26 @@ final class AppState {
                 self.flash("Report draft created in the tour folder")
             }
         }
+    }
+
+    /// Creates a report as a copy of the report template (config `reportTemplateId`), filled with the draft;
+    /// without a template, the HTML version is uploaded as a plain Google Doc.
+    private func createReportDocument(name: String, draft: Feedback.Draft, quotes: [Feedback.Quote], classification: String,
+                                      color: (red: Double, green: Double, blue: Double), highlightsHeading: String,
+                                      facts: Feedback.Facts, html: () -> String) async throws -> String {
+        let template = AppConfig.current.reportTemplateId
+        guard !template.isEmpty else {
+            return try await google.upload(name: name, data: Data(html().utf8), mimeType: "text/html",
+                                           parent: tour.driveFolderId, convertTo: "application/vnd.google-apps.document")
+        }
+        let doc = try await google.copyFile(template, name: name, parent: tour.driveFolderId)
+        let structure = try await google.document(doc)
+        let blocks = ReportDocument.blocks(draft, quotes: quotes, highlightsHeading: highlightsHeading,
+                                           classification: classification, templateText: InvitationLetter.plainText(structure))
+        let values = ReportDocument.values(draft, quotes: quotes, classification: classification, facts: facts)
+        try await google.updateDocument(doc, requests: ReportDocument.fillRequests(document: structure, blocks: blocks, values: values,
+                                                                                   classificationColor: color))
+        return doc
     }
 
     /// Public tour facts for both reports (no attendee data).
@@ -885,11 +907,13 @@ final class AppState {
             guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
                 throw AppError("The AI did not return a usable report — please try again.")
             }
-            let html = Feedback.internalReportHTML(draft, summary: summary, facts: facts)
             let name = DriveStructure.internalReportName(program: self.tour.name)
             let previous = self.tour.internalReportDocId
-            let doc = try await self.google.upload(name: name, data: Data(html.utf8), mimeType: "text/html",
-                                                   parent: self.tour.driveFolderId, convertTo: "application/vnd.google-apps.document")
+            let doc = try await self.createReportDocument(
+                name: name, draft: draft, quotes: summary.quotes + summary.answers, classification: Feedback.internalBanner,
+                color: (0.72, 0.11, 0.11), highlightsHeading: "Selected voices", facts: facts) {
+                Feedback.internalReportHTML(draft, summary: summary, facts: facts)
+            }
             guard !doc.isEmpty else { throw AppError("Google Drive did not return the report document.") }
             if !previous.isEmpty, previous != doc {
                 try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")

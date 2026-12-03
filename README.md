@@ -310,6 +310,12 @@ answers. Two reports are drafted as Google Docs in the tour folder; both name th
   team from every answer in the form: figures, criticism and recommendations, quoting answers anonymously. Only the
   publishable quotes carry a name. Every free-text answer (without names or emails) is sent to the AI.
 
+Both reports are copies of the report template (`reportTemplateId` in the config file). Placeholders in the template:
+`{{classification}}` (the publication / internal marking), `{{title}}`, `{{lead}}`, `{{body}}` (the article, with
+headings and quotes), `{{city}}`, `{{dates}}`, `{{year}}` and `{{date}}` (today). Without `{{body}}` the article is
+added at the end; marking, title or lead without a placeholder go at the top of the article. Without a template the
+reports are plain Google Docs.
+
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the
 feedback and report cards lists your recently used Google Forms, Sheets or Docs (searchable by name) and saves the chosen
