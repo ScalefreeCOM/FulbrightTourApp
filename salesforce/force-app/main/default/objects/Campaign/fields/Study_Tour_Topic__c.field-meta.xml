@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Study_Tour_Topic__c</fullName>
+    <label>Study Tour Topic</label>
+    <description>Guiding theme of the study tour. The meeting-request letters connect each host, the group and this topic. Maintained by the Fulbright Study Tours app.</description>
+    <inlineHelpText>Guiding theme of the tour, e.g. European Sovereignty. Every meeting-request letter is written around it.</inlineHelpText>
+    <type>Text</type>
+    <length>255</length>
+    <required>false</required>
+    <unique>false</unique>
+    <externalId>false</externalId>
+    <trackHistory>false</trackHistory>
+</CustomField>

@@ -83,6 +83,8 @@ public enum SFFieldCatalog {
             // Program (Campaign)
             Spec(key: "program.type", label: "Type", kind: .picklist([SFMap["program.studyTourTypeValue"]]), description: "Program type."),
             Spec(key: "program.city", label: "Study Tour City", kind: .text(80), description: "City/region of the tour; shown in the app header."),
+            Spec(key: "program.topic", label: "Study Tour Topic", kind: .text(255),
+                 description: "Guiding theme of the tour, e.g. European Sovereignty; the meeting-request letters are written around it."),
             Spec(key: "program.driveFolder", label: "Drive Folder", kind: .url, description: "Link to the tour folder in the shared study-tour Drive folder."),
             Spec(key: "program.agendaDocument", label: "Agenda Document", kind: .url, description: "Link to the tour's copy of the agenda Slides template."),
             Spec(key: "program.knowledgeBase", label: "Knowledge Base", kind: .url, description: "Google Doc the email assistant uses."),
