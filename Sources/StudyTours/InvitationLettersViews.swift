@@ -216,15 +216,33 @@ struct InvitationLetterRow: View {
     private var canCreate: Bool {
         state.letters.addresseeConfirmed(visit.id) && !state.letterTemplateId.isEmpty && state.googleConnected
             && !state.tour.driveFolderId.isEmpty && state.letterSigners.count == 2 && state.letters.missingFields.isEmpty
+            && (!state.letters.topic.isEmpty || !state.settings.letters.adaptWithAI)
     }
 }
 
 /// The program's two signers — the same for every invitation letter of the program (saved on the program).
 struct ProgramSignersView: View {
     @Environment(AppState.self) private var state
+    @State private var topic = ""
 
     var body: some View {
         let signers = state.letterSigners
+        HStack {
+            Text("Topic of this program").font(.subheadline.bold())
+            TextField("e.g. European Sovereignty", text: $topic)
+                .onSubmit { state.saveProgramTopic(topic) }
+            if topic.trimmingCharacters(in: .whitespacesAndNewlines) != state.letters.topic {
+                Button("Save") { state.saveProgramTopic(topic) }
+                    .disabled(state.letters.missingFields.contains { $0.hasPrefix("Campaign.") })
+            }
+        }
+        .onAppear { topic = state.letters.topic }
+        .onChange(of: state.letters.topic) { _, t in topic = t }
+        Text(state.letters.topic.isEmpty
+             ? "Needed before creating letters: the AI connects each host, the group and this topic."
+             : "Every letter connects the host, the group and this topic.")
+            .font(.caption).foregroundStyle(state.letters.topic.isEmpty ? .orange : .secondary)
+        Divider()
         HStack {
             Text("Signers of all letters of this program").font(.subheadline.bold())
             Spacer()
@@ -290,9 +308,12 @@ struct InvitationLetterSettingsView: View {
             Text(!l.templateId.isEmpty ? l.templateName
                  : !AppConfig.current.invitationLetterTemplateId.isEmpty ? "From the config file" : "Not chosen — needed for “Create letter” (host outreach)")
                 .font(.caption).foregroundStyle(state.letterTemplateId.isEmpty ? Theme.warnOnDark : .secondary)
-            Text("A Google Doc with placeholders: {{date}}, {{recipient_name}}, {{recipient_title}}, {{greeting}}, {{organization}}, {{address}}, {{visit_date}}, {{visit_time}}, {{tour}}, {{city}}, {{dates}}, {{body}}, {{signer1_name}}, {{signer1_role}}, {{signer1_organization}} (same for signer2) and {{signature1}} / {{signature2}} where the signatures go (added at the end if missing).")
+            Text("A Google Doc with placeholders: {{date}}, {{recipient_name}}, {{recipient_title}}, {{greeting}}, {{organization}}, {{address}}, {{visit_date}}, {{visit_time}}, {{tour}}, {{city}}, {{topic}}, {{dates}}, {{body}}, {{signer1_name}}, {{signer1_role}}, {{signer1_organization}} (same for signer2) and {{signature1}} / {{signature2}} where the signatures go (added at the end if missing).")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            Text("Sample text (goes where the template has {{body}}; adapted per visit by the AI)").font(.caption.bold())
+            Text("Sample text (goes where the template has {{body}}; adapted per visit and to the program's topic by the AI)").font(.caption.bold())
+            if l.sampleText.isEmpty && !AppConfig.current.invitationLetterSampleText.isEmpty {
+                Text("Empty here — the sample text from the config file is used.").font(.caption).foregroundStyle(.secondary)
+            }
             TextEditor(text: $state.settings.letters.sampleText)
                 .font(.callout).frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
             Toggle("Let the AI adapt the sample text to each visit", isOn: $state.settings.letters.adaptWithAI)

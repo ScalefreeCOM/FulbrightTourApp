@@ -33,6 +33,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var invitationLetterTemplateId: String = ""
     /// Default signers of invitation letters: names, first names or emails of Salesforce users (two). Optional.
     public var invitationLetterSigners: [String] = []
+    /// Sample text of the meeting-request letters (adapted per visit by the AI; goes where the template has {{body}}).
+    /// Optional; Settings can override it on one Mac.
+    public var invitationLetterSampleText: String = ""
 
     public static let empty = AppConfig(salesforceURL: "", salesforceConsumerKey: "", googleClientId: "",
                                         driveParentFolderId: "", agendaTemplateId: "", knowledgeBaseURL: "")
@@ -58,6 +61,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         feedbackConsentKeywords = try c.decodeIfPresent([String].self, forKey: .feedbackConsentKeywords) ?? []
         invitationLetterTemplateId = try s(.invitationLetterTemplateId)
         invitationLetterSigners = try c.decodeIfPresent([String].self, forKey: .invitationLetterSigners) ?? []
+        invitationLetterSampleText = try s(.invitationLetterSampleText)
     }
 
     /// True if the saved Gemini key is the sponsored one (see `geminiSponsorKeySuffix`).

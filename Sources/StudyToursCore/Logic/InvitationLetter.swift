@@ -210,10 +210,18 @@ public enum InvitationLetter {
     /// Adapts the sample text to one visit. Placeholders ({{…}}) are kept so they are filled afterwards.
     public static func bodyPrompt(sample: String, values: [String: String], notes: String = "") -> (system: String, prompt: String) {
         let system = """
-        You adapt the sample text of an official invitation letter. A host institution invites a study tour group; \
-        the letter is signed by two representatives of the sponsoring organizations. Keep the language, register, \
-        structure and length of the sample. Only change what must fit this visit: the institution, the addressee, \
-        the date and the purpose. Do not invent facts, names, numbers or promises that are not given. Keep every \
+        You adapt the sample text of a formal letter requesting a meeting. The sponsoring organizations of a study \
+        tour respectfully request that the addressee (often an ambassador or senior official of an embassy or public \
+        institution) receive the study tour group; the letter is signed by two representatives of the sponsoring \
+        organizations. Write in a formal, courteous diplomatic register: no contractions, no colloquialisms, no \
+        exclamation marks, the request phrased with deference (e.g. "we would be most grateful if …"). Keep the \
+        language, structure and length of the sample. Change what must fit this visit: the institution, the \
+        addressee, the city, the dates and the purpose. The program has a guiding topic (fact "topic"): build the \
+        letter around it. Replace the sample's theme with this topic and draw a clear, specific connection between \
+        this host (its role and mandate, from the facts and generally known public information), the study group \
+        (Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic \
+        matters to this group. Do not attribute positions, quotes or events to the host that are not generally \
+        known, and do not invent facts, names, numbers or promises that are not given. Keep every \
         placeholder in double curly braces (e.g. {{organization}}) exactly as written. No greeting line and no \
         signature (the template has them). Reply with JSON only: {"body": "the adapted text"} — paragraphs separated by \\n\\n.
         """
@@ -241,11 +249,14 @@ public enum InvitationLetter {
         public var signers: [Signer]
         public var body: String
         public var date: Date
+        /// Guiding theme of the program (e.g. "European Sovereignty"); the letter connects host, group and topic.
+        public var topic: String
 
         public init(tourName: String, city: String, tourStart: Date, tourEnd: Date, visit: HostVisit, addressee: Addressee,
-                    address: String, signers: [Signer], body: String, date: Date = Date()) {
+                    address: String, signers: [Signer], body: String, date: Date = Date(), topic: String = "") {
             self.tourName = tourName; self.city = city; self.tourStart = tourStart; self.tourEnd = tourEnd; self.visit = visit
             self.addressee = addressee; self.address = address; self.signers = signers; self.body = body; self.date = date
+            self.topic = topic
         }
     }
 
@@ -261,7 +272,7 @@ public enum InvitationLetter {
         let time = formatter("de_DE", "HH:mm")
         var v: [String: String] = [
             "date": en.string(from: c.date), "date_de": de.string(from: c.date),
-            "tour": c.tourName, "city": c.city, "dates": dateRange(c.tourStart, c.tourEnd),
+            "tour": c.tourName, "city": c.city, "topic": c.topic, "dates": dateRange(c.tourStart, c.tourEnd),
             "organization": c.visit.organization.isEmpty ? c.addressee.accountName : c.visit.organization,
             "address": c.address,
             "recipient_name": c.addressee.name, "recipient_first_name": c.addressee.firstName,
@@ -458,6 +469,12 @@ public struct InvitationLetterSettings: Codable, Hashable, Sendable {
         folderName = try c.decodeIfPresent(String.self, forKey: .folderName) ?? d.folderName
         defaultSignerIds = try c.decodeIfPresent([String].self, forKey: .defaultSignerIds) ?? d.defaultSignerIds
         adaptWithAI = try c.decodeIfPresent(Bool.self, forKey: .adaptWithAI) ?? d.adaptWithAI
+    }
+
+    /// The sample text in use: typed in Settings, else the config file's.
+    public var effectiveSampleText: String {
+        let s = sampleText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? AppConfig.current.invitationLetterSampleText.trimmingCharacters(in: .whitespacesAndNewlines) : s
     }
 
     /// The template in use: chosen in Settings, else the config file.

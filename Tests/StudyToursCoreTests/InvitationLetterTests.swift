@@ -101,7 +101,7 @@ final class InvitationLetterTests: XCTestCase {
         return InvitationLetter.Context(tourName: "Study Tour Berlin 2027", city: "Berlin", tourStart: date("2027-05-10T08:00:00Z"),
                                         tourEnd: date("2027-05-14T08:00:00Z"), visit: visit(), addressee: addressee(),
                                         address: "Example Street 1\n10117 Berlin", signers: signers, body: body,
-                                        date: date("2027-02-01T10:00:00Z"))
+                                        date: date("2027-02-01T10:00:00Z"), topic: "Digital Democracy")
     }
 
     func testValues() {
@@ -110,6 +110,7 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertEqual(v["greeting"], "Dear Ambassador Doe:")
         XCTAssertEqual(v["organization"], "Example Embassy")
         XCTAssertEqual(v["dates"], "10–14 May 2027")
+        XCTAssertEqual(v["topic"], "Digital Democracy")
         XCTAssertEqual(v["date"], "1 February 2027")
         XCTAssertEqual(v["date_de"], "1. Februar 2027")
         XCTAssertEqual(v["visit_date"], "12 May 2027")
@@ -167,6 +168,8 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertTrue(p.prompt.contains("organization: Example Embassy"))
         XCTAssertFalse(p.prompt.contains("signature1"), "signature tags are not facts")
         XCTAssertTrue(p.prompt.contains("Mention the panel"))
+        XCTAssertTrue(p.prompt.contains("topic: Digital Democracy"), "the program's topic is a fact for the AI")
+        XCTAssertTrue(p.system.contains("guiding topic") && p.system.contains("formal"), "letter is built around the topic, formal register")
         XCTAssertEqual(InvitationLetter.parseBody("```json\n{\"body\": \"Text\\n\\nMore\"}\n```"), "Text\n\nMore")
         XCTAssertNil(InvitationLetter.parseBody("no json"))
 
@@ -210,13 +213,15 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertTrue(s.letters.adaptWithAI)
         let l = try JSONDecoder().decode(InvitationLetterSettings.self, from: Data(#"{"folderName": "  "}"#.utf8))
         XCTAssertEqual(l.effectiveFolderName, "Invitation letters")
+        var typed = InvitationLetterSettings(); typed.sampleText = "  Our text  "
+        XCTAssertEqual(typed.effectiveSampleText, "Our text", "text typed in Settings wins over the config file")
     }
 
     func testLetterFieldsAreInTheCatalog() {
         let ids = Set(SFFieldCatalog.fields.map(\.id))
         XCTAssertFalse(ids.contains("Opportunity.Invitation_Letter_Signer_1__c"), "signers are set per program")
         for f in ["Opportunity.Invitation_Letter_Status__c", "Campaign.Invitation_Letter_Signer_1__c", "Campaign.Invitation_Letter_Signer_2__c",
-                  "User.Signature_Role__c", "User.Sponsoring_Organization__c"] {
+                  "Campaign.Study_Tour_Topic__c", "User.Signature_Role__c", "User.Sponsoring_Organization__c"] {
             XCTAssertTrue(ids.contains(f), f)
         }
     }

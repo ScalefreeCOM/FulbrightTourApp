@@ -30,7 +30,9 @@ public enum SFMap {
         "program": [           // object: Campaign (labelled "Program")
             "type": "Type", "studyTourTypeValue": "Study Tour",
             "followUpTypeValue": "Email",   // type of the thank-you and survey campaigns ("" = leave empty)
-            "city": "Study_Tour_City__c", "driveFolder": "Drive_Folder__c",
+            "city": "Study_Tour_City__c",
+            "topic": "Study_Tour_Topic__c",   // guiding theme; the meeting-request letters are written around it
+            "driveFolder": "Drive_Folder__c",
             "agendaDocument": "Agenda_Document__c", "knowledgeBase": "Knowledge_Base__c",
             "feedbackForm": "Feedback_Form__c",
             "feedbackResponses": "Feedback_Responses__c",   // Google Sheet with the form's responses
@@ -51,7 +53,7 @@ public enum SFMap {
             "stageIdentified": "Qualification", "stageLetterSent": "Needs Analysis",
             "stagesInDiscussion": ["Proposal", "Negotiation"],
             "stageConfirmed": "Closed Won", "stageDeclined": "Closed Lost",
-            // invitation letter (the host invites the tour; signed by two teammates via PandaDoc)
+            // meeting-request letter to the host (signed by two teammates via PandaDoc)
             "letterStatus": "Invitation_Letter_Status__c", "letterDocument": "Invitation_Letter__c",
             "letterAddressee": "Invitation_Letter_Addressee__c", "letterAddresseeChecked": "Invitation_Letter_Checked__c",
             "letterSigningId": "Invitation_Letter_Signing_Id__c",
