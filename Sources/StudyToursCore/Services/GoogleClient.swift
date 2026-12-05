@@ -89,7 +89,7 @@ public final class GoogleClient: @unchecked Sendable {
             try await token(["grant_type": "refresh_token", "refresh_token": rt])
         } catch let e as APIError where e.body.contains("invalid_grant") {
             disconnect()
-            throw AppError("Your Google sign-in has expired. Open Settings → Connections and click Connect… again.")
+            throw AppError("Your Google sign-in has expired. Open Settings → Google and click Connect… again.")
         }
     }
 

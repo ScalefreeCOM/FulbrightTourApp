@@ -68,7 +68,13 @@ final class BillSession {
         ]
         var optional: [any AssistantIntegration] = [
             LinkedInIntegration(api: linkedIn, isConnected: { linkedIn.isConfigured && linkedIn.isConnected },
-                                tour: { [weak app] in await app?.linkedInTourWindow() }),
+                                tour: { [weak app] in await app?.linkedInTourWindow() },
+                                tourPostsLoaded: { [weak app] posts in await app?.saveTourPostPictures(posts) },
+                                saveTourPictures: { [weak app] in
+                                    guard let app else { throw AppError("The app is closing.") }
+                                    return try await app.billSaveLinkedInPictures()
+                                },
+                                pictures: { [weak app] posts in await app?.cachedPictures(for: posts) ?? posts }),
         ]
         #if os(macOS)
         // read-only, the selected program's group only

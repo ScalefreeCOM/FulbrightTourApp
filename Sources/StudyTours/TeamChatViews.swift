@@ -29,7 +29,7 @@ struct TeamChatPanel: View {
             if !state.googleConnected {
                 placeholder("Connect Google in Settings to see the team chat.")
             } else if state.chatSpace.isEmpty {
-                placeholder("Choose the team's Google Chat space in Settings → Connections.")
+                placeholder("Choose the team's Google Chat space in Settings → Google → Team chat.")
             } else {
                 messages
                 if let e = state.chatError {
@@ -111,7 +111,7 @@ struct ChatBubble: View {
     }
 }
 
-/// Settings → Connections: pick the team's Google Chat space.
+/// Settings → Google: pick the team's Google Chat space.
 struct ChatSpaceSettings: View {
     @Environment(AppState.self) private var state
     @State private var spaces: [ChatSpace] = []

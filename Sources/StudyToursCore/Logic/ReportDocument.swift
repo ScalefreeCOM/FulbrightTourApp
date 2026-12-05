@@ -10,7 +10,13 @@ import Foundation
 /// - `{{city}}`, `{{dates}}`, `{{year}}`, `{{date}}` (today) — tour facts. The program's database name is never used.
 public enum ReportDocument {
 
-    public enum Style: Equatable, Sendable { case classification, title, lead, heading, paragraph, quote, endnote }
+    /// Comment added to every report, like the "via …" line of the app's emails: where the draft comes from. A
+    /// comment, so it never appears in the published text.
+    public static let repository = "https://github.com/ScalefreeCOM/FulbrightTourApp"
+    /// The report's last line, like the "via …" line of the emails.
+    public static let appFooter = "Drafted via the Fulbright Study Tours app: \(repository)"
+
+    public enum Style: Equatable, Sendable { case classification, title, lead, heading, paragraph, bullet, quote, endnote }
 
     /// A source reference at a UTF-16 offset within a block's text (becomes an endnote number).
     public struct Footnote: Equatable, Sendable {
@@ -100,6 +106,12 @@ public enum ReportDocument {
             let r = resolve(d.lead, quotes: quotes, sources: src)
             b.append(Block(style: .lead, text: r.text, italic: r.italic, footnotes: r.footnotes))
         }
+        // executive summary (internal report): key points as a bulleted list right after the lead
+        let points = (d.executiveSummary ?? []).map { resolve($0, quotes: quotes, sources: src) }.filter { !$0.text.isEmpty }
+        if !points.isEmpty {
+            b.append(Block(style: .heading, text: executiveSummaryHeading))
+            for r in points { b.append(Block(style: .bullet, text: r.text, italic: r.italic, footnotes: r.footnotes)) }
+        }
         for s in d.sections {
             b.append(Block(style: .heading, text: s.heading))
             for p in s.paragraphs {
@@ -121,6 +133,8 @@ public enum ReportDocument {
         if photosMarker { b.append(Block(style: .paragraph, text: ReportPhotos.marker)) }
         return endnotes(b)
     }
+
+    public static let executiveSummaryHeading = "Executive summary"
 
     /// Turns the references into endnotes: a superscript number where each source is cited (a source cited again
     /// keeps its number) and a "Sources" section with the numbered list at the end. Without references: unchanged.
@@ -174,9 +188,27 @@ public enum ReportDocument {
 
     /// One Docs batchUpdate: put the article where `{{body}}` is (or at the end), style it, then replace the
     /// simple placeholders. Index-based requests come first, before any text replacement shifts the indexes.
+    /// `footer`: a small last paragraph at the very end of the document (after anything the template has below
+    /// `{{body}}`); a link in it becomes clickable.
     public static func fillRequests(document: [String: Any], blocks: [Block], values: [String: String],
-                                    classificationColor: (red: Double, green: Double, blue: Double)) -> [[String: Any]] {
+                                    classificationColor: (red: Double, green: Double, blue: Double),
+                                    footer: String? = nil) -> [[String: Any]] {
         var r: [[String: Any]] = []
+        // the footer first: it goes to the end, so the later (lower) indexes are not shifted by it
+        if let footer, !footer.isEmpty {
+            let end = endIndex(of: document), start = end + 1, len = footer.utf16.count
+            let range: [String: Any] = ["startIndex": start, "endIndex": start + len]
+            r.append(["insertText": ["location": ["index": end], "text": "\n" + footer]])
+            r.append(["updateParagraphStyle": ["range": range, "paragraphStyle": ["namedStyleType": "NORMAL_TEXT", "alignment": "START"],
+                                               "fields": "namedStyleType,alignment"]])
+            r.append(["updateTextStyle": ["range": range, "textStyle": ["bold": false, "italic": false,
+                                                                        "fontSize": ["magnitude": 9, "unit": "PT"]],
+                                          "fields": "bold,italic,fontSize"]])
+            if let m = try? NSRegularExpression(pattern: #"https?://\S+"#).firstMatch(in: footer, range: NSRange(footer.startIndex..., in: footer)) {
+                r.append(["updateTextStyle": ["range": ["startIndex": start + m.range.location, "endIndex": start + m.range.location + m.range.length],
+                                              "textStyle": ["link": ["url": (footer as NSString).substring(with: m.range)]], "fields": "link"]])
+            }
+        }
         var at: Int, prefix = ""
         if let p = bodyPlaceholder(in: document) {
             at = p.index
@@ -199,7 +231,13 @@ public enum ReportDocument {
                     para["indentStart"] = ["magnitude": 36, "unit": "PT"]; para["indentFirstLine"] = ["magnitude": 36, "unit": "PT"]
                     fields += ",indentStart,indentFirstLine"
                 }
+                if b.style == .endnote {   // references left-aligned (long links break badly in justified text)
+                    para["alignment"] = "START"; fields += ",alignment"
+                }
                 r.append(["updateParagraphStyle": ["range": range, "paragraphStyle": para, "fields": fields]])
+                if b.style == .bullet {
+                    r.append(["createParagraphBullets": ["range": range, "bulletPreset": "BULLET_DISC_CIRCLE_SQUARE"]])
+                }
                 if b.style == .classification, len > 0 {
                     let c = classificationColor
                     r.append(["updateTextStyle": ["range": ["startIndex": pos, "endIndex": pos + len], "textStyle": [

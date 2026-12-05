@@ -143,8 +143,14 @@ final class LinkedInPostsTests: XCTestCase {
     private final class Posts: LinkedInAPI, @unchecked Sendable {
         let pages: [[JSONValue]]
         let nextLinks: Bool
-        init(_ pages: [[JSONValue]], nextLinks: Bool = false) { self.pages = pages; self.nextLinks = nextLinks }
+        let media: [JSONValue]
+        init(_ pages: [[JSONValue]], nextLinks: Bool = false, media: [JSONValue] = []) {
+            self.pages = pages; self.nextLinks = nextLinks; self.media = media
+        }
         func snapshot(domain: String, start: Int) async throws -> JSONValue? {
+            if domain == "RICH_MEDIA" {
+                return start == 0 && !media.isEmpty ? ["elements": [["snapshotDomain": "RICH_MEDIA", "snapshotData": .array(media)]]] : nil
+            }
             XCTAssertEqual(domain, "MEMBER_SHARE_INFO")
             // one element per page, like LinkedIn; with `nextLinks` the paging carries a "next" link instead
             guard start < pages.count else { return nil }
@@ -211,7 +217,8 @@ final class LinkedInPostsTests: XCTestCase {
         let api = Posts([
             [["Date": "2026-10-01 09:00:00", "ShareCommentary": "Great talk at Example Agency.", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:2"],
              ["Date": "2026-05-01 10:00:00", "ShareCommentary": "An older Fulbright post."]],
-        ])
+        ], media: [["Date/Time": "2026-10-01 08:55:00", "Media Description": "Photo", "Media Link": "https://media.example.com/t.jpg"],
+                   ["Date/Time": "2026-05-01 09:59:00", "Media Link": "https://media.example.com/old.jpg"]])
         let w = LinkedInPosts.TourWindow(city: "Brussels", start: d("2026-09-30"), end: d("2026-10-03"), hosts: [])
         let i = LinkedInIntegration(api: api, isConnected: { true }, tour: { w })
         let out = try await i.tools.first { $0.spec.name == "linkedin_tour_posts" }!.run([:], nil)
@@ -219,11 +226,40 @@ final class LinkedInPostsTests: XCTestCase {
         XCTAssertEqual(days.count, 1)
         XCTAssertEqual(days[0]["posts"]?.array?.first?["link"]?.string, "https://www.linkedin.com/feed/update/urn:li:share:2")
         XCTAssertEqual(out.links.map(\.url), ["https://www.linkedin.com/feed/update/urn:li:share:2"])
+        // the tour post's picture is counted; the older post's picture is not part of the tour
+        XCTAssertEqual(days[0]["posts"]?.array?.first?["pictures"], .number(1))
+        XCTAssertEqual(out.content["pictures"], .number(1))
         let card = LinkedInPosts.about(try await LinkedInPosts.fetch(api), tour: w)
         XCTAssertEqual(card.map(\.text), ["Great talk at Example Agency."])   // same selection as the card and the reports
 
         let none = LinkedInIntegration(api: api, isConnected: { true })   // no program selected
         do { _ = try await none.tools.first { $0.spec.name == "linkedin_tour_posts" }!.run([:], nil); XCTFail() } catch {}
+    }
+
+    func testBillSavesTheTourPicturesOnlyAfterApprovalAndOnlyForTheProgram() async throws {
+        let api = Posts([[["Date": "2026-10-01 09:00:00", "ShareCommentary": "Great talk at Example Agency."]]],
+                        media: [["Date/Time": "2026-10-01 08:55:00", "Media Link": "https://media.example.com/t.jpg"]])
+        let w = LinkedInPosts.TourWindow(city: "Brussels", start: d("2026-09-30"), end: d("2026-10-03"), hosts: [])
+        final class Box: @unchecked Sendable { var saved = 0 }
+        let box = Box()
+        let i = LinkedInIntegration(api: api, isConnected: { true }, tour: { w },
+                                    saveTourPictures: { box.saved += 1; return (" · 1 LinkedIn picture saved to Drive", "https://drive.google.com/drive/folders/x") })
+        let tool = i.tools.first { $0.spec.name == "linkedin_save_tour_pictures" }!
+        XCTAssertEqual(tool.spec.kind, .write)
+        let program = ProgramScope(programId: "701A", programName: "2026.09 Example Study Tour")
+        let plan = try await tool.plan!([:], program)
+        XCTAssertEqual(plan.rows.first?.record, "2026.09 Example Study Tour – LinkedIn photos")
+        let ok = try await i.scopeViolations(plan.targets, in: program)
+        XCTAssertEqual(ok, [])
+        let other = try await i.scopeViolations(plan.targets, in: ProgramScope(programId: "701B", programName: "Other"))
+        XCTAssertFalse(other.isEmpty)
+        do { _ = try await tool.run([:], nil); XCTFail() } catch {}   // never without an approved plan
+        XCTAssertEqual(box.saved, 0)
+        let out = try await tool.run([:], plan)
+        XCTAssertEqual(box.saved, 1)
+        XCTAssertEqual(out.content["status"]?.string, "1 LinkedIn picture saved to Drive")
+        // without the app's saving (e.g. tests, other hosts) the tool is not offered
+        XCTAssertNil(LinkedInIntegration(api: api, isConnected: { true }).tools.first { $0.spec.name == "linkedin_save_tour_pictures" })
     }
 
     func testAllPostsFiltersByDateAndPhrase() async throws {

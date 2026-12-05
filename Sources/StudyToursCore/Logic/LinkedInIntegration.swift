@@ -24,9 +24,28 @@ public struct LinkedInIntegration: AssistantIntegration {
     let tour: @Sendable () async -> LinkedInPosts.TourWindow?
 
     public init(api: any LinkedInAPI, isConnected: @escaping @Sendable () -> Bool, now: @escaping @Sendable () -> Date = { Date() },
-                tour: @escaping @Sendable () async -> LinkedInPosts.TourWindow? = { nil }) {
-        self.api = api; self.connected = isConnected; self.now = now; self.tour = tour
+                tour: @escaping @Sendable () async -> LinkedInPosts.TourWindow? = { nil },
+                tourPostsLoaded: @escaping @Sendable ([LinkedInPost]) async -> Void = { _ in },
+                saveTourPictures: (@Sendable () async throws -> (note: String, folderURL: String?))? = nil,
+                pictures: (@Sendable ([LinkedInPost]) async -> [LinkedInPost])? = nil) {
+        self.api = api; self.connected = isConnected; self.now = now; self.tour = tour; self.tourPostsLoaded = tourPostsLoaded
+        self.saveTourPictures = saveTourPictures; self.pictures = pictures
     }
+
+    /// Relates pictures to posts — the app's local picture cache; without it LinkedIn's picture list, by time.
+    let pictures: (@Sendable ([LinkedInPost]) async -> [LinkedInPost])?
+
+    func withPictures(_ posts: [LinkedInPost]) async throws -> [LinkedInPost] {
+        if let pictures { return await pictures(posts) }
+        return LinkedInPosts.attach(try await LinkedInPosts.fetchMedia(api), to: posts)
+    }
+
+    /// Saves the pictures of the tour's posts to the tour folder (the app; nil where it can't). Bill's
+    /// linkedin_save_tour_pictures, after the user approves.
+    let saveTourPictures: (@Sendable () async throws -> (note: String, folderURL: String?))?
+
+    /// Called with the posts about the tour whenever Bill loads them (the app saves their pictures to the tour folder).
+    let tourPostsLoaded: @Sendable ([LinkedInPost]) async -> Void
 
     public var isConnected: Bool { connected() }
 
@@ -59,11 +78,54 @@ public struct LinkedInIntegration: AssistantIntegration {
         "my posts from March", "my posts about X"), never on your own to fill in details. linkedin_snapshot reads one domain of \
         their professional data (\(Self.allowedDomains.joined(separator: ", "))); linkedin_changelog lists their \
         recent activity other than posts (at most \(Self.maxChangelogDays) days). Use it only when the user asks \
-        about their own LinkedIn data. Messages, contacts and account data are not available.
+        about their own LinkedIn data. Messages, contacts and account data are not available. Pictures: LinkedIn \
+        delivers pictures separately (the posts' picture links, its picture list RICH_MEDIA, and new posts in the \
+        activity feed); the app keeps them all in a local picture cache with their timestamps and relates them to the \
+        tour posts by post or time — linkedin_tour_posts gives each post's picture count — and saves them to the tour folder's \
+        "LinkedIn photos" folder in Google Drive, where the reports pick photos from. You get no other pictures and \
+        cannot see their content; never claim LinkedIn delivers no pictures. When the user asks to load or save the \
+        pictures to Google Drive, use linkedin_save_tour_pictures (the user approves first).
         """
     }
 
-    public var tools: [AssistantTool] { [statusTool, tourPostsTool, allPostsTool, snapshotTool, changelogTool] }
+    public var tools: [AssistantTool] {
+        [statusTool, tourPostsTool, allPostsTool, snapshotTool, changelogTool] + (saveTourPictures == nil ? [] : [savePicturesTool])
+    }
+
+    var savePicturesTool: AssistantTool {
+        .write("linkedin_save_tour_pictures",
+               "Saves the pictures of the connected member's LinkedIn posts about the selected tour (the posts linkedin_tour_posts lists) to the tour folder's “LinkedIn photos” folder in Google Drive, each picture once. Only pictures of those posts, nothing else. The user approves first. Use when the user asks to load or save the LinkedIn pictures to Drive.",
+               schema: ["type": "object", "properties": [:], "additionalProperties": false],
+               scopedPlan: { [api, tour, self] _, scope in
+                   guard let scope else { throw AppError("No program is selected. Ask the user to select the tour's program in the app first.") }
+                   guard let w = await tour() else { throw AppError("No program is selected. Ask the user to select the tour's program in the app first.") }
+                   let posts = try await self.withPictures(LinkedInPosts.about(try await LinkedInPosts.fetch(api), tour: w))
+                   let pictures = posts.reduce(0) { $0 + $1.mediaUrls.count }
+                   guard pictures > 0 else {
+                       throw AppError("None of the \(posts.count) LinkedIn posts about this tour has a picture in the app's LinkedIn picture cache (Settings → LinkedIn shows what the cache holds).")
+                   }
+                   return ActionPlan(title: BillPersona.approvalTitle("save the pictures of your LinkedIn posts about the tour to Google Drive"),
+                                     rows: [ChangeRow(object: "Google Drive", record: ReportPhotos.linkedInFolderName(program: scope.programName),
+                                                      new: "\(pictures) picture\(pictures == 1 ? "" : "s") from \(posts.filter { !$0.mediaUrls.isEmpty }.count) posts (already saved ones are skipped)")],
+                                     targets: [.new(system: "drive", object: "LinkedIn photos", fields: ["program": .string(scope.programId)])],
+                                     payload: ["pictures": .number(Double(pictures))])
+               },
+               run: { [saveTourPictures] _, _ in
+                   guard let save = saveTourPictures else { throw AppError("Saving pictures is not available here.") }
+                   let r = try await save()
+                   let note = r.note.trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
+                   return ToolOutput(content: ["status": .string(note.isEmpty ? "done" : note)],
+                                     summary: "LinkedIn pictures → Drive", links: r.folderURL.map { [ToolLink(title: "LinkedIn photos", url: $0)] } ?? [])
+               })
+    }
+
+    /// Only the selected program's own picture folder may be written.
+    public func scopeViolations(_ targets: [RecordTarget], in scope: ProgramScope) async throws -> [String] {
+        targets.compactMap { t in
+            if case let .new(system, _, fields) = t, system == "drive", fields["program"]?.string == scope.programId { return nil }
+            return "\(t.label): not the selected program's LinkedIn photos folder"
+        }
+    }
 
     // MARK: Filtering
 
@@ -103,11 +165,19 @@ public struct LinkedInIntegration: AssistantIntegration {
         .read("linkedin_tour_posts",
               "Lists the connected member's LinkedIn posts about the selected tour, grouped by tour day (before the tour, Day 1 …, after the tour), each with its date, text and link. Reposts are marked \"repost\" with the shared post's link; their content is unknown.",
               schema: ["type": "object", "properties": [:], "additionalProperties": false],
-              run: { [api, tour] _ in
+              run: { [api, tour, tourPostsLoaded, self] _ in
                   guard let w = await tour() else {
                       throw AppError("No program is selected. Ask the user to select the tour's program in the app first.")
                   }
-                  let posts = LinkedInPosts.about(try await LinkedInPosts.fetch(api), tour: w)
+                  var posts = LinkedInPosts.about(try await LinkedInPosts.fetch(api), tour: w)
+                  // the pictures of these posts only (RICH_MEDIA, matched by time); posts still list if they can't be read
+                  var picturesNote: String?
+                  if !posts.isEmpty {
+                      do { posts = try await self.withPictures(posts) }
+                      catch { picturesNote = "The posts' pictures could not be read: \(error.localizedDescription)" }
+                  }
+                  let withPictures = posts
+                  Task { await tourPostsLoaded(withPictures) }   // saves the pictures to Drive; Bill's answer does not wait
                   let f = ISO8601DateFormatter()
                   let days: [JSONValue] = LinkedInPosts.byDay(posts, start: w.start, end: w.end).map { g in
                       ["day": .string(g.label), "posts": .array(g.posts.map { p in
@@ -115,6 +185,7 @@ public struct LinkedInIntegration: AssistantIntegration {
                           if let u = p.sharedUrl { o["shared"] = .string(u) }
                           if let d = p.date { o["date"] = .string(f.string(from: d)) }
                           if let l = p.link { o["link"] = .string(l) }
+                          if !p.mediaUrls.isEmpty { o["pictures"] = .number(Double(p.mediaUrls.count)) }
                           return .object(o)
                       })]
                   }
@@ -122,8 +193,14 @@ public struct LinkedInIntegration: AssistantIntegration {
                   for (i, p) in posts.enumerated() {
                       if let l = p.link { links.append(ToolLink(title: "Post \(i + 1)", url: l)) }
                   }
-                  return ToolOutput(content: ["tour": .string(w.city), "days": .array(days)],
-                                    summary: "LinkedIn posts about the tour — \(posts.count)", links: links)
+                  let pictures = posts.reduce(0) { $0 + $1.mediaUrls.count }
+                  var content: [String: JSONValue] = ["tour": .string(w.city), "days": .array(days), "pictures": .number(Double(pictures))]
+                  if let n = picturesNote { content["picturesNote"] = .string(n) }
+                  else if pictures > 0 {
+                      content["picturesNote"] = "Saved to the tour folder's “LinkedIn photos” folder in Google Drive; you cannot see their content."
+                  }
+                  return ToolOutput(content: .object(content),
+                                    summary: "LinkedIn posts about the tour — \(posts.count)" + (pictures > 0 ? ", \(pictures) pictures" : ""), links: links)
               })
     }
 

@@ -116,6 +116,10 @@ final class ReportDocumentTests: XCTestCase {
         XCTAssertEqual(supers.count, 4)
         // body starts at 18: "Lead.1" → the "1" is 23..<24
         XCTAssertEqual(supers.first?["range"] as? [String: Int], ["startIndex": 23, "endIndex": 24])
+        // the references are left-aligned, the body keeps the template's alignment
+        let paras = r.compactMap { $0["updateParagraphStyle"] as? [String: Any] }.compactMap { $0["paragraphStyle"] as? [String: Any] }
+        XCTAssertEqual(paras.filter { $0["alignment"] as? String == "START" }.count, 3)
+        XCTAssertEqual(paras.count, blocks.count)
     }
 
     func testPublicationReportHasNoReferences() {
@@ -158,5 +162,31 @@ final class ReportDocumentTests: XCTestCase {
         XCTAssertTrue(p.contains("Never quote or report negative feedback"))
         XCTAssertTrue(p.contains("Use only quotes that are positive or appreciative"))
         XCTAssertFalse(p.contains("Too rushed"))            // anonymous answers never reach it
+    }
+
+    func testExecutiveSummaryAsBulletsAfterTheLeadAndTheAppLineLast() {
+        var d = draft
+        d.executiveSummary = ["Satisfaction 4.6 of 5. [[V1]]", "Next time: fewer visits per day."]
+        let blocks = ReportDocument.blocks(d, quotes: quotes, highlightsHeading: "Voices", classification: "INTERNAL",
+                                           templateText: "{{title}}\n{{body}}", sources: [Feedback.Source(id: "V1", text: "Feedback form")])
+        XCTAssertEqual(Array(blocks.map(\.style).prefix(5)), [.classification, .lead, .heading, .bullet, .bullet])
+        XCTAssertEqual(blocks[2].text, "Executive summary")
+        XCTAssertEqual(blocks[3].text, "Satisfaction 4.6 of 5.1")   // the endnote number
+
+        let r = ReportDocument.fillRequests(document: template, blocks: blocks, values: [:], classificationColor: (0, 0, 0),
+                                            footer: ReportDocument.appFooter)
+        XCTAssertEqual(r.filter { $0["createParagraphBullets"] != nil }.count, 2)
+        // the footer is inserted first, at the very end of the template (after anything below {{body}})
+        let first = r[0]["insertText"] as? [String: Any]
+        XCTAssertEqual((first?["location"] as? [String: Int])?["index"], ReportDocument.endIndex(of: template))
+        XCTAssertEqual(first?["text"] as? String, "\n" + ReportDocument.appFooter)
+        XCTAssertTrue(r.contains { (($0["updateTextStyle"] as? [String: Any])?["textStyle"] as? [String: Any])?["link"] != nil })
+
+        let summary = Feedback.Summary(responseCount: 1, roles: .init(consent: nil, name: nil, quoteSources: []), ratings: [], choices: [],
+                                       quotes: [], consented: 0, named: 0, answers: [])
+        let html = Feedback.internalReportHTML(d, summary: summary, facts: Feedback.Facts(tourName: "x", city: "Example City", start: Date(),
+                                                                                          end: Date(), attendees: nil, visits: [], agenda: []))
+        XCTAssertTrue(html.contains("<h2>Executive summary</h2><ul><li>Satisfaction 4.6 of 5."))
+        XCTAssertTrue(html.hasSuffix("<a href=\"\(ReportDocument.repository)\">\(ReportDocument.repository)</a></p></body></html>"))
     }
 }

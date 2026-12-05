@@ -328,6 +328,8 @@ public enum Feedback {
         public var lead: String
         public var sections: [Section]
         public var highlightQuotes: [String]?
+        /// Internal report: the key points for readers in a hurry (shown as bullets after the lead).
+        public var executiveSummary: [String]?
     }
 
     private static func day(_ d: Date) -> String {
@@ -519,7 +521,10 @@ public enum Feedback {
         p += """
 
         Write the internal report (1500–2500 words): a title and a short lead paragraph on the tour and the overall \
-        verdict. Then two parts, each as sections with headings:
+        verdict. Then an executive summary for the board: 4–6 short bullet points (one or two sentences each) with the \
+        key facts and the main findings — overall satisfaction with the key figures, what worked best, the main \
+        criticism, and the most important recommendations for the next tour. No quote markers in the executive \
+        summary; it may cite sources. Then two parts, each as sections with headings:
         1. The tour, as in the published article: the programme and the visits day by day — every confirmed visit with \
         its institution, speakers and topics — highlights and encounters, and what participants took away. Use the \
         tour facts and the organizer's LinkedIn posts here.
@@ -533,7 +538,7 @@ public enum Feedback {
         Use the figures wherever they support a point. Pick up to 5 further markers to highlight separately. \
         An answer can also be cited as a source without quoting it, e.g. [[A4, A9]].
         \(citationRule)
-        JSON: {"title": "...", "lead": "...", "sections": [{"heading": "...", "paragraphs": ["..."]}], "highlightQuotes": ["A1"]}
+        JSON: {"title": "...", "lead": "...", "executiveSummary": ["..."], "sections": [{"heading": "...", "paragraphs": ["..."]}], "highlightQuotes": ["A1"]}
         """
         return (system, p)
     }
@@ -586,6 +591,12 @@ public enum Feedback {
         h += "<p style=\"color:\(color)\"><b>\(esc(banner))</b></p>"
         h += "<h1>\(esc(d.title))</h1>"
         h += "<p><i>\(paragraphHTML(d.lead, quotes: quotes, sources: src, notes: &notes))</i></p>"
+        let points = (d.executiveSummary ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if !points.isEmpty {
+            h += "<h2>\(esc(ReportDocument.executiveSummaryHeading))</h2><ul>"
+            for p in points { h += "<li>\(paragraphHTML(p, quotes: quotes, sources: src, notes: &notes))</li>" }
+            h += "</ul>"
+        }
         for s in d.sections {
             h += "<h2>\(esc(s.heading))</h2>"
             for p in s.paragraphs { h += "<p>\(paragraphHTML(p, quotes: quotes, sources: src, notes: &notes))</p>" }
@@ -602,6 +613,9 @@ public enum Feedback {
         if !notes.isEmpty {
             h += "<hr><p><b>Sources</b></p><ol>" + notes.map { "<li>\(esc($0))</li>" }.joined() + "</ol>"
         }
+        // the last element: where the report comes from, like the "via …" line of the emails
+        let repo = ReportDocument.repository
+        h += "<p style=\"font-size:9pt\">\(esc(ReportDocument.appFooter.replacingOccurrences(of: repo, with: "")))<a href=\"\(repo)\">\(repo)</a></p>"
         return h + "</body></html>"
     }
 

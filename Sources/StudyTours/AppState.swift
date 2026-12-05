@@ -126,6 +126,12 @@ final class AppState {
     /// Result of the last access check (nil = not checked yet). Mac only.
     var whatsAppAccessGranted: Bool?
     @ObservationIgnored var whatsAppTask: Task<Void, Never>?
+    /// Local cache of the connected member's LinkedIn pictures with their timestamps (see `LinkedInPictureCache`).
+    @ObservationIgnored let linkedInPictures = LinkedInPictureCache()
+    @ObservationIgnored var linkedInPictureTask: Task<Void, Never>?
+    /// Last result of updating the picture cache, for Settings.
+    var linkedInPictureStatus = ""
+    var linkedInPicturesUpdating = false
     private(set) var geminiConfigured = false
     /// The saved Gemini key is the sponsored one (footer: "Gemini AI is sponsored by Scalefree").
     private(set) var geminiSponsored = false
@@ -231,7 +237,53 @@ final class AppState {
         #if os(macOS)
         startWhatsAppSync()
         #endif
+        startLinkedInPictureCache()
     }
+
+    // MARK: LinkedIn picture cache
+
+    /// Every hour while the app runs (LinkedIn recommends reading the activity feed hourly; it keeps 28 days):
+    /// pictures of new posts; once a day also the posts' picture links and LinkedIn's picture list.
+    func startLinkedInPictureCache() {
+        linkedInPictureTask?.cancel()
+        linkedInPictureTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            while !Task.isCancelled {
+                if let self, self.linkedIn.isConfigured, self.linkedIn.isConnected {
+                    let full = (self.linkedInPictures.lastFullRefresh ?? .distantPast) < Date().addingTimeInterval(-86_400)
+                    await self.updateLinkedInPictures(full: full)
+                }
+                try? await Task.sleep(for: .seconds(60 * 60))
+            }
+        }
+    }
+
+    /// Downloads the pictures not yet cached (see `LinkedInPictureCache.refresh`).
+    @discardableResult
+    func updateLinkedInPictures(full: Bool) async -> LinkedInPictureCache.RefreshResult? {
+        guard !linkedInPicturesUpdating, linkedIn.isConnected else { return nil }
+        linkedInPicturesUpdating = true
+        defer { linkedInPicturesUpdating = false }
+        let r = await linkedInPictures.refresh(linkedIn, full: full) { url in
+            try await HTTP.send(URLRequest(url: url), service: "LinkedIn picture")
+        }
+        var status = "Updated \(Date().formatted(date: .abbreviated, time: .shortened)): \(r.added) new"
+        if r.failed > 0 { status += ", \(r.failed) not pictures or not downloadable" }
+        if !r.notes.isEmpty { status += " · " + r.notes.joined(separator: " · ") }
+        linkedInPictureStatus = status
+        return r
+    }
+
+    /// Button (Settings → LinkedIn).
+    func updateLinkedInPicturesNow() {
+        Task {
+            busy = "Updating the LinkedIn picture cache…"
+            defer { busy = nil }
+            await updateLinkedInPictures(full: true)
+        }
+    }
+
+    func clearLinkedInPictures() { linkedInPictures.clear(); linkedInPictureStatus = "Cache cleared" }
 
     // MARK: Tour access
 
@@ -900,8 +952,9 @@ final class AppState {
                                       highlightsHeading: String, facts: Feedback.Facts, html: () -> String) async throws -> String {
         let template = AppConfig.current.reportTemplateId
         guard !template.isEmpty else {
-            return try await google.upload(name: name, data: Data(html().utf8), mimeType: "text/html",
-                                           parent: tour.driveFolderId, convertTo: "application/vnd.google-apps.document")
+            let doc = try await google.upload(name: name, data: Data(html().utf8), mimeType: "text/html",
+                                              parent: tour.driveFolderId, convertTo: "application/vnd.google-apps.document")
+            return doc
         }
         let doc = try await google.copyFile(template, name: name, parent: tour.driveFolderId)
         let structure = try await google.document(doc)
@@ -910,7 +963,8 @@ final class AppState {
                                            sources: sources, photosMarker: true)
         let values = ReportDocument.values(draft, quotes: quotes, classification: classification, facts: facts)
         try await google.updateDocument(doc, requests: ReportDocument.fillRequests(document: structure, blocks: blocks, values: values,
-                                                                                   classificationColor: color))
+                                                                                   classificationColor: color,
+                                                                                   footer: ReportDocument.appFooter))
         return doc
     }
 
@@ -927,10 +981,16 @@ final class AppState {
                 folder = try await (google as any GoogleAPI).listFolder(t.driveFolderId).first { $0["name"]?.string == name }?["id"]?.string ?? ""
             }
             let files = folder.isEmpty ? [] : try await (google as any GoogleAPI).listFolder(folder)
-            let candidates = ReportPhotos.candidates(files: files, start: t.startDate, end: t.endDate)
+            // the pictures of the organizer's LinkedIn posts about the tour come first
+            // already saved when the posts were loaded: only the folder's pictures are listed here
+            let linkedIn = await saveLinkedInPhotos(posts: [])
+            var folderOf: [String: String] = [:]
+            for f in files { if let id = f["id"]?.string { folderOf[id] = folder } }
+            for f in linkedIn.files { if let id = f["id"]?.string { folderOf[id] = linkedIn.folder } }
+            let candidates = ReportPhotos.candidates(files: files, preferred: linkedIn.files, start: t.startDate, end: t.endDate)
             guard !candidates.isEmpty else {
                 try? await google.updateDocument(doc, requests: ReportPhotos.removeMarkerRequests(document: try await google.document(doc)))
-                return ""
+                return linkedIn.note
             }
             // the AI looks at reduced previews
             var images: [AIImage] = [], shown: [ReportPhotos.Candidate] = []
@@ -945,23 +1005,59 @@ final class AppState {
             let chosen = ReportPhotos.choices(fromJSON: answer, candidates: shown)
             guard !chosen.isEmpty else {
                 try? await google.updateDocument(doc, requests: ReportPhotos.removeMarkerRequests(document: try await google.document(doc)))
-                return " · no photos chosen"
+                return linkedIn.note + " · no photos chosen"
             }
             // temporary copies of the originals, shared by link only while Docs fetches them
             var copies: [String] = []
             defer { let ids = copies; Task { for id in ids { try? await self.google.deleteFile(id) } } }
             var photos: [(uri: String, caption: String)] = []
             for c in chosen {
-                let copy = try await google.copyFile(c.photo.fileId, name: "(temporary) \(c.photo.name)", parent: folder)
+                let copy = try await google.copyFile(c.photo.fileId, name: "(temporary) \(c.photo.name)", parent: folderOf[c.photo.fileId] ?? folder)
                 copies.append(copy)
                 try await google.shareWithLink(copy)
                 photos.append(("https://drive.google.com/uc?export=download&id=\(copy)", c.caption))
             }
             try await google.updateDocument(doc, requests: ReportPhotos.insertRequests(document: try await google.document(doc), photos: photos))
-            return " · \(photos.count) photos added" + (publication ? " (check that the people shown agree before publishing)" : "")
+            let fromLinkedIn = chosen.filter { folderOf[$0.photo.fileId] == linkedIn.folder && !linkedIn.folder.isEmpty }.count
+            return linkedIn.note + " · \(photos.count) photos added" + (fromLinkedIn > 0 ? " (\(fromLinkedIn) from LinkedIn)" : "") + (publication ? " (check that the people shown agree before publishing)" : "")
         } catch {
             try? await google.updateDocument(doc, requests: ReportPhotos.removeMarkerRequests(document: (try? await google.document(doc)) ?? [:]))
             return " · photos not added (\(error.localizedDescription))"
+        }
+    }
+
+    /// Saves the pictures of the organizer's LinkedIn posts about the tour to "<program> – LinkedIn photos" in the
+    /// tour folder (each once; LinkedIn's picture addresses expire, the saved copies don't) and returns the folder's
+    /// images. Never throws: problems end up in the note.
+    private func saveLinkedInPhotos(posts: [LinkedInPost]) async -> (folder: String, files: [JSONValue], note: String) {
+        let t = tour
+        guard !t.driveFolderId.isEmpty else { return ("", [], "") }
+        let api: any GoogleAPI = google
+        let name = ReportPhotos.linkedInFolderName(program: t.name)
+        do {
+            var folder = try await api.listFolder(t.driveFolderId).first { $0["name"]?.string == name }?["id"]?.string ?? ""
+            var existing = folder.isEmpty ? [] : try await api.listFolder(folder)
+            let plan = ReportPhotos.linkedInPlan(posts: posts, existingNames: existing.compactMap { $0["name"]?.string })
+            var saved = 0, failed = 0
+            for item in plan.prefix(30) {
+                guard let url = URL(string: item.url) else { continue }
+                do {
+                    let data: Data
+                    if let cached = linkedInPictures.data(for: item.url) { data = cached }
+                    else { data = try await HTTP.send(URLRequest(url: url), service: "LinkedIn picture") }
+                    guard data.count < 25_000_000, let type = ReportPhotos.imageType(data) else { failed += 1; continue }
+                    if folder.isEmpty { folder = try await google.createFolder(name: name, parent: t.driveFolderId) }
+                    let file = type.ext == "jpg" || type.ext == "jpeg" ? item.name : String(item.name.dropLast(3)) + type.ext
+                    _ = try await google.upload(name: file, data: data, mimeType: type.mime, parent: folder)
+                    saved += 1
+                } catch { failed += 1 }
+            }
+            if saved > 0 { existing = try await api.listFolder(folder) }
+            var note = saved > 0 ? " · \(saved) LinkedIn picture\(saved == 1 ? "" : "s") saved to Drive" : ""
+            if failed > 0 { note += " · \(failed) LinkedIn picture\(failed == 1 ? "" : "s") could not be downloaded" }
+            return (folder, existing, note)
+        } catch {
+            return ("", [], " · LinkedIn pictures not saved (\(error.localizedDescription))")
         }
     }
 
@@ -989,7 +1085,7 @@ final class AppState {
             } else {
                 do {
                     facts.posts = try await fetchTourPosts(hosts: facts.visits.map(\.organization))
-                    note += " · \(facts.posts.count) LinkedIn post\(facts.posts.count == 1 ? "" : "s") used"
+                    note += " · \(facts.posts.count) LinkedIn post\(facts.posts.count == 1 ? "" : "s") used" + linkedInMediaNote
                 } catch {
                     note += " · LinkedIn posts not read (\(error.localizedDescription))"
                 }
@@ -1012,11 +1108,61 @@ final class AppState {
         LinkedInPosts.TourWindow(city: tour.city, start: tour.startDate, end: tour.endDate, hosts: hosts)
     }
 
-    /// The connected member's LinkedIn posts about this tour (see `LinkedInPosts.about`).
+    /// The Drive folder the loaded posts' pictures were saved to ("" until saved).
+    private(set) var linkedInPhotosFolderId = ""
+
+    /// Why the last loaded posts have no pictures, if their pictures could not be read ("" otherwise).
+    private var linkedInMediaNote = ""
+
+    /// The connected member's LinkedIn posts about this tour (see `LinkedInPosts.about`), with their pictures:
+    /// LinkedIn delivers those separately (RICH_MEDIA) and they are matched to the posts by time. Posts still load
+    /// when the pictures can't be read.
     private func fetchTourPosts(hosts: [String]) async throws -> [LinkedInPost] {
-        let posts = LinkedInPosts.about(try await LinkedInPosts.fetch(linkedIn), tour: window(hosts: hosts))
+        let posts = await storeTourPostPictures(LinkedInPosts.about(try await LinkedInPosts.fetch(linkedIn), tour: window(hosts: hosts)))
         tourPosts = posts; tourPostsFor = tour.campaignId
         return posts
+    }
+
+    /// Whenever the app loads the posts about the tour (Load posts, a report, Bill), their pictures are matched to
+    /// them and saved to "<program> – LinkedIn photos" in the tour folder (each once). Only the pictures of these
+    /// posts — those that pass the tour filter — are stored; nothing else of the member's LinkedIn. Never throws:
+    /// `linkedInMediaNote` says what happened.
+    @discardableResult
+    func storeTourPostPictures(_ about: [LinkedInPost]) async -> [LinkedInPost] {
+        let posts = await cachedPictures(for: about)
+        await saveTourPostPictures(posts)
+        return posts
+    }
+
+    /// The posts with their pictures from the local cache (updated first: new pictures; everything if the last full
+    /// update is over an hour old), related by post link or time. A post's raw picture link counts only once it was
+    /// downloaded as a picture — links to web pages drop out.
+    func cachedPictures(for about: [LinkedInPost]) async -> [LinkedInPost] {
+        linkedInMediaNote = ""
+        guard !about.isEmpty else { return about }
+        let full = (linkedInPictures.lastFullRefresh ?? .distantPast) < Date().addingTimeInterval(-3_600)
+        if let r = await updateLinkedInPictures(full: full), !r.notes.isEmpty {
+            linkedInMediaNote = " · LinkedIn pictures partly read (" + r.notes.joined(separator: "; ") + ")"
+        }
+        return linkedInPictures.attach(to: about.map { var p = $0; p.mediaUrls = []; return p })
+    }
+
+    /// Saves the posts' (cached) pictures to "<program> – LinkedIn photos" in the tour folder, each once.
+    func saveTourPostPictures(_ posts: [LinkedInPost]) async {
+        linkedInPhotosFolderId = ""
+        guard !posts.isEmpty else { return }
+        let pictures = posts.reduce(0) { $0 + $1.mediaUrls.count }
+        if pictures == 0 {
+            let newest = linkedInPictures.pictures.compactMap(\.date).max()
+                .map { " ends \($0.formatted(date: .abbreviated, time: .omitted))" } ?? " is still empty"
+            linkedInMediaNote += " · no pictures: none matches these posts (the local picture cache\(newest))"
+        } else if tour.driveFolderId.isEmpty {
+            linkedInMediaNote += " · create the tour folder in Drive to save their \(pictures) pictures"
+        } else {
+            let saved = await saveLinkedInPhotos(posts: posts)
+            linkedInPhotosFolderId = saved.folder
+            linkedInMediaNote += saved.note.isEmpty ? " · \(pictures) pictures, all already in Drive" : saved.note
+        }
     }
 
     // MARK: Tour data for Bill
@@ -1051,6 +1197,15 @@ final class AppState {
         return feedbackSummary
     }
 
+    /// Bill's linkedin_save_tour_pictures (after the user approved): loads the tour's posts, which saves their
+    /// pictures to the tour folder; returns what happened and the folder's address.
+    func billSaveLinkedInPictures() async throws -> (note: String, folderURL: String?) {
+        guard !tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
+        guard let w = await linkedInTourWindow() else { throw AppError("Select the tour's program first.") }
+        _ = try await fetchTourPosts(hosts: w.hosts)
+        return (linkedInMediaNote, linkedInPhotosFolderId.isEmpty ? nil : DriveStructure.folderURL(linkedInPhotosFolderId))
+    }
+
     /// Button (Tour days): loads the LinkedIn posts about the tour, listed per day with links to the posts.
     func loadTourPosts() {
         run("Reading your LinkedIn posts…") {
@@ -1058,8 +1213,11 @@ final class AppState {
                 throw AppError("Connect LinkedIn in Settings first.")
             }
             guard let w = await self.linkedInTourWindow() else { throw AppError("Select the tour's program first.") }
+            self.busy = "Reading your LinkedIn posts and saving their pictures…"
             let posts = try await self.fetchTourPosts(hosts: w.hosts)
-            self.flash(posts.isEmpty ? "No LinkedIn posts about this tour found" : "\(posts.count) LinkedIn posts about this tour")
+            guard !posts.isEmpty else { self.flash("No LinkedIn posts about this tour found"); return }
+            let note = self.linkedInMediaNote
+            self.flash("\(posts.count) LinkedIn posts about this tour" + note)
         }
     }
 

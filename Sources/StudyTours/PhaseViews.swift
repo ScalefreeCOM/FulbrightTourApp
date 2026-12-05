@@ -574,7 +574,14 @@ struct LinkedInPostsCard: View {
                 Button(state.tourPostsFor == state.tour.campaignId ? "Reload posts" : "Load posts") { state.loadTourPosts() }
                     .disabled(!state.linkedInConnected || state.busy != nil)
                 if !state.linkedInConnected { Text("Connect LinkedIn in Settings first.").font(.caption).foregroundStyle(Theme.textSecondary) }
+                Spacer()
+                if state.tourPostsFor == state.tour.campaignId, !state.linkedInPhotosFolderId.isEmpty,
+                   let u = URL(string: DriveStructure.folderURL(state.linkedInPhotosFolderId)) {
+                    Link("Pictures in Drive", destination: u).font(.caption)
+                }
             }
+            Text("Loading the posts also saves their pictures to “\(ReportPhotos.linkedInFolderName(program: state.tour.name))” in the tour folder; the reports pick those first.")
+                .font(.caption).foregroundStyle(Theme.textTertiary)
             if state.tourPostsFor == state.tour.campaignId {
                 if state.tourPosts.isEmpty { Text("No posts about this tour found.").foregroundStyle(Theme.textSecondary) }
                 ForEach(Array(LinkedInPosts.byDay(state.tourPosts, start: state.tour.startDate, end: state.tour.endDate).enumerated()), id: \.offset) { _, group in
@@ -583,6 +590,10 @@ struct LinkedInPostsCard: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
                                 if let d = post.date { Text(d.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(Theme.textSecondary) }
+                                if !post.mediaUrls.isEmpty {
+                                    Label("\(post.mediaUrls.count)", systemImage: "photo").font(.caption).foregroundStyle(Theme.textSecondary)
+                                        .help("\(post.mediaUrls.count) picture\(post.mediaUrls.count == 1 ? "" : "s")")
+                                }
                                 Spacer()
                                 if let l = post.link, let u = URL(string: l) { Link("Open post", destination: u).font(.caption) }
                             }

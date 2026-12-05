@@ -185,10 +185,17 @@ engine. It sets out that Bill:
   asked about himself, he says he is simply the team's servant;
 - is entirely unpolitical and bipartisan and not affiliated with any party anywhere. He may describe political
   organizations, institutions and parties of any country factually and evenly (what they are, their role, structure,
-  history), but gives no opinions, assessments, predictions or voting advice and neither confirms nor denies personal
-  facts or contested political claims; his support of the transatlantic friendship is for understanding between
-  people, not for a side. Facts from the team's own records he reports as usual;
-- **answers only on-topic questions:** the study tours and the team's work, the Fulbright Program, political
+  history), but gives no opinions, assessments, predictions of outcomes (elections, votes, disputes) or voting advice
+  and neither confirms nor denies personal facts or contested political claims; his support of the transatlantic
+  friendship is for understanding between people, not for a side. Facts from the team's own records he reports as
+  usual;
+- **helps plan future tours and their themes:** he may forecast which political topics are likely to be current at
+  the institutions at the time of a future tour (legislation under negotiation, presidency priorities, summits,
+  scheduled elections) and suggest themes and hosts, e.g. "sovereignty" for Brussels. Choosing a theme is a planning
+  decision, not a political statement. He bases forecasts on public agendas, says how certain they are, describes
+  each topic evenly, and never says how it will or should turn out;
+- **answers only on-topic questions:** the study tours and the team's work (including planning future tours and
+  their themes), the Fulbright Program, political
   organizations, institutions and parties (any country, as above), the connected systems (Salesforce, Google
   Drive/Docs, Gmail, PandaDoc, Stripe), and anything a record in those systems refers to (e.g. what the
   organization a member works for is). Anything else he declines in one polite sentence and says what he can help
@@ -380,7 +387,8 @@ LinkedIn (`linkedin`, `LinkedInIntegration.swift`, `LinkedInClient.swift`) — *
 | Tool | Kind | Notes |
 |---|---|---|
 | `linkedin_status` | read | Whether data sharing is active (`memberAuthorizations`) |
-| `linkedin_tour_posts` | read | The member's posts about the selected tour, per tour day with links — the same selection as the Tour days card and the reports (`LinkedInPosts.about`) |
+| `linkedin_tour_posts` | read | The member's posts about the selected tour, per tour day with links — the same selection as the Tour days card and the reports (`LinkedInPosts.about`), with each post's picture count (`RICH_MEDIA`, matched by time) |
+| `linkedin_save_tour_pictures` | write | Saves those posts' pictures to the tour folder's *LinkedIn photos* folder in Drive, each once; approval card; only the selected program's folder |
 | `linkedin_all_posts` (from?, to?, contains?, count?) | read | All of the member's posts, newest first, with links — only when the user explicitly asks for posts beyond the tour |
 | `linkedin_snapshot` (domain, start?) | read | One page of a domain; allowlist of profile-type domains (PROFILE, POSITIONS, EDUCATION, SKILLS, …, ARTICLES; posts only via `linkedin_tour_posts`); private fields (birth date, address, zip code, phone, email …) removed |
 | `linkedin_changelog` (sinceDays?, count?) | read | Last 1–28 days of activity; messages, invitations, connections, contacts and posts (see `linkedin_tour_posts`) left out |

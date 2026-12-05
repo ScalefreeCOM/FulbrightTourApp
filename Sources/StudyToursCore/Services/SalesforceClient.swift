@@ -136,7 +136,7 @@ public final class SalesforceClient: @unchecked Sendable {
         } catch let e as APIError where e.body.contains("invalid_grant") {
             // Sign-in expired or was revoked (refresh-token policy, password change, admin): sign out cleanly.
             disconnect()
-            throw AppError("Your Salesforce sign-in has expired. Open Settings → Connections and click Connect… again.")
+            throw AppError("Your Salesforce sign-in has expired. Open Settings → Salesforce and click Connect… again.")
         }
     }
 

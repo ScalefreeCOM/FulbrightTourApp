@@ -7,11 +7,16 @@ import StudyToursCore
 
 struct SettingsView: View {
     @Environment(AppState.self) private var state
+    @AppStorage("settingsTab") private var tab = ConnectionPane.salesforce.rawValue
     var body: some View {
-        TabView {
-            ConnectionsSettings().tabItem { Label("Connections", systemImage: "link") }
-            AssistantSettingsView().tabItem { Label("Email assistant", systemImage: "envelope.badge") }
-            BrandingSettings().tabItem { Label("Branding", systemImage: "photo") }
+        // the chosen tab is kept outside the view, so a rebuild (e.g. while a test runs) does not jump back to the first
+        TabView(selection: $tab) {
+            // one tab per connected system
+            ForEach(ConnectionPane.allCases) { pane in
+                ConnectionsSettings(pane: pane).tabItem { Label(pane.title, systemImage: pane.icon) }.tag(pane.rawValue)
+            }
+            AssistantSettingsView().tabItem { Label("Email assistant", systemImage: "envelope.badge") }.tag("assistant")
+            BrandingSettings().tabItem { Label("Branding", systemImage: "photo") }.tag("branding")
         }
         .padding(20)
         #if os(macOS)
@@ -128,7 +133,46 @@ struct MaskedField: View {
     }
 }
 
+/// The Settings tabs for the connected systems.
+enum ConnectionPane: String, CaseIterable, Identifiable {
+    case salesforce, google, pandaDoc, stripe, linkedIn
+    #if os(macOS)
+    case whatsApp
+    #endif
+    case ai, team
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .salesforce: return "Salesforce"
+        case .google: return "Google"
+        case .pandaDoc: return "PandaDoc"
+        case .stripe: return "Stripe"
+        case .linkedIn: return "LinkedIn"
+        #if os(macOS)
+        case .whatsApp: return "WhatsApp"
+        #endif
+        case .ai: return "AI"
+        case .team: return "Team"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .salesforce: return "cloud"
+        case .google: return "envelope"
+        case .pandaDoc: return "signature"
+        case .stripe: return "creditcard"
+        case .linkedIn: return "person.crop.square"
+        #if os(macOS)
+        case .whatsApp: return "bubble.left.and.bubble.right"
+        #endif
+        case .ai: return "sparkles"
+        case .team: return "person.2"
+        }
+    }
+}
+
 struct ConnectionsSettings: View {
+    var pane: ConnectionPane
     @Environment(AppState.self) private var state
     @State private var models: [String] = []
     @State private var refresh = 0
@@ -136,6 +180,8 @@ struct ConnectionsSettings: View {
     var body: some View {
         @Bindable var state = state
         Form {
+            switch pane {
+            case .salesforce:
             Section("Salesforce") {
                 LabeledContent("Organisation", value: SalesforceSettings.productionURL)
                 SchemaStatus()
@@ -145,6 +191,7 @@ struct ConnectionsSettings: View {
                     state.connectSalesforce()
                 } disconnect: { state.disconnectSalesforce() }
             }
+            case .google:
             Section("Google (Gmail · Drive · Docs · Calendar · Chat)") {
                 MaskedField(title: "OAuth client ID (Desktop app)", text: $state.settings.google.clientId)
                 SecretField(title: "OAuth client secret", key: Keychain.Key.googleSecret)
@@ -155,17 +202,23 @@ struct ConnectionsSettings: View {
                 FeedbackTemplateSettings()
                 InvitationLetterSettingsView()
             }
+            Section("Team chat (Google Chat)") {
+                ChatSpaceSettings()
+            }
+            case .pandaDoc:
             Section("PandaDoc (signatures for invitation letters)") {
                 SecretField(title: "PandaDoc API key", key: Keychain.Key.pandaDocKey)
                 Text("Create the key in PandaDoc → Settings → API and Integrations (a sandbox key works for testing). It is stored in the Keychain and can be shared with the team key file.")
                     .font(.caption).foregroundStyle(Theme.textSecondary)
             }
+            case .stripe:
             Section("Stripe (payments, used by Bill)") {
                 SecretField(title: "Stripe API key", key: Keychain.Key.stripeKey)
                 Text("Use a restricted key (Stripe → Developers → API keys → Create restricted key) with read access, plus write access to Products, Prices, Payment Links, Customers and Invoices if Bill may create payment links and invoices. A test key (rk_test_…) only touches test data. It is stored in the Keychain and can be shared with the team key file.")
                     .font(.caption).foregroundStyle(Theme.textSecondary)
             }
-            Section("LinkedIn (optional, used by Bill)") {
+            case .linkedIn:
+            Section("LinkedIn (optional — Bill, posts and pictures for the reports)") {
                 MaskedField(title: "Client ID", text: $state.settings.linkedIn.clientId)
                 SecretField(title: "Client secret", key: Keychain.Key.linkedInSecret)
                 Text("Optional. Needs a LinkedIn developer app that LinkedIn has approved for the product “Member Data Portability API (3rd Party)”; only members in the EEA can connect. Redirect URL to register: \(LinkedInClient.redirectURI) · scope r_dma_portability_3rd_party. Without it, Bill has no LinkedIn functions. Bill reads only the connected member's professional data (no messages or contacts). New chats include LinkedIn once it is set up.")
@@ -183,9 +236,13 @@ struct ConnectionsSettings: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Label(c.ok ? "Connection works" : "Needs attention", systemImage: c.ok ? "checkmark.circle" : "exclamationmark.triangle")
                                     .foregroundStyle(c.ok ? Theme.okOnDark : Theme.warnOnDark)
-                                ForEach(c.lines, id: \.self) { Text($0).font(.caption).textSelection(.enabled) }
+                                // one block, so the whole result can be selected and copied at once
+                                Text(c.lines.joined(separator: "\n")).font(.caption).textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button("Copy result") { Platform.copy(c.lines.joined(separator: "\n")) }.font(.caption)
                             }
                         }
+                        LinkedInPictureCacheView()
                     }
                 }
             }
@@ -194,11 +251,10 @@ struct ConnectionsSettings: View {
                 LinkedInSignInSheet(url: $0.url)
             }
             #if os(macOS)
+            case .whatsApp:
             WhatsAppSettingsSection()
             #endif
-            Section("Team chat (Google Chat)") {
-                ChatSpaceSettings()
-            }
+            case .team:
             Section("Share keys with the team") {
                 TeamKeysSettings()
             }
@@ -207,6 +263,7 @@ struct ConnectionsSettings: View {
                 WebRemoteSettingsView()
             }
             #endif
+            case .ai:
             Section("AI assistant") {
                 Picker("Provider", selection: $state.settings.aiProvider) {
                     ForEach(AIProvider.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -239,6 +296,7 @@ struct ConnectionsSettings: View {
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 Toggle("Redact ID/passport/phone-like numbers before sending mail text to the AI", isOn: $state.settings.gemini.redactNumbers)
+            }
             }
         }
         .formStyle(.grouped)
@@ -527,3 +585,33 @@ struct WebRemoteSettingsView: View {
     }
 }
 #endif
+
+/// Settings → LinkedIn: the local picture cache.
+struct LinkedInPictureCacheView: View {
+    @Environment(AppState.self) private var state
+    @State private var confirmClear = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Picture cache").font(.callout.bold()).padding(.top, 6)
+            Text("Keeps your LinkedIn pictures on this Mac with their date and post — from your posts, LinkedIn's picture list and, every hour, your new posts (LinkedIn keeps those only 28 days). Load posts, the reports and Bill take the tour posts' pictures from here.")
+                .font(.caption).foregroundStyle(Theme.textSecondary)
+            Text(state.linkedInPicturesUpdating ? "Updating…" : state.linkedInPictures.summary).font(.caption).textSelection(.enabled)
+            if !state.linkedInPictureStatus.isEmpty {
+                Text(state.linkedInPictureStatus).font(.caption).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
+            }
+            HStack {
+                Button("Update now") { state.updateLinkedInPicturesNow() }.disabled(state.busy != nil || state.linkedInPicturesUpdating)
+                #if os(macOS)
+                Button("Show in Finder") { Platform.reveal(state.linkedInPictures.folder) }
+                #endif
+                Button("Clear cache…") { confirmClear = true }
+            }
+        }
+        .confirmationDialog("Delete all cached LinkedIn pictures from this Mac?", isPresented: $confirmClear) {
+            Button("Delete", role: .destructive) { state.clearLinkedInPictures() }
+        } message: {
+            Text("Pictures already saved to Google Drive stay there. Pictures of posts older than 28 days that LinkedIn no longer lists can't be downloaded again.")
+        }
+    }
+}

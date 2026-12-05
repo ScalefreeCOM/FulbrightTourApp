@@ -221,7 +221,7 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    *Mark as letter sent* moves the visit to the "letter sent" stage.
 
 Status per letter: *Draft → In review → Accepted → Sent for signature → Signed*. The PandaDoc API key (PandaDoc →
-Settings → API and Integrations; a sandbox key works for testing) is entered in Settings → Connections, kept in the
+Settings → API and Integrations; a sandbox key works for testing) is entered in Settings → PandaDoc, kept in the
 Keychain and can be passed on with the team key file.
 
 **Agenda and calendars.** Every host visit with a time that is not declined is on the agenda — confirmed ones as
@@ -329,6 +329,26 @@ internal report). Google Docs only inserts images from a public address, so each
 shared by link while Docs fetches it, then deleted; the originals are never shared. If that fails (e.g. link sharing is
 blocked for the domain), the report is created without photos and the status line says why. Check that the people shown
 agree before publishing.
+
+**LinkedIn pictures come first.** The pictures of your own LinkedIn posts about the tour are offered to the AI ahead
+of the WhatsApp photos, each with the text of its post; the AI picks them first and writes their captions from the
+post's text and what the picture shows. They come from a **local picture cache** (`~/Library/Application Support/
+FulbrightStudyTours/LinkedInPictures`, an `index.json` plus the files): LinkedIn delivers pictures in three places —
+the posts' own *MediaUrl* (mostly posts made with a scheduling tool), its picture list `RICH_MEDIA` (incomplete, and
+without the post a picture belongs to) and the activity feed (new posts since you agreed to data sharing, kept only
+28 days). The app downloads every picture from all three with its timestamp and, where known, its post: the activity
+feed every hour while the app runs, everything once a day and whenever the tour's posts are loaded. Links that are not
+pictures (web pages) are skipped. A picture goes to its post by the post's link, else by time (the first post within
+six hours after it, or ten minutes before). Whenever the app loads the posts about the tour (*Load posts*, a report,
+Bill), their pictures are copied from the cache to *“<program> – LinkedIn photos”* in the tour folder, once each —
+only for posts that pass the tour filter. *Settings → LinkedIn* shows what the cache holds (*Update now*, *Show in
+Finder*, *Clear cache*); *Test connection* shows how LinkedIn's lists line up with your posts.
+
+The internal report opens with an *Executive summary* for the board — 4–6 bullet points with the key figures, what
+worked, the main criticism and the top recommendations — right after the lead. Its numbered references under *Sources*
+are left-aligned. Both reports end with a small line, like the "via …" line of the app's emails: *Drafted via the
+Fulbright Study Tours app: https://github.com/ScalefreeCOM/FulbrightTourApp* (the last element of the document, after
+anything the template has below `{{body}}`).
 
 Both reports only use host visits that are **Closed Won**: the stages are reloaded from Salesforce right before
 drafting (the app refuses to draft if it can't check them), and agenda entries of other or unlinked visits and
@@ -474,7 +494,7 @@ names or email addresses. Local copies of filled host forms are removed after se
 - A Salesforce org (Sales Cloud with Campaigns, Leads, Contacts, Accounts, Opportunities, Tasks)
 - Google Workspace / Google accounts for Gmail, Drive, Docs, Slides and Calendar, and a Google Cloud project for the OAuth client
 - An API key for the AI assistant: Google Gemini ([Google AI Studio](https://aistudio.google.com)) or Anthropic
-  Claude ([Claude Console](https://console.anthropic.com)) — choose the provider in *Settings → Connections → AI assistant*
+  Claude ([Claude Console](https://console.anthropic.com)) — choose the provider in *Settings → AI*
 
 ### Build
 
@@ -516,7 +536,7 @@ app runs.
 
 - **Address** — shown in the footer next to the connection status, with a copy button (hover for other addresses).
   The app uses port 8443, or the next free one if that is taken. Port and on/off are in
-  *Settings → Connections → Web remote control*.
+  *Settings → Team → Web remote control*.
 - **Sign-in** — with the name (short or full) and password of the macOS user who runs the app. Other accounts on the
   Mac cannot sign in. After 5 wrong passwords that device is locked out for 15 minutes (after 20 in total, every
   device). Sessions end after 4 hours without use, after 24 hours at the latest, and when the app quits;
@@ -636,13 +656,13 @@ what the team shares:
 | **Agenda template** (`agendaTemplateId`) | Owner of the template | At least **Viewer**, so the app can copy it into a new tour folder |
 | **Feedback form template** (`feedbackFormTemplateId`) | Owner of the form | At least **Viewer**, so the app can copy it into a new tour folder |
 | **Knowledge base** (`knowledgeBaseURL`) | Owner of the document | **Editor** — the assistant reads it for replies and adds new facts from approved answers |
-| **Google Chat space** for the team | Chat space manager (admin) | **Member of the space**; then each person picks the space once in *Settings → Connections → Team chat* (or it is preset with `googleChatSpace`) |
+| **Google Chat space** for the team | Chat space manager (admin) | **Member of the space**; then each person picks the space once in *Settings → Google → Team chat* (or it is preset with `googleChatSpace`) |
 
 Without the Drive sharing the app cannot create or open the tour folders and the assistant answers without the
 knowledge base; without the Chat membership the team chat panel stays empty for that person.
 
 **Handing over the shared keys.** The AI API key(s) and the Google OAuth client secret are the same for the whole
-team and never belong in the repository. In *Settings → Connections → Share keys with the team*, **Export team key
+team and never belong in the repository. In *Settings → Team → Share keys with the team*, **Export team key
 file…** writes them into an encrypted file (AES-256-GCM; the key is derived from a passphrase of at least 12
 characters with PBKDF2-HMAC-SHA256, 600,000 rounds). Personal sign-ins (Google and Salesforce tokens) are never
 included. Send the file and the passphrase through **different channels** — e.g. the file by email, the passphrase

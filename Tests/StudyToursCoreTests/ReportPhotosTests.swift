@@ -21,6 +21,79 @@ final class ReportPhotosTests: XCTestCase {
         XCTAssertEqual(only.map(\.fileId), ["old"])
     }
 
+    func testLinkedInPicturesFromThePostRecords() {
+        let records: [JSONValue] = [
+            ["Date": "2026-09-30 18:20:00", "ShareCommentary": "Great visit at the Example Ministry.",
+             "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:1",
+             "MediaUrl": "https://media.example.com/a.jpg?e=1&t=x https://media.example.com/b.jpg"],
+            ["Date": "2026-10-01 09:00:00", "ShareCommentary": "No picture", "ShareLink": "https://www.linkedin.com/feed/update/urn:li:share:2",
+             "MediaUrl": "http://insecure.example.com/c.jpg"],
+        ]
+        let posts = LinkedInPosts.parse(records)
+        XCTAssertEqual(posts[0].mediaUrls, ["https://media.example.com/a.jpg?e=1&t=x", "https://media.example.com/b.jpg"])
+        XCTAssertEqual(posts[1].mediaUrls, [])
+
+        let plan = ReportPhotos.linkedInPlan(posts: posts, existingNames: [])
+        XCTAssertEqual(plan.count, 2)
+        XCTAssertTrue(plan[0].name.hasPrefix("2026-09-30 "))
+        XCTAssertTrue(plan[0].name.contains(" LinkedIn ["))
+        // the signature changes, the picture is the same: saved once
+        var resigned = posts[0]; resigned.mediaUrls = ["https://media.example.com/a.jpg?e=2&t=y"]
+        let again = ReportPhotos.linkedInPlan(posts: [resigned], existingNames: plan.map(\.name))
+        XCTAssertEqual(again.count, 0)
+    }
+
+    func testRichMediaPicturesAreMatchedToTheirPostsByTime() {
+        let records: [JSONValue] = [
+            ["Date/Time": "2026-09-30 18:05:00", "Media Description": "Photo", "Media Link": "https://media.example.com/p1.jpg?e=1"],
+            ["Date/Time": "2026-09-30 18:06:00", "Media Description": "Video", "Media Link": "https://media.example.com/v1.mp4"],
+            ["Date/Time": "2026-10-01 07:00:00", "Media Link": "https://media.example.com/p2.jpg"],     // no post nearby
+            ["Date/Time": "2026-09-30 18:07:00", "Media Description": "Photo"],                         // no link
+            ["Uploaded": "2026-09-30 18:10:00", "Something": "https://media.example.com/p3.jpg"],       // other field names
+        ]
+        let media = LinkedInPosts.parseMedia(records)
+        XCTAssertEqual(media.map(\.url), ["https://media.example.com/p1.jpg?e=1", "https://media.example.com/p2.jpg",
+                                          "https://media.example.com/p3.jpg"])
+        let posts = [LinkedInPost(date: LinkedInPosts.date("2026-09-30 18:20:00"), text: "Visit to the Example Ministry."),
+                     LinkedInPost(date: LinkedInPosts.date("2026-09-30 18:21:00"), text: "", sharedUrl: "https://example.com/x")]
+        let withPictures = LinkedInPosts.attach(media, to: posts)
+        XCTAssertEqual(withPictures[0].mediaUrls, ["https://media.example.com/p1.jpg?e=1", "https://media.example.com/p3.jpg"])
+        XCTAssertEqual(withPictures[1].mediaUrls, [])   // reposts get no pictures
+    }
+
+    func testLinkedInDateFormsAndShapes() {
+        let utc = { (s: String) in ISO8601DateFormatter().date(from: s)! }
+        XCTAssertEqual(LinkedInPosts.date("You uploaded a feed photo on September 22, 2026 at 9:36 AM (GMT)"), utc("2026-09-22T09:36:00Z"))
+        XCTAssertEqual(LinkedInPosts.date("22.09.2026 09:36:00"), utc("2026-09-22T09:36:00Z"))
+        XCTAssertEqual(LinkedInPosts.date("09/22/2026 9:36 AM"), utc("2026-09-22T09:36:00Z"))
+        XCTAssertEqual(LinkedInPosts.shape("Sep 22, 2026 at 9:36"), "aaa 00, 0000 aa 0:00")
+        XCTAssertEqual(LinkedInPosts.linkKind("https://media.example.com/a.jpg?e=1"), "https://media.example.com")
+        XCTAssertEqual(LinkedInPosts.linkKind("urn:li:digitalmediaAsset:ABC"), "urn:li:digitalmediaAsset")
+    }
+
+    func testLinkedInPicturesComeFirstWithThePostText() {
+        let url = "https://media.example.com/a.jpg"
+        let post = LinkedInPost(date: day("2026-10-20"), text: "Our visit to the Example Ministry on digital policy.",
+                                mediaUrls: [url])
+        let li = ReportPhotos.linkedInPhotoName(date: post.date!, url: url)
+        var wa: [JSONValue] = []
+        for i in 0..<10 { wa.append(["id": .string("w\(i)"), "name": .string("2026-09-30 1\(i).00.00 Jane Doe [W\(i)].jpg"), "mimeType": "image/jpeg"]) }
+        // the LinkedIn picture is posted weeks after the tour and still comes first
+        let c = ReportPhotos.candidates(files: wa, preferred: [["id": "li1", "name": .string(li), "mimeType": "image/jpeg"]],
+                                        start: day("2026-09-30"), end: day("2026-10-02"), max: 5)
+        XCTAssertEqual(c.map(\.fileId).first, "li1")
+        XCTAssertEqual(c.count, 5)
+
+        var facts = Feedback.Facts(tourName: "Example Tour", city: "Example City", start: day("2026-09-30"), end: day("2026-10-02"),
+                                   attendees: nil, visits: [], agenda: [])
+        facts.posts = [post]
+        let p = ReportPhotos.prompt(candidates: c, facts: facts, publication: true)
+        XCTAssertTrue(p.labels[0].contains("LinkedIn picture"))
+        XCTAssertTrue(p.labels[0].contains("Example Ministry on digital policy"))
+        XCTAssertFalse(p.labels[1].contains("LinkedIn"))
+        XCTAssertTrue(p.system.contains("pick them first"))
+    }
+
     func testChoicesKeepKnownIdsAtMostFive() {
         let c = (1...8).map { ReportPhotos.Candidate(fileId: "f\($0)", name: "\($0).jpg", date: nil) }
         let json = #"{"photos":[{"id":"P2","caption":"The group at the\nExample Ministry"},{"id":"P2","caption":"dup"},{"id":"P9","caption":"x"},{"id":"p3","caption":"Atomium"},{"id":"P4"},{"id":"P5","caption":"a"},{"id":"P6","caption":"b"},{"id":"P7","caption":"c"}]}"#

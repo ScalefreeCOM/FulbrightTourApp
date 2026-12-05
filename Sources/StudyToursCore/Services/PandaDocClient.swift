@@ -11,7 +11,7 @@ public final class PandaDocClient: @unchecked Sendable {
 
     private func request(_ method: String, _ path: String) throws -> URLRequest {
         guard let key = Keychain.get(Keychain.Key.pandaDocKey), !key.isEmpty else {
-            throw AppError("No PandaDoc API key — add it in Settings → Connections → PandaDoc.")
+            throw AppError("No PandaDoc API key — add it in Settings → PandaDoc.")
         }
         var req = URLRequest(url: URL(string: Self.base + path)!)
         req.httpMethod = method
