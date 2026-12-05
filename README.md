@@ -224,6 +224,10 @@ Status per letter: *Draft → In review → Accepted → Sent for signature → 
 Settings → API and Integrations; a sandbox key works for testing) is entered in Settings → PandaDoc, kept in the
 Keychain and can be passed on with the team key file.
 
+<p align="center">
+  <img src="docs/images/app-host-outreach.png" alt="Host outreach phase with host institutions and invitation letters" width="90%">
+</p>
+
 **Agenda and calendars.** Every host visit with a time that is not declined is on the agenda — confirmed ones as
 fixed, the others as *tentative* — linked to its Opportunity: a new time, a rename, a decline or a deletion in the
 database is taken over when the program is loaded, and time and place edited on the Agenda screen are written back to
@@ -232,6 +236,10 @@ own entries) and the Google Calendar entry of the signed-in account (shown on th
 there (team mates; the visits' officials are never invited) are invited to every Google entry. Events carry a key, so
 a lost link or a second Mac updates the existing event instead of creating a duplicate. Copied tours are treated the
 same way.
+
+<p align="center">
+  <img src="docs/images/app-agenda.png" alt="Agenda and calendar screen" width="90%">
+</p>
 
 **Copying a tour** (*Copy…* in the sidebar, or *File → Copy Study Tour…*). A tour that repeats — the same city next
 year — starts from the earlier one. You choose the program to copy, the new dates (default: one year later) and the
@@ -374,6 +382,10 @@ approval), the feedback results (anonymous answers without names), PandaDoc, Str
 program's WhatsApp group (read-only). Every change is shown
 as a card and only made after approval; the tools are listed in `docs/plans/assistant-chat-mvp.md`.
 
+<p align="center">
+  <img src="docs/images/app-bill.png" alt="Bill, the AI assistant, in the center pane" width="90%">
+</p>
+
 **WhatsApp group** (optional, on the Mac — *Settings → WhatsApp*). In the *Program* and *Tour days* phases, *Choose
 group…* lists the group chats of WhatsApp for Mac on this computer (names only; the list isn't kept) and stores the
 chosen one on the program (`WhatsApp_Group__c`, "Group name (group id)"), so the whole team shares it. The app then
@@ -423,6 +435,10 @@ the calendar guests, the tour team and Salesforce users. Two lists, each row rev
 address in every tour and later scans; the list is stored only on this Mac (not shared with the team) and each
 address can be restored. Run it before the thank-you campaign, which takes its
 people from the contact roles.
+
+<p align="center">
+  <img src="docs/images/app-wrap-up.png" alt="Wrap-up phase with feedback form and report for the association" width="90%">
+</p>
 
 **Campaigns for the follow-up emails** (wrap-up). Two buttons create campaigns as **children of the tour's program**,
 named after it ("Thank-you letter – 2026.09 Brussels Study Tour", "Feedback survey – 2026.09 Brussels Study Tour"),
@@ -482,6 +498,10 @@ the AI has ID-, passport- and phone-like numbers masked. For the report, the AI 
 free-text answer) and, if LinkedIn is connected, the connected member's own posts about the tour — never attendees'
 names or email addresses. Local copies of filled host forms are removed after sending.
 
+<p align="center">
+  <img src="docs/images/app-registration.png" alt="Registration phase: members of the tour program, loaded into memory only" width="90%">
+</p>
+
 ---
 
 ## Using the app in your organization
@@ -503,6 +523,10 @@ names or email addresses. Local copies of filled host forms are removed after se
 swift test                        # unit tests
 cd iPad && xcodegen               # → iPad/FulbrightStudyToursPad.xcodeproj (open in Xcode)
 ```
+
+**README screenshots.** `"dist/Fulbright Study Tours.app/Contents/MacOS/StudyTours" --capture <folder>` photographs the
+main screens into the folder and quits. The run is signed out and starts from an empty temporary data folder (a separate,
+empty Keychain item; no saved tour), so no real records can appear; copy the pictures to `docs/images/app-<screen>.png`.
 
 ### iPad app
 

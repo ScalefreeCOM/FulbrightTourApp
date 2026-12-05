@@ -15,6 +15,12 @@ struct StudyToursApp: App {
         #if os(macOS)
         // snapshot runs never touch the real secrets (no Keychain prompt, no connections)
         if CommandLine.arguments.contains("--bill-snapshot") { Keychain.useSeparateService("org.fulbright.studytours.snapshot") }
+        // README screenshots (public): signed out, no saved tour, no local data — never real records on screen
+        if CommandLine.arguments.contains("--capture") {
+            Keychain.useSeparateService("org.fulbright.studytours.capture")
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("StudyToursCapture-\(UUID().uuidString)")
+            Store.directoryOverride = tmp
+        }
         #endif
         let s = AppState()
         _state = State(initialValue: s)
@@ -603,8 +609,9 @@ enum Snapshot {
         // so Liquid Glass is rendered (used for the README screenshots).
         if let i = args.firstIndex(of: "--capture"), i + 1 < args.count {
             let dir = URL(fileURLWithPath: args[i + 1])
-            let screens: [(String, SidebarItem)] = [("overview", .overview), ("host-lists", .phase(.submissions)),
-                                                    ("registration", .phase(.registration)), ("agenda", .agenda)]
+            let screens: [(String, SidebarItem)] = [("overview", .overview), ("host-outreach", .phase(.outreach)),
+                                                    ("registration", .phase(.registration)), ("host-lists", .phase(.submissions)),
+                                                    ("agenda", .agenda), ("wrap-up", .phase(.wrapup)), ("bill", .bill)]
             Task { @MainActor in
                 for (name, item) in screens {
                     state.selection = item
