@@ -91,7 +91,12 @@ public enum SFFieldCatalog {
             Spec(key: "program.feedbackForm", label: "Feedback Form", kind: .url, description: "Link to the tour's feedback form."),
             Spec(key: "program.feedbackResponses", label: "Feedback Responses", kind: .url,
                  description: "Link to the Google Sheet with the feedback form's responses."),
-            Spec(key: "program.feedbackReport", label: "Feedback Report", kind: .url, description: "Link to the tour report (Google Doc)."),
+            Spec(key: "program.reportExternal", label: "Report External", kind: .url,
+                 description: "Link to the tour report for publication (Google Doc)."),
+            Spec(key: "program.reportInternal", label: "Report Internal", kind: .url,
+                 description: "Link to the internal tour report with all feedback (Google Doc); not for publication."),
+            Spec(key: "program.whatsappGroup", label: "Public WhatsApp Group", kind: .text(255),
+                 description: "The study group's WhatsApp group as \"Group name (group id)\"; chosen in the app (Mac, optional)."),
             Spec(key: "program.letterSigner1", label: "Invitation Letter Signer 1",
                  kind: .lookup(to: "User", relationshipName: "Program_Letter_Signer_1", relationshipLabel: "Programs (Invitation Letter Signer 1)"),
                  description: "First teammate who signs the invitation letters of all host visits of this program."),
@@ -194,4 +199,19 @@ public struct SFSchemaReport: Sendable, Equatable {
     public var fixable: [Missing] { missing.filter(\.canCreate) }
     /// "Object.Field" for every missing entry (what the rest of the app checks against).
     public var ids: [String] { missing.map(\.id) }
+
+    /// Fixable fields that don't exist yet / that exist but this user can't see.
+    public var toCreate: [Missing] { fixable.filter { $0.problem == .notCreated } }
+    public var toGrant: [Missing] { fixable.filter { $0.problem == .noAccess } }
+
+    /// What the fix does, e.g. "Create 2 fields and grant access to 10" — for buttons and headlines.
+    public var fixSummary: String {
+        func n(_ c: Int) -> String { c == 1 ? "1 field" : "\(c) fields" }
+        switch (toCreate.count, toGrant.count) {
+        case (0, 0): return ""
+        case (let c, 0): return "Create \(n(c))"
+        case (0, let g): return "Grant access to \(n(g))"
+        case let (c, g): return "Create \(n(c)) and grant access to \(g)"
+        }
+    }
 }

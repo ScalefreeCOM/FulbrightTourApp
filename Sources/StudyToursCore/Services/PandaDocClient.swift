@@ -11,7 +11,7 @@ public final class PandaDocClient: @unchecked Sendable {
 
     private func request(_ method: String, _ path: String) throws -> URLRequest {
         guard let key = Keychain.get(Keychain.Key.pandaDocKey), !key.isEmpty else {
-            throw AppError("No PandaDoc API key — add it in Settings → Connections → PandaDoc.")
+            throw AppError("No PandaDoc API key — add it in Settings → PandaDoc.")
         }
         var req = URLRequest(url: URL(string: Self.base + path)!)
         req.httpMethod = method
@@ -74,6 +74,21 @@ public final class PandaDocClient: @unchecked Sendable {
     /// The (signed) PDF.
     public func download(_ id: String) async throws -> Data {
         try await HTTP.send(try request("GET", "/documents/\(id)/download"), service: "PandaDoc")
+    }
+
+    /// Documents, newest first. `query` searches names; `metadata` filters on document metadata.
+    public func listDocuments(query: String?, metadata: [String: String] = [:], count: Int = 50) async throws -> [String: Any] {
+        var c = URLComponents()
+        var items: [URLQueryItem] = [.init(name: "count", value: "\(count)"), .init(name: "order_by", value: "-date_modified")]
+        if let query, !query.isEmpty { items.append(.init(name: "q", value: query)) }
+        for (k, v) in metadata.sorted(by: { $0.key < $1.key }) { items.append(.init(name: "metadata_\(k)", value: v)) }
+        c.queryItems = items
+        return try await json("GET", "/documents?" + (c.percentEncodedQuery ?? ""))
+    }
+
+    /// Name, status, recipients, metadata and tags of a document.
+    public func details(_ id: String) async throws -> [String: Any] {
+        try await json("GET", "/documents/\(id)/details")
     }
 
     /// Link to the document in the PandaDoc app.

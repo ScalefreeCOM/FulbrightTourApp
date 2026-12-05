@@ -18,9 +18,12 @@ public struct AppData: Codable, Sendable {
 }
 
 public enum Store {
+    /// Screenshot runs point this at an empty temporary folder, so no saved tour or other local data is shown.
+    nonisolated(unsafe) public static var directoryOverride: URL?
+
     public static var directory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("FulbrightStudyTours", isDirectory: true)
+        let dir = directoryOverride ?? base.appendingPathComponent("FulbrightStudyTours", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

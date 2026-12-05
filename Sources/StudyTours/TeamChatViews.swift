@@ -23,13 +23,13 @@ struct TeamChatPanel: View {
                 }
             }
             if !state.settings.google.chatSpaceTitle.isEmpty && state.chatReady {
-                Text(state.settings.google.chatSpaceTitle).font(.caption2).opacity(0.7).lineLimit(1)
+                Text(state.settings.google.chatSpaceTitle).font(.caption2).opacity(0.9).lineLimit(1)
             }
 
             if !state.googleConnected {
                 placeholder("Connect Google in Settings to see the team chat.")
             } else if state.chatSpace.isEmpty {
-                placeholder("Choose the team's Google Chat space in Settings → Connections.")
+                placeholder("Choose the team's Google Chat space in Settings → Google → Team chat.")
             } else {
                 messages
                 if let e = state.chatError {
@@ -53,7 +53,7 @@ struct TeamChatPanel: View {
             }
         }
         .padding(14)
-        .foregroundStyle(.white)
+        .foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .glassPanel(cornerRadius: 22)
     }
@@ -63,7 +63,7 @@ struct TeamChatPanel: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if state.chatMessages.isEmpty {
-                        Text("No messages yet.").font(.caption).opacity(0.6)
+                        Text("No messages yet.").font(.caption).foregroundStyle(Theme.textSecondary)
                     }
                     ForEach(state.chatMessages) { m in
                         ChatBubble(message: m, mine: !state.myChatUserId.isEmpty && m.senderId == state.myChatUserId).id(m.id)
@@ -82,7 +82,7 @@ struct TeamChatPanel: View {
     private func placeholder(_ text: String) -> some View {
         VStack(spacing: 8) {
             Spacer()
-            Text(text).font(.caption).opacity(0.75).multilineTextAlignment(.center)
+            Text(text).font(.caption).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
             Button("Open Settings") { state.selection = .settings }.glassButton()
             Spacer()
         }
@@ -111,7 +111,7 @@ struct ChatBubble: View {
     }
 }
 
-/// Settings → Connections: pick the team's Google Chat space.
+/// Settings → Google: pick the team's Google Chat space.
 struct ChatSpaceSettings: View {
     @Environment(AppState.self) private var state
     @State private var spaces: [ChatSpace] = []
@@ -147,6 +147,6 @@ struct ChatSpaceSettings: View {
                 .disabled(!state.googleConnected)
         }
         Text("Messages are read and sent as your own Google account. An admin adds you to the team's Chat space; then pick it here.")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(Theme.textSecondary)
     }
 }

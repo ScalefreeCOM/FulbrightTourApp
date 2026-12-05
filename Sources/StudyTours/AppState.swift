@@ -43,7 +43,7 @@ struct InboxItem: Identifiable, Hashable {
 }
 
 enum SidebarItem: Hashable {
-    case overview, phase(PhaseID), agenda, inbox, settings
+    case overview, phase(PhaseID), agenda, inbox, bill, settings
 }
 
 struct SignInPrompt: Identifiable, Equatable {
@@ -117,6 +117,21 @@ final class AppState {
     /// Signed in, but the last attempt to reach Salesforce failed (shown in the footer, offers "Reconnect").
     var salesforceProblem: String?
     private(set) var googleConnected = false
+    /// LinkedIn (optional): app set up in Settings / a member signed in.
+    private(set) var linkedInConfigured = false
+    private(set) var linkedInConnected = false
+    /// WhatsApp group sync (Mac only): last result shown on the card, and whether a sync is running.
+    var whatsAppStatus = ""
+    var whatsAppSyncing = false
+    /// Result of the last access check (nil = not checked yet). Mac only.
+    var whatsAppAccessGranted: Bool?
+    @ObservationIgnored var whatsAppTask: Task<Void, Never>?
+    /// Local cache of the connected member's LinkedIn pictures with their timestamps (see `LinkedInPictureCache`).
+    @ObservationIgnored let linkedInPictures = LinkedInPictureCache()
+    @ObservationIgnored var linkedInPictureTask: Task<Void, Never>?
+    /// Last result of updating the picture cache, for Settings.
+    var linkedInPictureStatus = ""
+    var linkedInPicturesUpdating = false
     private(set) var geminiConfigured = false
     /// The saved Gemini key is the sponsored one (footer: "Gemini AI is sponsored by Scalefree").
     private(set) var geminiSponsored = false
@@ -130,6 +145,9 @@ final class AppState {
     var feedbackSummary: Feedback.Summary?
     /// Form id the two values above belong to (they are ignored after switching to another tour).
     var feedbackLoadedFor = ""
+    /// The connected member's LinkedIn posts about the current tour (Tour days phase), and the program they belong to.
+    var tourPosts: [LinkedInPost] = []
+    var tourPostsFor: String?
     /// Result of the last automatic fill of the feedback form (shown on the card).
     var lastFormFill: FormAutoFill.Plan?
     #if os(macOS)
@@ -141,6 +159,8 @@ final class AppState {
     var toast: String?
     /// Sign-in waiting for the browser: shown as a sheet so the user can pick the browser/profile.
     var signIn: SignInPrompt?
+    /// Open LinkedIn sign-in (consent link), shown as a sheet in Settings.
+    var linkedInSignIn: URL?
     /// Inbox item whose "new record" proposal is open in the review pop-up.
     var reviewingProposal: String?
     /// Mail selected in the Inbox (also set from "At a Glance").
@@ -154,6 +174,8 @@ final class AppState {
     let ai: AIService
     /// E-signatures for the invitation letters.
     let pandaDoc = PandaDocClient()
+    /// LinkedIn Member Data Portability — optional; Bill has LinkedIn tools only when it is set up.
+    let linkedIn: LinkedInClient
     /// Invitation letters of the selected tour's host visits (see InvitationLettersState.swift).
     var letters = LetterState()
 
@@ -183,6 +205,7 @@ final class AppState {
         data = d
         salesforce = SalesforceClient(settings: d.settings.salesforce)
         google = GoogleClient(settings: d.settings.google)
+        linkedIn = LinkedInClient(settings: d.settings.linkedIn)
         gemini = GeminiClient(settings: d.settings.gemini)
         claude = ClaudeClient(settings: d.settings.claude)
         ai = AIService(gemini: gemini, claude: claude, provider: d.settings.aiProvider)
@@ -211,7 +234,56 @@ final class AppState {
         startPolling()
         startPulling()
         startChatPolling()
+        #if os(macOS)
+        startWhatsAppSync()
+        #endif
+        startLinkedInPictureCache()
     }
+
+    // MARK: LinkedIn picture cache
+
+    /// Every hour while the app runs (LinkedIn recommends reading the activity feed hourly; it keeps 28 days):
+    /// pictures of new posts; once a day also the posts' picture links and LinkedIn's picture list.
+    func startLinkedInPictureCache() {
+        linkedInPictureTask?.cancel()
+        linkedInPictureTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            while !Task.isCancelled {
+                if let self, self.linkedIn.isConfigured, self.linkedIn.isConnected {
+                    let full = (self.linkedInPictures.lastFullRefresh ?? .distantPast) < Date().addingTimeInterval(-86_400)
+                    await self.updateLinkedInPictures(full: full)
+                }
+                try? await Task.sleep(for: .seconds(60 * 60))
+            }
+        }
+    }
+
+    /// Downloads the pictures not yet cached (see `LinkedInPictureCache.refresh`).
+    @discardableResult
+    func updateLinkedInPictures(full: Bool) async -> LinkedInPictureCache.RefreshResult? {
+        guard !linkedInPicturesUpdating, linkedIn.isConnected else { return nil }
+        linkedInPicturesUpdating = true
+        defer { linkedInPicturesUpdating = false }
+        let r = await linkedInPictures.refresh(linkedIn, full: full) { url in
+            try await HTTP.send(URLRequest(url: url), service: "LinkedIn picture")
+        }
+        var status = "Updated \(Date().formatted(date: .abbreviated, time: .shortened)): \(r.added) new"
+        if r.failed > 0 { status += ", \(r.failed) not pictures or not downloadable" }
+        if !r.notes.isEmpty { status += " · " + r.notes.joined(separator: " · ") }
+        linkedInPictureStatus = status
+        return r
+    }
+
+    /// Button (Settings → LinkedIn).
+    func updateLinkedInPicturesNow() {
+        Task {
+            busy = "Updating the LinkedIn picture cache…"
+            defer { busy = nil }
+            await updateLinkedInPictures(full: true)
+        }
+    }
+
+    func clearLinkedInPictures() { linkedInPictures.clear(); linkedInPictureStatus = "Cache cleared" }
 
     // MARK: Tour access
 
@@ -240,6 +312,7 @@ final class AppState {
             data.settings = newValue
             salesforce.settings = newValue.salesforce
             google.settings = newValue.google
+            linkedIn.settings = newValue.linkedIn
             gemini.settings = newValue.gemini
             claude.settings = newValue.claude
             ai.provider = newValue.aiProvider
@@ -325,7 +398,8 @@ final class AppState {
     func createMissingFields() {
         let todo = schemaReport.fixable
         guard !todo.isEmpty else { return }
-        run("Creating \(todo.count) field\(todo.count == 1 ? "" : "s") in Salesforce…") {
+        let summary = schemaReport.fixSummary
+        run((summary.isEmpty ? "Updating Salesforce fields" : summary.replacingOccurrences(of: "Create", with: "Creating").replacingOccurrences(of: "Grant", with: "Granting").replacingOccurrences(of: " grant ", with: " granting ")) + "…") {
             let r = try await self.salesforce.createFields(todo, knowledgeBaseURL: KnowledgeBase.defaultURL)
             await self.checkSchema()
             if !self.tour.campaignId.isEmpty { await self.refreshProgram() }
@@ -333,8 +407,11 @@ final class AppState {
                 self.lastError = "\(r.failed.count) field\(r.failed.count == 1 ? "" : "s") could not be set up: "
                     + r.failed.prefix(3).map { "\($0.field): \($0.message)" }.joined(separator: " | ")
             } else {
-                var msg = "Created \(r.created.count) field\(r.created.count == 1 ? "" : "s")"
-                if r.granted.count > r.created.count { msg += ", granted access to \(r.granted.count - r.created.count)" }
+                let grantedOnly = r.granted.count - r.created.count
+                var parts: [String] = []
+                if !r.created.isEmpty { parts.append("Created \(r.created.count) field\(r.created.count == 1 ? "" : "s")") }
+                if grantedOnly > 0 { parts.append((parts.isEmpty ? "Granted" : "granted") + " access to \(grantedOnly) field\(grantedOnly == 1 ? "" : "s")") }
+                var msg = parts.isEmpty ? "Salesforce fields updated" : parts.joined(separator: ", ")
                 if r.assignedToMe { msg += "; permission set \(SalesforceClient.permissionSetName) assigned to you" }
                 self.flash(msg)
             }
@@ -377,9 +454,42 @@ final class AppState {
     func disconnectSalesforce() { salesforce.disconnect(); refreshConnectionState() }
     func disconnectGoogle() { google.disconnect(); refreshConnectionState() }
 
+    /// LinkedIn sign-in, step 1: shows the sheet with the consent link (LinkedIn redirects to its own page, so
+    /// the user pastes that page's address in step 2).
+    func connectLinkedIn() {
+        lastError = nil
+        do { linkedInSignIn = try linkedIn.authorizationURL() } catch { lastError = error.localizedDescription }
+    }
+
+    /// Step 2: the pasted address of LinkedIn's redirect page.
+    func completeLinkedIn(pasted: String) {
+        run("Connecting to LinkedIn…") {
+            try await self.linkedIn.completeSignIn(pasted: pasted)
+            self.linkedInSignIn = nil
+            try? await self.linkedIn.enableChangelog()   // start recording activity; harmless if already on
+            self.refreshConnectionState()
+            self.flash("LinkedIn connected")
+        }
+    }
+
+    func disconnectLinkedIn() { linkedIn.disconnect(); refreshConnectionState() }
+
+    /// Result of the last LinkedIn connection test (Settings).
+    var linkedInCheck: (ok: Bool, lines: [String])?
+
+    /// Button (Settings): checks data sharing and that posts can be read and their fields recognised.
+    func testLinkedIn() {
+        run("Testing the LinkedIn connection…") {
+            self.linkedInCheck = await LinkedInPosts.diagnose(self.linkedIn)
+            self.refreshConnectionState()
+        }
+    }
+
     func refreshConnectionState() {
         salesforceConnected = salesforce.isConnected
         googleConnected = google.isConnected
+        linkedInConfigured = linkedIn.isConfigured
+        linkedInConnected = linkedIn.isConnected
         geminiConfigured = ai.isConfigured
         geminiSponsored = settings.aiProvider == .gemini && AppConfig.geminiKeyIsSponsored
     }
@@ -497,7 +607,12 @@ final class AppState {
             if let f = r.feedbackForm.flatMap(DriveStructure.id(from:)) { t.feedbackFormId = f }
             // the program's link fields are the shared truth once deployed (also when a team mate removed a link)
             if let f = r.feedbackResponses { t.feedbackResponsesId = DriveStructure.id(from: f) ?? "" }
-            if let f = r.feedbackReport { t.reportDocId = DriveStructure.id(from: f) ?? "" }
+            if let f = r.reportExternal { t.reportDocId = DriveStructure.id(from: f) ?? "" }
+            if let f = r.reportInternal { t.internalReportDocId = DriveStructure.id(from: f) ?? "" }
+            if let w = r.whatsappGroup {
+                let g = WhatsAppGroup.parse(fieldValue: w)
+                t.whatsappGroupJid = g?.jid ?? ""; t.whatsappGroupName = g?.name ?? ""
+            }
             for c in try await salesforce.childCampaigns(parentId: cid) where !t.programs.contains(where: { $0.id == c.id }) {
                 t.programs.append(LinkedProgram(id: c.id, name: c.name, purpose: "Linked"))
             }
@@ -791,40 +906,364 @@ final class AppState {
         run("Drafting the report…") {
             guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
             if !self.tour.feedbackFormId.isEmpty { try await self.refreshFeedback() }
-            let visits = self.hostVisits.filter(\.isConfirmed).sorted { ($0.visitStart ?? .distantFuture) < ($1.visitStart ?? .distantFuture) }
-                .map { (organization: $0.organization.isEmpty ? $0.name : $0.organization, date: $0.visitStart, speakers: $0.speakers) }
-            let agenda = self.tour.agenda.filter(\.publicItem).sorted { $0.start < $1.start }
-                .map { (title: $0.title, date: $0.start, location: $0.location) }
-            let facts = Feedback.Facts(tourName: self.tour.name, city: self.tour.city, start: self.tour.startDate, end: self.tour.endDate,
-                                       attendees: self.memberCount, visits: visits, agenda: agenda)
+            let (facts, note) = try await self.verifiedReportFacts()
             let summary = self.feedbackLoadedFor == self.tour.feedbackFormId ? self.feedbackSummary : nil
             let (system, prompt) = Feedback.reportPrompt(facts: facts, summary: summary)
             let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.5)
             guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
                 throw AppError("The AI did not return a usable report — please try again.")
             }
-            let html = Feedback.reportHTML(draft, summary: summary, facts: facts)
             let name = DriveStructure.reportName(program: self.tour.name)
             let previous = self.tour.reportDocId
-            let doc = try await self.google.upload(name: name, data: Data(html.utf8), mimeType: "text/html",
-                                                   parent: self.tour.driveFolderId, convertTo: "application/vnd.google-apps.document")
+            let doc = try await self.createReportDocument(
+                name: name, draft: draft, quotes: summary?.quotes ?? [],
+                sources: [], classification: Feedback.publicationBanner,   // no references in the publication report
+                color: (0.11, 0.37, 0.13), highlightsHeading: "Voices from the participants", facts: facts) {
+                Feedback.reportHTML(draft, summary: summary, facts: facts)
+            }
             guard !doc.isEmpty else { throw AppError("Google Drive did not return the report document.") }
+            self.busy = "Choosing photos…"
             if !previous.isEmpty, previous != doc {
                 try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
             }
+            let photoNote = await self.addReportPhotos(doc: doc, facts: facts, publication: true)
             self.tour.reportDocId = doc
             if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
             // link it on the program so the whole team finds it (skipped if the field is not deployed yet)
             if !self.tour.campaignId.isEmpty, self.salesforce.isConnected {
                 do {
-                    try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.feedbackReport"],
+                    try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.reportExternal"],
                                                              url: DriveStructure.docURL(doc))
-                    self.flash("Report draft created in the tour folder and linked to the program")
+                    self.flash("Report draft created in the tour folder and linked to the program" + note + photoNote)
                 } catch {
-                    self.flash("Report draft created in the tour folder (not linked in the database: \(error.localizedDescription))")
+                    self.flash("Report draft created in the tour folder (not linked in the database: \(error.localizedDescription))" + note + photoNote)
                 }
             } else {
-                self.flash("Report draft created in the tour folder")
+                self.flash("Report draft created in the tour folder" + note + photoNote)
+            }
+        }
+    }
+
+    /// `sources`: the references to list as endnotes (internal report); empty → none.
+    /// Creates a report as a copy of the report template (config `reportTemplateId`), filled with the draft;
+    /// without a template, the HTML version is uploaded as a plain Google Doc.
+    private func createReportDocument(name: String, draft: Feedback.Draft, quotes: [Feedback.Quote], sources: [Feedback.Source],
+                                      classification: String, color: (red: Double, green: Double, blue: Double),
+                                      highlightsHeading: String, facts: Feedback.Facts, html: () -> String) async throws -> String {
+        let template = AppConfig.current.reportTemplateId
+        guard !template.isEmpty else {
+            let doc = try await google.upload(name: name, data: Data(html().utf8), mimeType: "text/html",
+                                              parent: tour.driveFolderId, convertTo: "application/vnd.google-apps.document")
+            return doc
+        }
+        let doc = try await google.copyFile(template, name: name, parent: tour.driveFolderId)
+        let structure = try await google.document(doc)
+        let blocks = ReportDocument.blocks(draft, quotes: quotes, highlightsHeading: highlightsHeading,
+                                           classification: classification, templateText: InvitationLetter.plainText(structure),
+                                           sources: sources, photosMarker: true)
+        let values = ReportDocument.values(draft, quotes: quotes, classification: classification, facts: facts)
+        try await google.updateDocument(doc, requests: ReportDocument.fillRequests(document: structure, blocks: blocks, values: values,
+                                                                                   classificationColor: color,
+                                                                                   footer: ReportDocument.appFooter))
+        return doc
+    }
+
+    /// Lets the AI pick 3–5 photos from the WhatsApp photos folder and inserts the originals (full resolution) into the
+    /// report. Docs only inserts images from a public address: each chosen photo is copied, the copy shared by link
+    /// for the moment of inserting, then deleted — the originals are never shared. Never fails the report; returns a
+    /// note for the status line.
+    private func addReportPhotos(doc: String, facts: Feedback.Facts, publication: Bool) async -> String {
+        let t = tour
+        do {
+            var folder = t.whatsappPhotosFolderId
+            if folder.isEmpty, !t.driveFolderId.isEmpty {
+                let name = WhatsAppSync.photosFolderName(program: t.name)
+                folder = try await (google as any GoogleAPI).listFolder(t.driveFolderId).first { $0["name"]?.string == name }?["id"]?.string ?? ""
+            }
+            let files = folder.isEmpty ? [] : try await (google as any GoogleAPI).listFolder(folder)
+            // the pictures of the organizer's LinkedIn posts about the tour come first
+            // already saved when the posts were loaded: only the folder's pictures are listed here
+            let linkedIn = await saveLinkedInPhotos(posts: [])
+            var folderOf: [String: String] = [:]
+            for f in files { if let id = f["id"]?.string { folderOf[id] = folder } }
+            for f in linkedIn.files { if let id = f["id"]?.string { folderOf[id] = linkedIn.folder } }
+            let candidates = ReportPhotos.candidates(files: files, preferred: linkedIn.files, start: t.startDate, end: t.endDate)
+            guard !candidates.isEmpty else {
+                try? await google.updateDocument(doc, requests: ReportPhotos.removeMarkerRequests(document: try await google.document(doc)))
+                return linkedIn.note
+            }
+            // the AI looks at reduced previews
+            var images: [AIImage] = [], shown: [ReportPhotos.Candidate] = []
+            let (system, prompt, labels) = ReportPhotos.prompt(candidates: candidates, facts: facts, publication: publication)
+            for (i, c) in candidates.enumerated() {
+                guard let full = try? await google.fileContent(c.fileId), let small = ReportPhotos.preview(full) else { continue }
+                images.append(AIImage(label: labels[i], data: small)); shown.append(c)
+            }
+            let relabeled = ReportPhotos.prompt(candidates: shown, facts: facts, publication: publication)
+            images = zip(images, relabeled.labels).map { AIImage(label: $1, data: $0.data) }
+            let answer = try await ai.generate(system: system, prompt: prompt, json: true, temperature: 0.3, images: images)
+            let chosen = ReportPhotos.choices(fromJSON: answer, candidates: shown)
+            guard !chosen.isEmpty else {
+                try? await google.updateDocument(doc, requests: ReportPhotos.removeMarkerRequests(document: try await google.document(doc)))
+                return linkedIn.note + " · no photos chosen"
+            }
+            // temporary copies of the originals, shared by link only while Docs fetches them
+            var copies: [String] = []
+            defer { let ids = copies; Task { for id in ids { try? await self.google.deleteFile(id) } } }
+            var photos: [(uri: String, caption: String)] = []
+            for c in chosen {
+                let copy = try await google.copyFile(c.photo.fileId, name: "(temporary) \(c.photo.name)", parent: folderOf[c.photo.fileId] ?? folder)
+                copies.append(copy)
+                try await google.shareWithLink(copy)
+                photos.append(("https://drive.google.com/uc?export=download&id=\(copy)", c.caption))
+            }
+            try await google.updateDocument(doc, requests: ReportPhotos.insertRequests(document: try await google.document(doc), photos: photos))
+            let fromLinkedIn = chosen.filter { folderOf[$0.photo.fileId] == linkedIn.folder && !linkedIn.folder.isEmpty }.count
+            return linkedIn.note + " · \(photos.count) photos added" + (fromLinkedIn > 0 ? " (\(fromLinkedIn) from LinkedIn)" : "") + (publication ? " (check that the people shown agree before publishing)" : "")
+        } catch {
+            try? await google.updateDocument(doc, requests: ReportPhotos.removeMarkerRequests(document: (try? await google.document(doc)) ?? [:]))
+            return " · photos not added (\(error.localizedDescription))"
+        }
+    }
+
+    /// Saves the pictures of the organizer's LinkedIn posts about the tour to "<program> – LinkedIn photos" in the
+    /// tour folder (each once; LinkedIn's picture addresses expire, the saved copies don't) and returns the folder's
+    /// images. Never throws: problems end up in the note.
+    private func saveLinkedInPhotos(posts: [LinkedInPost]) async -> (folder: String, files: [JSONValue], note: String) {
+        let t = tour
+        guard !t.driveFolderId.isEmpty else { return ("", [], "") }
+        let api: any GoogleAPI = google
+        let name = ReportPhotos.linkedInFolderName(program: t.name)
+        do {
+            var folder = try await api.listFolder(t.driveFolderId).first { $0["name"]?.string == name }?["id"]?.string ?? ""
+            var existing = folder.isEmpty ? [] : try await api.listFolder(folder)
+            let plan = ReportPhotos.linkedInPlan(posts: posts, existingNames: existing.compactMap { $0["name"]?.string })
+            var saved = 0, failed = 0
+            for item in plan.prefix(30) {
+                guard let url = URL(string: item.url) else { continue }
+                do {
+                    let data: Data
+                    if let cached = linkedInPictures.data(for: item.url) { data = cached }
+                    else { data = try await HTTP.send(URLRequest(url: url), service: "LinkedIn picture") }
+                    guard data.count < 25_000_000, let type = ReportPhotos.imageType(data) else { failed += 1; continue }
+                    if folder.isEmpty { folder = try await google.createFolder(name: name, parent: t.driveFolderId) }
+                    let file = type.ext == "jpg" || type.ext == "jpeg" ? item.name : String(item.name.dropLast(3)) + type.ext
+                    _ = try await google.upload(name: file, data: data, mimeType: type.mime, parent: folder)
+                    saved += 1
+                } catch { failed += 1 }
+            }
+            if saved > 0 { existing = try await api.listFolder(folder) }
+            var note = saved > 0 ? " · \(saved) LinkedIn picture\(saved == 1 ? "" : "s") saved to Drive" : ""
+            if failed > 0 { note += " · \(failed) LinkedIn picture\(failed == 1 ? "" : "s") could not be downloaded" }
+            return (folder, existing, note)
+        } catch {
+            return ("", [], " · LinkedIn pictures not saved (\(error.localizedDescription))")
+        }
+    }
+
+    /// Public tour facts for both reports (no attendee data). Reloads the host visits from the database first, so
+    /// only visits that are Closed Won right now count (see `Feedback.reportFacts`); refuses if that can't be checked.
+    /// Adds the connected member's LinkedIn posts about the tour. `note` says what was left out and what was used.
+    private func verifiedReportFacts() async throws -> (facts: Feedback.Facts, note: String) {
+        if !tour.campaignId.isEmpty {
+            guard salesforce.isConnected else {
+                throw AppError("Connect to the database first — the report only uses Closed Won visits, which must be checked before drafting.")
+            }
+            do { hostVisits = try await salesforce.hostVisits(programId: tour.campaignId) }
+            catch { throw AppError("Could not check the visits' stages in the database: \(error.localizedDescription)") }
+        } else {
+            hostVisits = []
+        }
+        let checked = Feedback.reportFacts(tour: tour, visits: hostVisits, attendees: memberCount)
+        var facts = checked.facts
+        let excluded = checked.excluded
+        var note = excluded.isEmpty ? "" : " · left out (not Closed Won): " + excluded.joined(separator: ", ")
+        // the connected team member's own LinkedIn posts about the tour, as a first-hand source (optional)
+        if linkedIn.isConfigured {
+            if !linkedIn.isConnected {
+                note += " · LinkedIn not connected, drafted without your posts"
+            } else {
+                do {
+                    facts.posts = try await fetchTourPosts(hosts: facts.visits.map(\.organization))
+                    note += " · \(facts.posts.count) LinkedIn post\(facts.posts.count == 1 ? "" : "s") used" + linkedInMediaNote
+                } catch {
+                    note += " · LinkedIn posts not read (\(error.localizedDescription))"
+                }
+            }
+        }
+        return (facts, note)
+    }
+
+    /// What decides which LinkedIn posts belong to the selected tour — the same for the LinkedIn posts card, the
+    /// reports and Bill. Reloads the visits so only currently Closed Won hosts count; nil without a program.
+    func linkedInTourWindow() async -> LinkedInPosts.TourWindow? {
+        guard !tour.campaignId.isEmpty else { return nil }
+        if salesforce.isConnected {
+            hostVisits = (try? await salesforce.hostVisits(programId: tour.campaignId)) ?? hostVisits
+        }
+        return window(hosts: hostVisits.filter(\.isConfirmed).map { $0.organization.isEmpty ? $0.name : $0.organization })
+    }
+
+    private func window(hosts: [String]) -> LinkedInPosts.TourWindow {
+        LinkedInPosts.TourWindow(city: tour.city, start: tour.startDate, end: tour.endDate, hosts: hosts)
+    }
+
+    /// The Drive folder the loaded posts' pictures were saved to ("" until saved).
+    private(set) var linkedInPhotosFolderId = ""
+
+    /// Why the last loaded posts have no pictures, if their pictures could not be read ("" otherwise).
+    private var linkedInMediaNote = ""
+
+    /// The connected member's LinkedIn posts about this tour (see `LinkedInPosts.about`), with their pictures:
+    /// LinkedIn delivers those separately (RICH_MEDIA) and they are matched to the posts by time. Posts still load
+    /// when the pictures can't be read.
+    private func fetchTourPosts(hosts: [String]) async throws -> [LinkedInPost] {
+        let posts = await storeTourPostPictures(LinkedInPosts.about(try await LinkedInPosts.fetch(linkedIn), tour: window(hosts: hosts)))
+        tourPosts = posts; tourPostsFor = tour.campaignId
+        return posts
+    }
+
+    /// Whenever the app loads the posts about the tour (Load posts, a report, Bill), their pictures are matched to
+    /// them and saved to "<program> – LinkedIn photos" in the tour folder (each once). Only the pictures of these
+    /// posts — those that pass the tour filter — are stored; nothing else of the member's LinkedIn. Never throws:
+    /// `linkedInMediaNote` says what happened.
+    @discardableResult
+    func storeTourPostPictures(_ about: [LinkedInPost]) async -> [LinkedInPost] {
+        let posts = await cachedPictures(for: about)
+        await saveTourPostPictures(posts)
+        return posts
+    }
+
+    /// The posts with their pictures from the local cache (updated first: new pictures; everything if the last full
+    /// update is over an hour old), related by post link or time. A post's raw picture link counts only once it was
+    /// downloaded as a picture — links to web pages drop out.
+    func cachedPictures(for about: [LinkedInPost]) async -> [LinkedInPost] {
+        linkedInMediaNote = ""
+        guard !about.isEmpty else { return about }
+        let full = (linkedInPictures.lastFullRefresh ?? .distantPast) < Date().addingTimeInterval(-3_600)
+        if let r = await updateLinkedInPictures(full: full), !r.notes.isEmpty {
+            linkedInMediaNote = " · LinkedIn pictures partly read (" + r.notes.joined(separator: "; ") + ")"
+        }
+        return linkedInPictures.attach(to: about.map { var p = $0; p.mediaUrls = []; return p })
+    }
+
+    /// Saves the posts' (cached) pictures to "<program> – LinkedIn photos" in the tour folder, each once.
+    func saveTourPostPictures(_ posts: [LinkedInPost]) async {
+        linkedInPhotosFolderId = ""
+        guard !posts.isEmpty else { return }
+        let pictures = posts.reduce(0) { $0 + $1.mediaUrls.count }
+        if pictures == 0 {
+            let newest = linkedInPictures.pictures.compactMap(\.date).max()
+                .map { " ends \($0.formatted(date: .abbreviated, time: .omitted))" } ?? " is still empty"
+            linkedInMediaNote += " · no pictures: none matches these posts (the local picture cache\(newest))"
+        } else if tour.driveFolderId.isEmpty {
+            linkedInMediaNote += " · create the tour folder in Drive to save their \(pictures) pictures"
+        } else {
+            let saved = await saveLinkedInPhotos(posts: posts)
+            linkedInPhotosFolderId = saved.folder
+            linkedInMediaNote += saved.note.isEmpty ? " · \(pictures) pictures, all already in Drive" : saved.note
+        }
+    }
+
+    // MARK: Tour data for Bill
+
+    /// The selected tour's calendar and dates (Bill's calendar_events); nil without a program.
+    func billCalendar() -> (calendarId: String, start: Date, end: Date)? {
+        tour.campaignId.isEmpty ? nil : (tour.googleCalendarId, tour.startDate, tour.endDate)
+    }
+
+    /// The team chat space from Settings (Bill's chat tools); nil if none is set up.
+    func billChatSpace() -> String? {
+        let s = settings.google.effectiveChatSpace
+        return s.isEmpty ? nil : s
+    }
+
+    /// The selected tour's agenda as the app keeps it (Bill's tour_agenda); nil without a program.
+    func billAgenda() -> (programId: String, items: [AgendaItem])? {
+        tour.campaignId.isEmpty ? nil : (tour.campaignId, tour.agenda)
+    }
+
+    /// Saves an agenda entry Bill changed (after the user approved it); the calendars follow as for any edit.
+    func billSaveAgenda(_ item: AgendaItem) throws {
+        guard !tour.campaignId.isEmpty else { throw AppError("No program is selected.") }
+        guard item.opportunityId == nil else { throw AppError("Host visit entries follow Salesforce.") }
+        touchAgenda(item)
+    }
+
+    /// The feedback form's results, freshly loaded (Bill's tour_feedback); nil if the tour has no form.
+    func billFeedback() async throws -> Feedback.Summary? {
+        guard !tour.feedbackFormId.isEmpty else { return nil }
+        try await refreshFeedback()
+        return feedbackSummary
+    }
+
+    /// Bill's linkedin_save_tour_pictures (after the user approved): loads the tour's posts, which saves their
+    /// pictures to the tour folder; returns what happened and the folder's address.
+    func billSaveLinkedInPictures() async throws -> (note: String, folderURL: String?) {
+        guard !tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
+        guard let w = await linkedInTourWindow() else { throw AppError("Select the tour's program first.") }
+        _ = try await fetchTourPosts(hosts: w.hosts)
+        return (linkedInMediaNote, linkedInPhotosFolderId.isEmpty ? nil : DriveStructure.folderURL(linkedInPhotosFolderId))
+    }
+
+    /// Button (Tour days): loads the LinkedIn posts about the tour, listed per day with links to the posts.
+    func loadTourPosts() {
+        run("Reading your LinkedIn posts…") {
+            guard self.linkedIn.isConfigured, self.linkedIn.isConnected else {
+                throw AppError("Connect LinkedIn in Settings first.")
+            }
+            guard let w = await self.linkedInTourWindow() else { throw AppError("Select the tour's program first.") }
+            self.busy = "Reading your LinkedIn posts and saving their pictures…"
+            let posts = try await self.fetchTourPosts(hosts: w.hosts)
+            guard !posts.isEmpty else { self.flash("No LinkedIn posts about this tour found"); return }
+            let note = self.linkedInMediaNote
+            self.flash("\(posts.count) LinkedIn posts about this tour" + note)
+        }
+    }
+
+    /// Drafts the INTERNAL report for the organizing team from all form input (answers anonymous, only the
+    /// publishable quotes named) and saves it as a Google Doc in the tour folder. Not linked on the program.
+    func draftInternalReport() {
+        run("Drafting the internal report…") {
+            guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
+            guard !self.tour.feedbackFormId.isEmpty else { throw AppError("The internal report needs the tour's feedback form.") }
+            try await self.refreshFeedback()
+            guard let summary = self.feedbackSummary, summary.responseCount > 0 else {
+                throw AppError("The feedback form has no responses yet.")
+            }
+            let (facts, note) = try await self.verifiedReportFacts()
+            let (system, prompt) = Feedback.internalReportPrompt(facts: facts, summary: summary)
+            let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.4)
+            guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
+                throw AppError("The AI did not return a usable report — please try again.")
+            }
+            let name = DriveStructure.internalReportName(program: self.tour.name)
+            let previous = self.tour.internalReportDocId
+            let doc = try await self.createReportDocument(
+                name: name, draft: draft, quotes: summary.quotes + summary.answers,
+                sources: Feedback.sources(facts: facts, summary: summary, answers: true), classification: Feedback.internalBanner,
+                color: (0.72, 0.11, 0.11), highlightsHeading: "Selected voices", facts: facts) {
+                Feedback.internalReportHTML(draft, summary: summary, facts: facts)
+            }
+            guard !doc.isEmpty else { throw AppError("Google Drive did not return the report document.") }
+            self.busy = "Choosing photos…"
+            if !previous.isEmpty, previous != doc {
+                try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
+            }
+            let photoNote = await self.addReportPhotos(doc: doc, facts: facts, publication: false)
+            self.tour.internalReportDocId = doc
+            if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
+            // link it on the program (Report_Internal__c) so the team finds it; skipped if the field is not deployed yet
+            if !self.tour.campaignId.isEmpty, self.salesforce.isConnected {
+                do {
+                    try await self.salesforce.setProgramLink(programId: self.tour.campaignId, field: SFMap["program.reportInternal"],
+                                                             url: DriveStructure.docURL(doc))
+                    self.flash("Internal report created in the tour folder and linked to the program — not for publication" + note + photoNote)
+                } catch {
+                    self.flash("Internal report created in the tour folder — not for publication (not linked in the database: \(error.localizedDescription))" + note + photoNote)
+                }
+            } else {
+                self.flash("Internal report created in the tour folder — not for publication" + note + photoNote)
             }
         }
     }
@@ -839,6 +1278,7 @@ final class AppState {
         case .feedbackForm: return tour.feedbackFormId
         case .feedbackResponses: return tour.feedbackResponsesId
         case .report: return tour.reportDocId
+        case .internalReport: return tour.internalReportDocId
         }
     }
 
@@ -854,6 +1294,7 @@ final class AppState {
                 self.feedbackForm = nil; self.feedbackSummary = nil; self.feedbackLoadedFor = ""
             case .feedbackResponses: self.tour.feedbackResponsesId = file?.id ?? ""
             case .report: self.tour.reportDocId = file?.id ?? ""
+            case .internalReport: self.tour.internalReportDocId = file?.id ?? ""
             }
             self.flash(file.map { "“\($0.name)” linked to the program" } ?? "\(kind.title) unlinked")
         }

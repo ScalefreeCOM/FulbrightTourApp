@@ -204,6 +204,7 @@ final class RemoteControl {
         case "createFeedbackForm": state.createFeedbackForm()
         case "loadFeedback": state.loadFeedback()
         case "draftReport": state.draftReport()
+        case "draftInternalReport": state.draftInternalReport()
         case "fillFeedbackForm": state.updateFeedbackFormFromTour()
         case "createThankYouCampaign": state.createFollowUpCampaign(.thankYou)
         case "createSurveyCampaign": state.createFollowUpCampaign(.survey)
@@ -224,7 +225,7 @@ final class RemoteControl {
     static let longRunning: Set<String> = ["selectProgram", "refresh", "loadPrograms", "reconnectSalesforce", "scanInbox",
                                            "syncAgenda", "addVisitsToAgenda", "generateAgendaSlides", "createDriveFolder",
                                            "createChecklist", "loadMembers", "loadHostVisits", "createFeedbackForm",
-                                           "loadFeedback", "draftReport", "fillFeedbackForm",
+                                           "loadFeedback", "draftReport", "draftInternalReport", "fillFeedbackForm",
                                            "createThankYouCampaign", "createSurveyCampaign"]
 
     static func screen(_ s: String?) -> SidebarItem? {
@@ -242,6 +243,7 @@ final class RemoteControl {
         case .overview: return "overview"
         case .agenda: return "agenda"
         case .inbox: return "inbox"
+        case .bill: return "bill"
         case .settings: return "settings"
         case .phase(let p): return "phase\(p.rawValue)"
         }
@@ -254,7 +256,7 @@ final class RemoteControl {
         struct Program: Encodable { let id: String; let name: String }
         struct TourInfo: Encodable {
             let campaignId: String; let name: String; let city: String; let start: Date; let end: Date; let daysUntilStart: Int
-            let folderURL: String?; let agendaURL: String?; let feedbackFormURL: String?; let responsesURL: String?; let reportURL: String?
+            let folderURL: String?; let agendaURL: String?; let feedbackFormURL: String?; let responsesURL: String?; let reportURL: String?; let internalReportURL: String?
         }
         struct Metric: Encodable { let label: String; let value: String; let alert: Bool }
         struct TaskRow: Encodable { let id: String; let title: String; let done: Bool; let due: Date; let overdue: Bool; let owner: String?; let notes: String }
@@ -330,7 +332,8 @@ final class RemoteControl {
                         agendaURL: t.agendaDocId.isEmpty ? nil : DriveStructure.slidesURL(t.agendaDocId),
                         feedbackFormURL: t.feedbackFormId.isEmpty ? nil : DriveStructure.formEditURL(t.feedbackFormId),
                         responsesURL: t.feedbackResponsesId.isEmpty ? nil : DriveStructure.sheetURL(t.feedbackResponsesId),
-                        reportURL: t.reportDocId.isEmpty ? nil : DriveStructure.docURL(t.reportDocId)),
+                        reportURL: t.reportDocId.isEmpty ? nil : DriveStructure.docURL(t.reportDocId),
+                        internalReportURL: t.internalReportDocId.isEmpty ? nil : DriveStructure.docURL(t.internalReportDocId)),
             metrics: metrics,
             phases: phases,
             agenda: t.agenda.filter { $0.end >= today }.sorted { $0.start < $1.start }.prefix(30)

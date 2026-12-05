@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Bill — the Study Tours assistant</title>
+  <desc>Stylized portrait of an elderly statesman in a dark suit, a nod to Senator J. William Fulbright.</desc>
+  <defs>
+    <clipPath id="circle"><circle cx="256" cy="256" r="256"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0077C8"/>
+      <stop offset="1" stop-color="#003DA5"/>
+    </linearGradient>
+    <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F3D3BC"/>
+      <stop offset="1" stop-color="#E2B596"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F4F5F6"/>
+      <stop offset="1" stop-color="#BFC3C7"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#circle)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+
+    <!-- suit -->
+    <path d="M70 512 C 82 420, 150 382, 256 372 C 362 382, 430 420, 442 512 Z" fill="#1E2A3A"/>
+    <!-- shirt -->
+    <path d="M206 372 L 256 452 L 306 372 Z" fill="#FFFFFF"/>
+    <!-- tie -->
+    <path d="M244 386 L 268 386 L 274 404 L 264 414 L 278 500 L 256 512 L 234 500 L 248 414 L 238 404 Z" fill="#B31942"/>
+    <path d="M248 414 L 264 414 L 270 440 L 242 440 Z" fill="#8E1434" opacity="0.6"/>
+    <!-- lapels -->
+    <path d="M196 372 L 256 470 L 222 512 L 160 410 Z" fill="#26364A"/>
+    <path d="M316 372 L 256 470 L 290 512 L 352 410 Z" fill="#26364A"/>
+
+    <!-- neck -->
+    <path d="M222 318 L 222 382 Q 256 400 290 382 L 290 318 Z" fill="#DDAF90"/>
+
+    <!-- ears -->
+    <ellipse cx="164" cy="236" rx="20" ry="34" fill="#E5B999"/>
+    <ellipse cx="348" cy="236" rx="20" ry="34" fill="#E5B999"/>
+    <ellipse cx="166" cy="238" rx="9" ry="20" fill="#D49E7E"/>
+    <ellipse cx="346" cy="238" rx="9" ry="20" fill="#D49E7E"/>
+
+    <!-- head: long face, high forehead -->
+    <path d="M256 96 C 318 96, 346 140, 346 206 C 346 270, 330 318, 300 340 C 284 352, 270 356, 256 356 C 242 356, 228 352, 212 340 C 182 318, 166 270, 166 206 C 166 140, 194 96, 256 96 Z" fill="url(#skin)"/>
+
+    <!-- receding silver hair, combed back -->
+    <path d="M166 214 C 158 150, 180 104, 226 90 C 250 82, 290 84, 316 98 C 344 114, 356 150, 348 214 C 342 180, 336 160, 322 146 C 316 130, 300 118, 280 116 C 300 124, 306 134, 306 142 C 286 128, 256 124, 232 128 C 210 132, 196 144, 190 160 C 180 172, 172 190, 166 214 Z" fill="url(#hair)"/>
+    <path d="M200 120 C 230 104, 280 102, 318 120" stroke="#A9AEB4" stroke-width="3" fill="none" opacity="0.7"/>
+    <path d="M190 140 C 220 120, 290 118, 330 142" stroke="#A9AEB4" stroke-width="3" fill="none" opacity="0.6"/>
+
+    <!-- forehead lines -->
+    <path d="M222 162 Q 256 154 290 162" stroke="#C99A7C" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <path d="M228 174 Q 256 168 284 174" stroke="#C99A7C" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+    <!-- brows -->
+    <path d="M200 198 Q 220 186 242 196" stroke="#9EA3A8" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <path d="M270 196 Q 292 186 312 198" stroke="#9EA3A8" stroke-width="7" fill="none" stroke-linecap="round"/>
+
+    <!-- eyes -->
+    <path d="M206 218 Q 222 208 238 218 Q 222 226 206 218 Z" fill="#FFFFFF"/>
+    <path d="M274 218 Q 290 208 306 218 Q 290 226 274 218 Z" fill="#FFFFFF"/>
+    <circle cx="222" cy="217" r="6" fill="#3B4A5A"/>
+    <circle cx="290" cy="217" r="6" fill="#3B4A5A"/>
+    <circle cx="224" cy="215" r="1.8" fill="#FFFFFF"/>
+    <circle cx="292" cy="215" r="1.8" fill="#FFFFFF"/>
+    <path d="M206 228 Q 222 234 238 228" stroke="#C99A7C" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M274 228 Q 290 234 306 228" stroke="#C99A7C" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+    <!-- nose -->
+    <path d="M256 214 C 254 240, 250 260, 244 272 Q 256 282 268 272" stroke="#C08E70" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- smile lines and gentle smile -->
+    <path d="M222 274 Q 214 296 222 318" stroke="#C99A7C" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <path d="M290 274 Q 298 296 290 318" stroke="#C99A7C" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <path d="M232 300 Q 256 316 280 300" stroke="#9C5B4A" stroke-width="4" fill="none" stroke-linecap="round"/>
+  </g>
+
+  <circle cx="256" cy="256" r="252" fill="none" stroke="#FFFFFF" stroke-width="8" opacity="0.9"/>
+</svg>

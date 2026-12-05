@@ -40,7 +40,9 @@ enum F {
     static var kb: String { SFMap["program.knowledgeBase"] }
     static var feedbackForm: String { SFMap["program.feedbackForm"] }
     static var feedbackResponses: String { SFMap["program.feedbackResponses"] }
-    static var feedbackReport: String { SFMap["program.feedbackReport"] }
+    static var reportExternal: String { SFMap["program.reportExternal"] }
+    static var reportInternal: String { SFMap["program.reportInternal"] }
+    static var whatsappGroup: String { SFMap["program.whatsappGroup"] }
     static var programType: String { SFMap["program.type"] }
     static var studyTourType: String { SFMap["program.studyTourTypeValue"] }
     static var followUpType: String { SFMap["program.followUpTypeValue"] }
@@ -134,7 +136,7 @@ public final class SalesforceClient: @unchecked Sendable {
         } catch let e as APIError where e.body.contains("invalid_grant") {
             // Sign-in expired or was revoked (refresh-token policy, password change, admin): sign out cleanly.
             disconnect()
-            throw AppError("Your Salesforce sign-in has expired. Open Settings → Connections and click Connect… again.")
+            throw AppError("Your Salesforce sign-in has expired. Open Settings → Salesforce and click Connect… again.")
         }
     }
 
@@ -255,7 +257,10 @@ public final class SalesforceClient: @unchecked Sendable {
         public var agenda: String?
         public var feedbackForm: String? = nil
         public var feedbackResponses: String? = nil
-        public var feedbackReport: String? = nil
+        public var reportExternal: String? = nil
+        public var reportInternal: String? = nil
+        /// "" = field deployed but empty; nil = field not deployed.
+        public var whatsappGroup: String? = nil
     }
 
     /// Custom schema the app relies on — derived from the Salesforce mapping.
@@ -393,7 +398,7 @@ public final class SalesforceClient: @unchecked Sendable {
 
     public func loadProgram(_ id: String) async throws -> ProgramRecord {
         let available = try await fieldNames(of: "Campaign")
-        let optional = [F.city, F.folder, F.agenda, F.feedbackForm, F.feedbackResponses, F.feedbackReport].filter(available.contains)
+        let optional = [F.city, F.folder, F.agenda, F.feedbackForm, F.feedbackResponses, F.reportExternal, F.reportInternal, F.whatsappGroup].filter(available.contains)
         let rows = try await query("SELECT \((["Id", "Name", "StartDate", "EndDate"] + optional).joined(separator: ", ")) FROM Campaign WHERE Id = '\(Self.esc(id))' LIMIT 1")
         guard let r = rows.first else { throw AppError("Program \(id) not found in the database") }
         func v(_ k: String) -> String? { (r[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
@@ -404,7 +409,9 @@ public final class SalesforceClient: @unchecked Sendable {
                              folder: v(F.folder), agenda: v(F.agenda), feedbackForm: v(F.feedbackForm),
                              // "" = field deployed but empty (a team mate removed the link)
                              feedbackResponses: available.contains(F.feedbackResponses) ? (r[F.feedbackResponses] as? String ?? "") : nil,
-                             feedbackReport: available.contains(F.feedbackReport) ? (r[F.feedbackReport] as? String ?? "") : nil)
+                             reportExternal: available.contains(F.reportExternal) ? (r[F.reportExternal] as? String ?? "") : nil,
+                             reportInternal: available.contains(F.reportInternal) ? (r[F.reportInternal] as? String ?? "") : nil,
+                             whatsappGroup: available.contains(F.whatsappGroup) ? (r[F.whatsappGroup] as? String ?? "") : nil)
     }
 
     /// Name, dates and city of the program.
@@ -550,53 +557,16 @@ public final class SalesforceClient: @unchecked Sendable {
             try? await call("PATCH", "/sobjects/CampaignMemberStatus/\(rid)", body: ["IsDefault": true])
         }
 
-        // host visits, including declined ones
-        let (oppCreatable, oppCheckboxes) = try await creatableFieldsAndCheckboxes(of: "Opportunity")
-        let oppReadable = try await fieldNames(of: "Opportunity")
-        let oppSelect = Set(["Id", "Name", "StageName", "CloseDate", "Description"]).union(oppCreatable.intersection(oppReadable)).sorted()
-        let opps = try await query("SELECT \(oppSelect.joined(separator: ", ")) FROM Opportunity WHERE CampaignId = '\(sid)' ORDER BY Name")
-        let shift = ProgramCopy.shiftDays(from: (source["StartDate"] as? String).flatMap(Self.dayFormatter.date(from:)) ?? start, to: start)
-        var newIdFor: [String: String] = [:]
-        for start in stride(from: 0, to: opps.count, by: 200) {
-            let chunk = Array(opps[start..<min(start + 200, opps.count)])
-            let records: [[String: Any]] = chunk.map {
-                var f = ProgramCopy.opportunityFields(source: $0, creatable: oppCreatable, checkboxes: oppCheckboxes, programId: result.programId,
-                                                      oldProgramName: oldName, newProgramName: newName, shiftDays: shift, fallbackClose: end)
-                f["attributes"] = ["type": "Opportunity"]
-                return f
-            }
-            let resp = try await call("POST", "/composite/sobjects", body: ["allOrNone": false, "records": records]) as? [[String: Any]] ?? []
-            for (i, r) in resp.enumerated() where i < chunk.count {
-                if r["success"] as? Bool == true, let nid = r["id"] as? String, let oid = chunk[i]["Id"] as? String {
-                    newIdFor[oid] = nid; result.visits += 1
-                } else {
-                    let msg = ((r["errors"] as? [[String: Any]])?.first?["message"] as? String) ?? "failed"
-                    result.failed.append("\(chunk[i]["Name"] as? String ?? "Visit"): \(msg)")
-                }
-            }
-        }
-
-        // the people of each visit
-        if !newIdFor.isEmpty {
-            let list = newIdFor.keys.sorted().map { "'\(Self.esc($0))'" }.joined(separator: ",")
-            let roles = try await query("SELECT OpportunityId, ContactId, Role, IsPrimary FROM OpportunityContactRole WHERE OpportunityId IN (\(list))")
-            for start in stride(from: 0, to: roles.count, by: 200) {
-                let chunk = Array(roles[start..<min(start + 200, roles.count)])
-                let records: [[String: Any]] = chunk.compactMap { r in
-                    guard let o = r["OpportunityId"] as? String, let n = newIdFor[o], let c = r["ContactId"] as? String else { return nil }
-                    var f: [String: Any] = ["attributes": ["type": "OpportunityContactRole"], "OpportunityId": n, "ContactId": c,
-                                            "IsPrimary": r["IsPrimary"] as? Bool ?? false]
-                    if let role = r["Role"] as? String, !role.isEmpty { f["Role"] = role }
-                    return f
-                }
-                guard !records.isEmpty else { continue }
-                let resp = try await call("POST", "/composite/sobjects", body: ["allOrNone": false, "records": records]) as? [[String: Any]] ?? []
-                for r in resp {
-                    if r["success"] as? Bool == true { result.contactRoles += 1 }
-                    else { result.failed.append("Contact role: " + (((r["errors"] as? [[String: Any]])?.first?["message"] as? String) ?? "failed")) }
-                }
-            }
-        }
+        // host visits, including declined ones, with their contact roles
+        let visits = try await HostVisitCopy.prepare(
+            api: self,
+            source: .init(id: sourceId, name: oldName, start: (source["StartDate"] as? String).flatMap(Self.dayFormatter.date(from:))),
+            target: .init(id: result.programId, name: newName, start: start),
+            fallbackClose: end)
+        let copied = try await HostVisitCopy.execute(visits, api: self)
+        result.visits = copied.visits.count
+        result.contactRoles = copied.contactRoles
+        result.failed += copied.failed
         describeCache = [:]
         return result
     }

@@ -42,24 +42,24 @@ struct AgendaView: View {
                                 Image(systemName: icon(item.kind)).foregroundStyle(Theme.skyOnDark)
                                 VStack(alignment: .leading) {
                                     Text(item.title).bold()
-                                    if !item.location.isEmpty { Text(item.location).font(.caption).foregroundStyle(.secondary) }
-                                    if !item.details.isEmpty { Text(item.details).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                                    if !item.location.isEmpty { Text(item.location).font(.caption).foregroundStyle(Theme.textSecondary) }
+                                    if !item.details.isEmpty { Text(item.details).font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(2) }
                                 }
                                 Spacer()
                                 if item.tentative == true { Text("tentative").font(.caption2).padding(3).background(.orange.opacity(0.25), in: Capsule())
                                     .help("The visit is not confirmed yet — tentative in Google Calendar") }
-                                if item.opportunityId != nil { Image(systemName: "link").font(.caption).foregroundStyle(.secondary)
+                                if item.opportunityId != nil { Image(systemName: "link").font(.caption).foregroundStyle(Theme.textSecondary)
                                     .help("Comes from a host visit in the database: changes there are taken over, time and place edited here are written back") }
                                 if !item.publicItem { Text("internal").font(.caption2).padding(3).background(.quaternary, in: Capsule()) }
                                 syncBadge(item.salesforceEventId != nil, "SF")
                                 syncBadge(item.googleEventId != nil, "G")
-                                if item.needsSync { Image(systemName: "circle.dotted").foregroundStyle(.orange).help("Not yet synced") }
+                                if item.needsSync { Image(systemName: "circle.dotted").foregroundStyle(Theme.warnOnDark).help("Not yet synced") }
                                 Button("Edit") { editing = item }
                             }
                         }
                     }
                 }
-                if tour.agenda.isEmpty { Card { Text("No agenda items yet. Add host visits, meals, the city tour and team meetings.").foregroundStyle(.secondary) } }
+                if tour.agenda.isEmpty { Card { Text("No agenda items yet. Add host visits, meals, the city tour and team meetings.").foregroundStyle(Theme.textSecondary) } }
             }
             .padding(.bottom, 60)
         }
@@ -156,20 +156,20 @@ struct InboxView: View {
                 .padding(10)
                 List(items, selection: $state.inboxSelection) { item in
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: item.important ? "star.fill" : "circle").foregroundStyle(item.important ? Theme.alertOnDark : .secondary).font(.caption)
+                        Image(systemName: item.important ? "star.fill" : "circle").foregroundStyle(item.important ? Theme.alertOnDark : Theme.textSecondary).font(.caption)
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
                                 if item.identity.record?.vip == true { VIPBadge() }
                                 Text(item.message.fromName).bold().lineLimit(1)
                                 Spacer()
-                                Text(item.message.date.formatted(date: .abbreviated, time: .omitted)).font(.caption2).foregroundStyle(.secondary)
+                                Text(item.message.date.formatted(date: .abbreviated, time: .omitted)).font(.caption2).foregroundStyle(Theme.textSecondary)
                             }
                             Text(item.message.subject).lineLimit(1)
                             HStack(spacing: 6) {
-                                tag(item.identity.kind.rawValue, item.identity.kind == .official ? Theme.usRed : item.identity.kind == .attendee ? Theme.fbMid : .gray)
-                                if item.proposal != nil { tag("New?", .orange) }
-                                if item.answered { tag("Answered", .green) }
-                                if item.logged { tag("Logged", .gray) }
+                                tag(item.identity.kind.rawValue, item.identity.kind == .official ? Theme.usRed : item.identity.kind == .attendee ? Theme.fbMid : Theme.slate)
+                                if item.proposal != nil { tag("New?", Theme.warnFill) }
+                                if item.answered { tag("Answered", Theme.okFill) }
+                                if item.logged { tag("Logged", Theme.slate) }
                             }
                         }
                     }
@@ -227,7 +227,7 @@ struct MessageDetail: View {
                             .help("No action needed: archive in Gmail and remove from the list (nothing is logged)")
                             .keyboardShortcut("e", modifiers: .command)
                     }
-                    Text("\(item.message.from) · \(item.message.date.formatted())").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text("\(item.message.from) · \(item.message.date.formatted())").font(.caption).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                     HStack {
                         Text("Sender: \(item.identity.kind.rawValue) (\(item.identity.source))").font(.caption)
                         if let r = item.identity.record, let u = state.salesforce.recordURL(r.id) { Link("Open in the database", destination: u).font(.caption) }
@@ -236,7 +236,7 @@ struct MessageDetail: View {
                 if let t = item.triage {
                     Card(title: "Assessment") {
                         Text("\(t.relatedToTour ? "Study tour" : "Not tour-related") · importance \(t.importance) · \(t.topic)")
-                        Text(t.reason).font(.caption).foregroundStyle(.secondary)
+                        Text(t.reason).font(.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }
                 if item.identity.kind == .official {
@@ -270,7 +270,7 @@ struct MessageDetail: View {
                     Text(parts.new.isEmpty ? parts.quoted : parts.new).textSelection(.enabled)
                     if !parts.new.isEmpty && !parts.quoted.isEmpty {
                         DisclosureGroup(isExpanded: $showQuoted) {
-                            Text(parts.quoted).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(parts.quoted).font(.callout).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         } label: {
                             Text(showQuoted ? "Hide earlier messages" : "Show earlier messages").font(.caption)
@@ -307,18 +307,18 @@ struct CCRow: View {
     }
 
     private var label: some View {
-        Text("CC").font(.caption.bold()).foregroundStyle(.secondary).frame(width: 22, alignment: .leading)
+        Text("CC").font(.caption.bold()).foregroundStyle(Theme.textSecondary).frame(width: 22, alignment: .leading)
     }
 
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
-                if cc.isEmpty { Text("nobody").font(.caption).foregroundStyle(.tertiary) }
+                if cc.isEmpty { Text("nobody").font(.caption).foregroundStyle(Theme.textTertiary) }
                 ForEach(cc, id: \.self) { a in
                     HStack(spacing: 3) {
                         Text(name(for: a)).font(.caption).lineLimit(1)
                         Button { state.setReplyCC(itemId, cc.filter { $0 != a }) } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(.secondary).help("Remove \(a)")
+                            .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help("Remove \(a)")
                     }
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(.quaternary, in: Capsule())
@@ -378,7 +378,7 @@ struct ReplyPanel: View {
                     Label(item.answered ? "Replied" : "Reply", systemImage: item.answered ? "checkmark.circle.fill" : "arrowshape.turn.up.left")
                         .font(.headline)
                     Text(item.draft == nil ? "Drafted by \(state.ai.name) — sent only when you click Send" : item.status)
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                        .font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.tail)
                         .layoutPriority(-1)
                     Spacer()
                     Button { withAnimation { expanded.toggle() } } label: { Image(systemName: expanded ? "chevron.down" : "chevron.up") }
@@ -394,7 +394,7 @@ struct ReplyPanel: View {
                     } else {
                         if let missing = item.draft?.missingInfo, !missing.isEmpty {
                             Label("Missing: " + missing.joined(separator: "; "), systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.orange).font(.callout)
+                                .foregroundStyle(Theme.warnOnDark).font(.callout)
                                 .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -402,10 +402,10 @@ struct ReplyPanel: View {
                             .font(.body).frame(height: 170)
                             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
                         if item.identity.record == nil {
-                            Text("Add the sender to the database first, so the email is logged.").font(.caption).foregroundStyle(.secondary)
+                            Text("Add the sender to the database first, so the email is logged.").font(.caption).foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         } else if item.draftBody.contains("[CHECK") {
-                            Text("Replace the [CHECK …] parts before sending.").font(.caption).foregroundStyle(.orange)
+                            Text("Replace the [CHECK …] parts before sending.").font(.caption).foregroundStyle(Theme.warnOnDark)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         HStack {
@@ -437,7 +437,7 @@ struct ProposalSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Add to the database").font(.title2.bold())
             Text("\(proposal.email) is not in the database yet. Check the details, then create the record.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
             Picker("Type", selection: $proposal.kind) {
                 Text("Member — attendee").tag(RecordProposal.Kind.lead)
                 Text("Contact + organization — official/assistant").tag(RecordProposal.Kind.contact)
@@ -457,20 +457,20 @@ struct ProposalSheet: View {
                     HStack(spacing: 6) { VIPBadge(); Text("VIP — holds an official role or is the person the group visits (not an assistant)") }
                 }
                 Text(proposal.existingAccount.map { "Will be added to the existing organization “\($0.name)”." } ?? "A new organization “\(proposal.organization)” will be created.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(Theme.textSecondary)
             } else {
-                Text("The member is added to the selected program.").font(.callout).foregroundStyle(.secondary)
+                Text("The member is added to the selected program.").font(.callout).foregroundStyle(Theme.textSecondary)
             }
             if !proposal.possibleDuplicates.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("Same name already exists — check before creating:", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Label("Same name already exists — check before creating:", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warnOnDark)
                     ForEach(proposal.possibleDuplicates) { d in
                         HStack { Text("\(d.kind.displayName.capitalized): \(d.name) <\(d.email)>"); if let u = state.salesforce.recordURL(d.id) { Link("Open", destination: u) } }.font(.caption)
                     }
                 }
             }
             Text("Right before creating, the app checks the database again by email, so no duplicates are written.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             HStack {
                 Button("Don't add") {
                     if let i = state.inbox.firstIndex(where: { $0.id == itemId }) { state.inbox[i].proposal = nil }
@@ -521,12 +521,12 @@ struct CalendarGuestsCard: View {
                     .disabled(!state.googleConnected)
             }
             Text("Every agenda entry is kept in the database (Event on the visit or program) and in this Google Calendar — automatically a few seconds after each change. Visits with a time come from the database; unconfirmed ones are tentative, declined ones are removed.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             Text("Invited to every Google Calendar entry (team mates only — the officials of the visits are never invited):").font(.callout.bold())
             ForEach(state.users, id: \.id) { u in
                 Toggle(isOn: Binding(get: { guests.contains { $0.caseInsensitiveCompare(u.email) == .orderedSame } },
                                      set: { on in setGuest(u.email, on) })) {
-                    Text(u.name) + Text("  \(u.email)").foregroundStyle(.secondary)
+                    Text(u.name) + Text("  \(u.email)").foregroundStyle(Theme.textSecondary)
                 }
             }
             ForEach(guests.filter { g in !state.users.contains { $0.email.caseInsensitiveCompare(g) == .orderedSame } }, id: \.self) { g in

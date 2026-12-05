@@ -116,7 +116,8 @@ public enum Feedback {
         let consent = choiceConsent ?? (publishQuote == nil ? form.questions.first(where: matches) : nil)
         let personal = ["mail", "phone", "telefon", "organi", "company", "institution", "firma", "position", "job"]
         let name = form.questions.first { q in
-            guard q.id != consent?.id, q.kind == .text else { return false }
+            // the quote question ("… publish with your name?") mentions a name but is not the name question
+            guard q.id != consent?.id, q.id != publishQuote?.id, q.kind == .text else { return false }
             let t = q.title.lowercased()
             return t.range(of: #"\bname\b"#, options: .regularExpression) != nil && !personal.contains { t.contains($0) }
         }
@@ -191,6 +192,9 @@ public enum Feedback {
         public var quotes: [Quote]
         public var consented: Int        // respondents who allow quotes (named or anonymous)
         public var named: Int
+        /// Every free-text answer of every respondent, without names ("A1", "A2" …) — for the internal report only.
+        /// Excludes the name, consent and personal-data questions and the publishable-quote question (those are `quotes`).
+        public var answers: [Quote] = []
     }
 
     /// Minimum length for an answer to be offered as a quote (short answers like "Berlin" are not quotes).
@@ -255,8 +259,22 @@ public enum Feedback {
                 }
             }
         }
+        // all free-text answers, anonymous, grouped by question in form order (internal report)
+        let personal = ["mail", "phone", "telefon", "organi", "company", "institution", "firma", "position", "job"]
+        var answers: [Quote] = []
+        for q in form.questions where q.kind == .text || q.kind == .paragraph {
+            guard q.id != roles.consent?.id, q.id != roles.name?.id, q.id != roles.publishQuote?.id else { continue }
+            let t = q.title.lowercased()
+            guard !personal.contains(where: t.contains), t.range(of: #"\bname\b"#, options: .regularExpression) == nil else { continue }
+            for r in responses {
+                for v in r[q.id] ?? [] where !isNoQuote(v) {
+                    answers.append(Quote(id: "A\(answers.count + 1)", text: v.trimmingCharacters(in: .whitespacesAndNewlines),
+                                         attribution: nil, question: q.title))
+                }
+            }
+        }
         return Summary(responseCount: responses.count, roles: roles, ratings: ratings, choices: choices,
-                       quotes: quotes, consented: consented, named: named)
+                       quotes: quotes, consented: consented, named: named, answers: answers)
     }
 
     // MARK: Report
@@ -270,11 +288,38 @@ public enum Feedback {
         public var attendees: Int?
         public var visits: [(organization: String, date: Date?, speakers: [String])]
         public var agenda: [(title: String, date: Date, location: String)]
+        /// The organizer's own LinkedIn posts about the tour (see `LinkedInPosts.about`).
+        public var posts: [LinkedInPost] = []
         public init(tourName: String, city: String, start: Date, end: Date, attendees: Int?,
                     visits: [(organization: String, date: Date?, speakers: [String])], agenda: [(title: String, date: Date, location: String)]) {
             self.tourName = tourName; self.city = city; self.start = start; self.end = end; self.attendees = attendees
             self.visits = visits; self.agenda = agenda
         }
+    }
+
+    /// The report's tour facts. Only Closed Won host visits (Opportunities) count: the visit list holds just those,
+    /// and the agenda drops every entry linked to another visit, every tentative entry and visit entries that are
+    /// not linked to an Opportunity (they cannot be checked). `excluded` names the agenda entries left out.
+    /// `visits` should be freshly loaded from the database.
+    public static func reportFacts(tour: Tour, visits: [HostVisit], attendees: Int?) -> (facts: Facts, excluded: [String]) {
+        let won = visits.filter(\.isConfirmed).sorted { ($0.visitStart ?? .distantFuture) < ($1.visitStart ?? .distantFuture) }
+        let wonIds = Set(won.map(\.id))
+        var agenda: [AgendaItem] = [], excluded: [String] = []
+        for item in tour.agenda.filter(\.publicItem).sorted(by: { $0.start < $1.start }) {
+            if let opp = item.opportunityId {
+                // the visit itself is in the visit list; a non-won one is left out
+                if !wonIds.contains(opp) { excluded.append(item.title) }
+            } else if item.tentative == true || item.kind == .visit {
+                excluded.append(item.title)
+            } else {
+                agenda.append(item)
+            }
+        }
+        let facts = Facts(tourName: tour.name, city: tour.city, start: tour.startDate, end: tour.endDate, attendees: attendees,
+                          visits: won.map { (organization: $0.organization.isEmpty ? $0.name : $0.organization,
+                                             date: $0.visitStart, speakers: $0.speakers) },
+                          agenda: agenda.map { (title: $0.title, date: $0.start, location: $0.location) })
+        return (facts, excluded)
     }
 
     public struct Draft: Codable, Hashable, Sendable {
@@ -283,53 +328,217 @@ public enum Feedback {
         public var lead: String
         public var sections: [Section]
         public var highlightQuotes: [String]?
+        /// Internal report: the key points for readers in a hurry (shown as bullets after the lead).
+        public var executiveSummary: [String]?
     }
 
     private static func day(_ d: Date) -> String {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.dateFormat = "EEEE, d MMMM yyyy"; return f.string(from: d)
     }
 
-    public static func reportPrompt(facts: Facts, summary: Summary?) -> (system: String, prompt: String) {
-        let system = """
-        You write articles for the Fulbright alumni association: reports on study tours for the members and for \
-        publication, e.g. in the association's magazine FRANKLY. Engaging but factual magazine style, in English. \
-        Use only the facts provided; never invent names, numbers, quotes or events. Answer with JSON only.
-        """
-        var p = "Study tour: \(facts.tourName)\n"
-        if !facts.city.isEmpty { p += "City/region: \(facts.city)\n" }
-        p += "Dates: \(day(facts.start)) – \(day(facts.end))\n"
-        if let a = facts.attendees, a > 0 { p += "Number of participants: \(a)\n" }
+    /// The tour facts block shared by both report prompts. The tour is named by city and dates only — never by the
+    /// program's database name.
+    private static func factsBlock(_ facts: Facts, ids: Bool) -> String {
+        func tag(_ id: String) -> String { ids ? "[\(id)] " : "- " }
+        var p = (ids ? "[T] " : "") + "The tour: a European Fulbright Study Tour" + (facts.city.isEmpty ? "" : " to \(facts.city)") + "\n"
+        p += (ids ? "[T] " : "") + "Dates: \(day(facts.start)) – \(day(facts.end))\n"
+        if let a = facts.attendees, a > 0 { p += (ids ? "[T] " : "") + "Number of participants: \(a)\n" }
         if !facts.visits.isEmpty {
             p += "\nConfirmed visits:\n"
-            for v in facts.visits {
-                p += "- \(v.organization)" + (v.date.map { " (\(day($0)))" } ?? "")
+            for (i, v) in facts.visits.enumerated() {
+                p += tag("V\(i + 1)") + "\(v.organization)" + (v.date.map { " (\(day($0)))" } ?? "")
                 p += v.speakers.isEmpty ? "\n" : " — speakers: \(v.speakers.joined(separator: "; "))\n"
             }
         }
         if !facts.agenda.isEmpty {
             p += "\nPublic agenda:\n"
-            for a in facts.agenda { p += "- \(day(a.date)): \(a.title)" + (a.location.isEmpty ? "" : " (\(a.location))") + "\n" }
+            for (i, a) in facts.agenda.enumerated() {
+                p += tag("G\(i + 1)") + "\(day(a.date)): \(a.title)" + (a.location.isEmpty ? "" : " (\(a.location))") + "\n"
+            }
+        }
+        if !facts.posts.isEmpty {
+            p += "\nThe organizer's own LinkedIn posts about this tour — a first-hand account. Use them as the main source " +
+                 "for what happened at the visits (topics, speakers, moments, atmosphere). They are not participant feedback: " +
+                 "do not present them as quotes from participants, and do not name individual participants mentioned in them " +
+                 "(hosts, speakers and institutions may be named). A repost only shows that the organizer shared that post; its " +
+                 "content is unknown, so mention it at most as shared, never describe what it says:\n"
+            for (i, post) in facts.posts.enumerated() {
+                let when = post.date.map(day) ?? "undated"
+                if post.isRepost {
+                    p += "\n" + (ids ? "[L\(i + 1)] " : "") + "reposted \(when), without own words: \(post.sharedUrl ?? post.link ?? "")\n"
+                } else {
+                    p += "\n" + (ids ? "[L\(i + 1)] " : "") + "posted \(when)" + (post.sharedUrl.map { " (sharing \($0))" } ?? "") + ":\n" + post.text + "\n"
+                }
+            }
+        }
+        return p
+    }
+
+    /// Shared rule against invented content.
+    private static let sourceRule = "Every detail must come from the material provided — the tour facts, the organizer's " +
+        "LinkedIn posts (if any) and the participants' feedback. Never invent or embellish names, numbers, quotes, events, " +
+        "places, topics or impressions; if the material does not say it, leave it out rather than filling the gap."
+
+    private static let namingRule = "Refer to the tour only by its city and dates (e.g. “the Fulbright Study Tour to Brussels " +
+        "in September 2026”); it has no other name."
+
+    /// The rule for citing sources: the AI ends each statement with the ids of the material it rests on, e.g. [[V2]];
+    /// the app turns them into endnotes (`ReportDocument`, `documentHTML`). Internal report only.
+    private static let citationRule = """
+    Cite your sources: every item of the material carries an id in square brackets (T = tour facts, V = confirmed \
+    visits, G = agenda, L = the organizer's LinkedIn posts, F = feedback questions, Q/A = quotes and answers). End every \
+    sentence that states a fact, an impression or an assessment with the ids it rests on in double square brackets, \
+    placed after the full stop, e.g. "… on energy policy. [[V2, L1]]". A sentence no item supports must not be written. \
+    Quotes inserted with {{…}} markers are sourced automatically and need no citation. The citations become endnotes.
+    """
+
+    /// A source the internal report may cite: `[[id]]` in the AI's text becomes an endnote with `text`.
+    public struct Source: Hashable, Sendable {
+        public var id: String
+        public var text: String
+        public init(id: String, text: String) { self.id = id; self.text = text }
+    }
+
+    /// Every source of a report, with the ids the prompts show. `answers`: the anonymous free-text answers are
+    /// sources too (internal report only — the publication report can never cite them).
+    public static func sources(facts: Facts, summary: Summary?, answers: Bool) -> [Source] {
+        var out = [Source(id: "T", text: "Tour record in Salesforce (city, dates, participants)")]
+        for (i, v) in facts.visits.enumerated() {
+            out.append(Source(id: "V\(i + 1)", text: "Confirmed host visit in Salesforce: \(v.organization)" + (v.date.map { ", \(day($0))" } ?? "")
+                              + (v.speakers.isEmpty ? "" : "; speakers: " + v.speakers.joined(separator: "; "))))
+        }
+        for (i, a) in facts.agenda.enumerated() {
+            out.append(Source(id: "G\(i + 1)", text: "Tour agenda: \(a.title), \(day(a.date))"))
+        }
+        for (i, post) in facts.posts.enumerated() {
+            out.append(Source(id: "L\(i + 1)", text: (post.isRepost ? "LinkedIn repost by the organizer" : "LinkedIn post by the organizer") + (post.date.map { ", \(day($0))" } ?? "")
+                              + (post.link.map { ": \($0)" } ?? "")))
         }
         if let s = summary, s.responseCount > 0 {
-            p += "\nAttendee feedback (\(s.responseCount) responses):\n"
-            for r in s.ratings { p += "- \(r.question): average \(String(format: "%.1f", r.average)) on a scale of \(r.low)–\(r.high) (\(r.count) answers)\n" }
-            for c in s.choices {
-                p += "- \(c.question): " + c.counts.map { "\($0.option) \($0.count)" }.joined(separator: ", ") + " (of \(c.total))\n"
+            for (i, r) in s.ratings.enumerated() {
+                out.append(Source(id: "F\(i + 1)", text: "Feedback form, question “\(r.question)” (\(r.count) answers)"))
             }
+            for (i, c) in s.choices.enumerated() {
+                out.append(Source(id: "F\(s.ratings.count + i + 1)", text: "Feedback form, question “\(c.question)” (\(c.total) answers)"))
+            }
+            for q in s.quotes {
+                out.append(Source(id: q.id, text: "Feedback form: quote the respondent agreed to publish with their name"))
+            }
+            if answers {
+                for a in s.answers { out.append(Source(id: a.id, text: "Feedback form: anonymous answer to “\(a.question)”")) }
+            }
+        }
+        return out
+    }
+
+    /// Ratings and choice counts of the feedback form.
+    private static func figuresBlock(_ s: Summary) -> String {
+        var p = "\nAttendee feedback (\(s.responseCount) responses):\n"
+        for (i, r) in s.ratings.enumerated() { p += "[F\(i + 1)] \(r.question): average \(String(format: "%.1f", r.average)) on a scale of \(r.low)–\(r.high) (\(r.count) answers)\n" }
+        for (i, c) in s.choices.enumerated() {
+            p += "[F\(s.ratings.count + i + 1)] \(c.question): " + c.counts.map { "\($0.option) \($0.count)" }.joined(separator: ", ") + " (of \(c.total))\n"
+        }
+        return p
+    }
+
+    /// The general mood of the feedback, without figures: overall ratings in words and the most frequent answer per
+    /// choice question — background for the article, not statistics.
+    /// Only positive ratings are passed on: the publication report never reports negative feedback.
+    private static func moodBlock(_ s: Summary) -> String {
+        var p = "\nGeneral impression from the participants' feedback (background only):\n"
+        for r in s.ratings {
+            let share = (r.average - Double(r.low)) / Double(max(1, r.high - r.low))
+            guard share >= 0.6 else { continue }
+            p += "- \(r.question): " + (share >= 0.8 ? "very positive" : "positive") + "\n"
+        }
+        for c in s.choices {
+            guard let top = c.counts.max(by: { $0.count < $1.count }) else { continue }
+            p += "- \(c.question): most often “\(top.option)”\n"
+        }
+        return p
+    }
+
+    /// External report: preparation for publications such as FRANKLY — an article about the tour, its programme and
+    /// the participants' general impression. Only the quotes respondents agreed to publish, with their names.
+    public static func reportPrompt(facts: Facts, summary: Summary?) -> (system: String, prompt: String) {
+        let system = """
+        You write articles for the Fulbright alumni association about its study tours, as preparation for publications \
+        such as the association's magazine FRANKLY. Engaging but factual magazine style, in English. The article is about \
+        the tour — the places, institutions, speakers and conversations — and what it meant to the participants; it is \
+        not a feedback evaluation. \(namingRule) \(sourceRule) Answer with JSON only.
+        """
+        var p = factsBlock(facts, ids: false)
+        if let s = summary, s.responseCount > 0 {
+            p += moodBlock(s)
             if !s.quotes.isEmpty {
-                p += "\nQuotes from attendees who agreed to be quoted. Refer to a quote ONLY by its marker, e.g. {{Q3}}, " +
+                p += "\nQuotes participants agreed to publish with their name. Use only quotes that are positive or appreciative; " +
+                     "never use a quote that criticises, complains or is negative, not even in part. " +
+                     "Refer to a quote ONLY by its marker, e.g. {{Q3}}, " +
                      "placed where the quote should appear; never retype, translate or paraphrase a quote, and do not add a name — " +
                      "the attribution is inserted automatically:\n"
-                for q in s.quotes { p += "\(q.id) (answer to “\(q.question)”): \(q.text)\n" }
+                for q in s.quotes { p += "\(q.id): \(q.text)\n" }
             }
         }
         p += """
 
-        Write the report (600–900 words): a title, a short lead paragraph, then 3–6 sections with headings \
-        (e.g. the programme and visits, highlights, what participants took away). Weave 2–4 of the most telling quotes \
-        into the text using their markers, and pick up to 3 further quotes to highlight separately. \
-        Mention the feedback figures only where they add something.
+        Write the article (600–900 words): a title, a short lead paragraph, then 3–6 sections with headings \
+        (e.g. the programme and the visits day by day, highlights and encounters, what participants took away). \
+        Weave the most telling quotes into the text using their markers, and pick up to 3 further quotes to highlight \
+        separately (positive ones only). Reflect the general impression in a sentence or two at most — no figures, \
+        averages, counts or percentages, and leave out organisational matters such as fees, transport, schedule or \
+        pacing. Never quote or report negative feedback, criticism or complaints from the survey; that belongs in the \
+        internal report only.
         JSON: {"title": "...", "lead": "...", "sections": [{"heading": "...", "paragraphs": ["..."]}], "highlightQuotes": ["Q1"]}
+        """
+        return (system, p)
+    }
+
+    /// Internal report: the extended version of the publication article — the same account of the tour (programme,
+    /// visits, encounters), followed by the internal evaluation from ALL form input with figures. Free-text answers
+    /// are quoted anonymously ({{A…}}); only the publishable quotes ({{Q…}}) carry the respondent's name.
+    public static func internalReportPrompt(facts: Facts, summary: Summary) -> (system: String, prompt: String) {
+        let system = """
+        You write the internal edition of the report on a Fulbright alumni association study tour, for the organizing \
+        team and the board. It is the extended version of the published article: first the same engaging, factual \
+        account of the tour — the places, institutions, speakers and conversations, so a reader who was not there knows \
+        what was visited — then the internal evaluation: candid, analytical and constructive, with the figures; report \
+        criticism and minority views as honestly as praise. In English. \(namingRule) \(sourceRule) \
+        Never name a participant — not even one mentioned inside an answer. Answer with JSON only.
+        """
+        var p = factsBlock(facts, ids: true) + figuresBlock(summary)
+        if !summary.quotes.isEmpty {
+            p += "\nQuotes participants agreed to publish (their name is inserted automatically):\n"
+            for q in summary.quotes { p += "\(q.id): \(q.text)\n" }
+        }
+        if !summary.answers.isEmpty {
+            p += "\nAll free-text answers, anonymous, grouped by question:\n"
+            var current = ""
+            for a in summary.answers {
+                if a.question != current { current = a.question; p += "\n“\(a.question)”\n" }
+                p += "\(a.id): \(a.text)\n"
+            }
+        }
+        p += """
+
+        Write the internal report (1500–2500 words): a title and a short lead paragraph on the tour and the overall \
+        verdict. Then an executive summary for the board: 4–6 short bullet points (one or two sentences each) with the \
+        key facts and the main findings — overall satisfaction with the key figures, what worked best, the main \
+        criticism, and the most important recommendations for the next tour. No quote markers in the executive \
+        summary; it may cite sources. Then two parts, each as sections with headings:
+        1. The tour, as in the published article: the programme and the visits day by day — every confirmed visit with \
+        its institution, speakers and topics — highlights and encounters, and what participants took away. Use the \
+        tour facts and the organizer's LinkedIn posts here.
+        2. The evaluation: overall satisfaction with the figures, programme and visits (what resonated and why), \
+        organisation (schedule, transportation, site visits, pacing), engagement (alumni, institutions, young \
+        professionals), value for the participation fee, topics and ideas for the next tour, willingness to help \
+        organise (figures only), and a final section of concrete recommendations for the next tour as short action items.
+        Start each heading of part 2 with "Evaluation: ", e.g. "Evaluation: Organisation". \
+        Quote answers directly by placing their marker, e.g. {{A12}} or {{Q2}}, where the quote should appear; never \
+        retype, translate or paraphrase a quoted answer, and never add a name — the attribution is inserted automatically. \
+        Use the figures wherever they support a point. Pick up to 5 further markers to highlight separately. \
+        An answer can also be cited as a source without quoting it, e.g. [[A4, A9]].
+        \(citationRule)
+        JSON: {"title": "...", "lead": "...", "executiveSummary": ["..."], "sections": [{"heading": "...", "paragraphs": ["..."]}], "highlightQuotes": ["A1"]}
         """
         return (system, p)
     }
@@ -342,47 +551,84 @@ public enum Feedback {
         "“\(esc(q.text))”" + " — " + esc(q.attribution ?? "a participant")
     }
 
-    /// Replaces {{Qn}} markers with the exact quote and its attribution; unknown markers are removed.
+    /// Replaces {{Qn}} / {{An}} markers with the exact quote and its attribution; markers not in `quotes` are removed
+    /// (so an anonymous answer can never reach the external report). [[…]] citations are dropped.
     public static func insertQuotes(_ text: String, quotes: [Quote]) -> String {
-        let byId = Dictionary(uniqueKeysWithValues: quotes.map { ($0.id, $0) })
-        var out = esc(text)
-        let re = try! NSRegularExpression(pattern: #"\{\{\s*(Q\d+)\s*\}\}"#)
-        for m in re.matches(in: out, range: NSRange(out.startIndex..., in: out)).reversed() {
-            guard let r = Range(m.range, in: out), let idR = Range(m.range(at: 1), in: out) else { continue }
-            out.replaceSubrange(r, with: byId[String(out[idR])].map(quoteHTML) ?? "")
-        }
-        return out.replacingOccurrences(of: "  ", with: " ")
+        var notes: [String] = []
+        return paragraphHTML(text, quotes: quotes, sources: [:], notes: &notes)
     }
 
-    /// The report as HTML (uploaded and converted to a Google Doc). An editors' appendix lists the feedback figures
-    /// and every quotable answer, to be removed before publishing.
-    public static func reportHTML(_ d: Draft, summary: Summary?, facts: Facts) -> String {
-        let quotes = summary?.quotes ?? []
+    /// The number of an endnote: a source cited again keeps its number.
+    static func endnote(_ text: String, _ notes: inout [String]) -> Int {
+        if let i = notes.firstIndex(of: text) { return i + 1 }
+        notes.append(text); return notes.count
+    }
+
+    /// A paragraph as HTML: quotes inserted, [[…]] citations as numbered endnote references whose texts are
+    /// collected in `notes` (same rules as the Google Doc, see `ReportDocument.resolve`).
+    static func paragraphHTML(_ text: String, quotes: [Quote], sources: [String: String], notes: inout [String]) -> String {
+        let r = ReportDocument.resolve(text, quotes: quotes, sources: sources)
+        let u = Array(r.text.utf16)
+        var out = "", last = 0
+        for f in r.footnotes {
+            out += esc(String(decoding: u[last..<f.offset], as: UTF16.self))
+            out += "<sup>\(endnote(f.text, &notes))</sup>"
+            last = f.offset
+        }
+        return out + esc(String(decoding: u[last...], as: UTF16.self))
+    }
+
+    public static let publicationBanner = "FOR PUBLICATION — uses only quotes participants agreed to publish"
+    public static let internalBanner = "INTERNAL — NOT FOR PUBLICATION. Contains all attendee feedback (anonymised); do not forward outside the organizing team."
+
+    /// A report document: banner, title, lead, sections, highlighted quotes and the endnotes ("Sources", internal
+    /// report only). No editors' section.
+    private static func documentHTML(_ d: Draft, banner: String, color: String, quotes: [Quote], sources: [Source],
+                                     highlightsHeading: String) -> String {
+        let src = Dictionary(sources.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
+        var notes: [String] = []
         var h = "<html><head><meta charset=\"utf-8\"></head><body>"
+        h += "<p style=\"color:\(color)\"><b>\(esc(banner))</b></p>"
         h += "<h1>\(esc(d.title))</h1>"
-        h += "<p><i>\(insertQuotes(d.lead, quotes: quotes))</i></p>"
+        h += "<p><i>\(paragraphHTML(d.lead, quotes: quotes, sources: src, notes: &notes))</i></p>"
+        let points = (d.executiveSummary ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if !points.isEmpty {
+            h += "<h2>\(esc(ReportDocument.executiveSummaryHeading))</h2><ul>"
+            for p in points { h += "<li>\(paragraphHTML(p, quotes: quotes, sources: src, notes: &notes))</li>" }
+            h += "</ul>"
+        }
         for s in d.sections {
             h += "<h2>\(esc(s.heading))</h2>"
-            for p in s.paragraphs { h += "<p>\(insertQuotes(p, quotes: quotes))</p>" }
+            for p in s.paragraphs { h += "<p>\(paragraphHTML(p, quotes: quotes, sources: src, notes: &notes))</p>" }
         }
         let highlights = (d.highlightQuotes ?? []).compactMap { id in quotes.first { $0.id == id } }
         if !highlights.isEmpty {
-            h += "<h2>Voices from the participants</h2>"
-            for q in highlights { h += "<blockquote><p><i>\(quoteHTML(q))</i></p></blockquote>" }
+            h += "<h2>\(esc(highlightsHeading))</h2>"
+            for q in highlights {
+                h += "<blockquote><p><i>\(quoteHTML(q))</i>"
+                if let t = src[q.id] { h += "<sup>\(endnote(t, &notes))</sup>" }
+                h += "</p></blockquote>"
+            }
         }
-        h += "<hr><h2>For the editors — remove before publishing</h2>"
-        h += "<p>Draft written with AI from the agenda, the confirmed visits and the feedback form. Check names, titles and facts before publishing.</p>"
-        if let s = summary {
-            h += "<h3>Feedback in numbers</h3><ul><li>\(s.responseCount) responses; \(s.consented) agreed to be quoted (\(s.named) with their name)</li>"
-            for r in s.ratings { h += "<li>\(esc(r.question)): \(String(format: "%.1f", r.average)) / \(r.high) (\(r.count) answers)</li>" }
-            for c in s.choices { h += "<li>\(esc(c.question)): " + c.counts.map { "\(esc($0.option)) \($0.count)" }.joined(separator: ", ") + "</li>" }
-            h += "</ul>"
-            h += "<h3>All quotable answers</h3>"
-            h += "<p>Only answers from respondents who agreed to be quoted\(s.roles.consent.map { " (question “\(esc($0.title))”)" } ?? ""). "
-                + "A name is shown only where the respondent agreed to be named; otherwise quote anonymously.</p><ul>"
-            for q in quotes { h += "<li><b>\(q.id)</b> — \(esc(q.question)): \(quoteHTML(q))</li>" }
-            h += "</ul>"
+        if !notes.isEmpty {
+            h += "<hr><p><b>Sources</b></p><ol>" + notes.map { "<li>\(esc($0))</li>" }.joined() + "</ol>"
         }
+        // the last element: where the report comes from, like the "via …" line of the emails
+        let repo = ReportDocument.repository
+        h += "<p style=\"font-size:9pt\">\(esc(ReportDocument.appFooter.replacingOccurrences(of: repo, with: "")))<a href=\"\(repo)\">\(repo)</a></p>"
         return h + "</body></html>"
+    }
+
+    /// The external report as HTML (uploaded and converted to a Google Doc), marked as fit for publication.
+    /// It only ever contains the publishable quotes.
+    public static func reportHTML(_ d: Draft, summary: Summary?, facts: Facts) -> String {
+        documentHTML(d, banner: publicationBanner, color: "#1b5e20", quotes: summary?.quotes ?? [],
+                     sources: [], highlightsHeading: "Voices from the participants")
+    }
+
+    /// The internal report as HTML, marked as internal. Answers are quoted anonymously; only publishable quotes are named.
+    public static func internalReportHTML(_ d: Draft, summary: Summary, facts: Facts) -> String {
+        documentHTML(d, banner: internalBanner, color: "#b71c1c", quotes: summary.quotes + summary.answers,
+                     sources: sources(facts: facts, summary: summary, answers: true), highlightsHeading: "Selected voices")
     }
 }

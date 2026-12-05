@@ -187,7 +187,7 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 3 | Registration & data quality | Loads the attending members, cleans names, emails, dates and countries, converts phone numbers to international format (ITU-T E.164), checks ID documents (all details present, valid until one week after the last day of the program), finds duplicates — corrections are written back after review. Members with incomplete or invalid ID details can be asked by email to update them via a form; all attendees can be reminded to bring the document on record. These emails contain no document data and are logged on the member |
 | 4 | Host submissions & logistics | Fills each host's **own Excel registration form** (attached to the Opportunity) with the attending members, respecting the form's dropdowns, country codes and date formats; review, then send via Gmail to the host's contact. Creates the tour's **feedback form** from the template |
 | 5 | Tour days | Attendance list, today's plan posted to the team chat |
-| 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (e.g. for FRANKLY) with the attendees' quotes; finds the **contacts from the tour's emails** that are missing in Salesforce; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
+| 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (for publication, e.g. FRANKLY) and an **internal report** from all feedback; finds the **contacts from the tour's emails** that are missing in Salesforce; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
 **Invitation letters.** For each host visit the app prepares a formal letter requesting a meeting with the host
 (often an embassy) for the group, addressed to the visit's VIP and signed by two team members. It is semi-automated: every step is a button
@@ -225,8 +225,12 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    *Mark as letter sent* moves the visit to the "letter sent" stage.
 
 Status per letter: *Draft → In review → Accepted → Sent for signature → Signed*. The PandaDoc API key (PandaDoc →
-Settings → API and Integrations; a sandbox key works for testing) is entered in Settings → Connections, kept in the
+Settings → API and Integrations; a sandbox key works for testing) is entered in Settings → PandaDoc, kept in the
 Keychain and can be passed on with the team key file.
+
+<p align="center">
+  <img src="docs/images/app-host-outreach.png" alt="Host outreach phase with host institutions and invitation letters" width="90%">
+</p>
 
 **Agenda and calendars.** Every host visit with a time that is not declined is on the agenda — confirmed ones as
 fixed, the others as *tentative* — linked to its Opportunity: a new time, a rename, a decline or a deletion in the
@@ -236,6 +240,10 @@ own entries) and the Google Calendar entry of the signed-in account (shown on th
 there (team mates; the visits' officials are never invited) are invited to every Google entry. Events carry a key, so
 a lost link or a second Mac updates the existing event instead of creating a duplicate. Copied tours are treated the
 same way.
+
+<p align="center">
+  <img src="docs/images/app-agenda.png" alt="Agenda and calendar screen" width="90%">
+</p>
 
 **Copying a tour** (*Copy…* in the sidebar, or *File → Copy Study Tour…*). A tour that repeats — the same city next
 year — starts from the earlier one. You choose the program to copy, the new dates (default: one year later) and the
@@ -305,15 +313,102 @@ days (a one-page agenda can be generated before any visit is confirmed). Two lay
 in *Settings → Templates* from your recent forms; `feedbackFormTemplateId` in the config file is the fallback) in the tour folder: *Create feedback form* copies it, titles it "Feedback: <tour>",
 publishes it and saves the link on the program (`Feedback_Form__c`). The link for attendees can be copied from the
 card. *Load responses* reads the answers via the Google Forms API and shows the overall ratings and the quotable
-answers. *Draft report* writes an article for the association and for publications such as FRANKLY from the
-agenda, the confirmed visits and speakers, the feedback figures and the attendees' quotes, and saves it as a Google
-Doc ("<tour> – Report") in the tour folder and on the program (`Feedback_Report__c`); an appendix for the editors
-lists all figures and quotable answers and is removed before publishing.
+answers. Two reports are drafted as Google Docs in the tour folder; both name the tour only by city and dates:
+- *Draft report for publication* ("<tour> – Report (for publication)", marked as such and linked on the program in
+  `Report_External__c`) prepares an article for publications such as FRANKLY from the agenda, the confirmed visits
+  and speakers and the general impression of the feedback (no figures). It only uses the quotes attendees agreed to
+  publish (the "quote we can publish with your name" question), with their names.
+- *Draft internal report* ("<tour> – Report (INTERNAL)", marked not for publication, linked on the program in
+  `Report_Internal__c`) is the extended version of the article for the organizing team and the board: the same
+  account of the tour and its visits, followed by the evaluation from every answer in the form — figures, criticism
+  and recommendations, quoting answers anonymously. Only the publishable quotes carry a name. Its statements carry
+  their sources as endnotes (superscript numbers and a "Sources" list at the end: tour record, confirmed visit, agenda
+  entry, LinkedIn post with its link, feedback question or anonymous answer). Every free-text answer (without names or
+  emails) is sent to the AI.
+
+Both reports are copies of the report template (`reportTemplateId` in the config file). Placeholders in the template:
+`{{classification}}` (the publication / internal marking), `{{title}}`, `{{lead}}`, `{{body}}` (the article, with
+headings and quotes), `{{city}}`, `{{dates}}`, `{{year}}` and `{{date}}` (today). Without `{{body}}` the article is
+added at the end; marking, title or lead without a placeholder go at the top of the article. Without a template the
+reports are plain Google Docs.
+
+**Photos in the reports.** If the tour has a WhatsApp photos folder (see *WhatsApp group* below), the AI looks at
+reduced previews of up to 24 of its photos — preferably from the tour days, spread over time, labelled with the time
+taken only — and picks 3–5 for each report, with short captions that describe only what is visible (matched to an
+agenda entry by time, never naming people; for the publication report it prefers group and venue shots). The
+**original photos, at full resolution**, go into an *Impressions from the tour* section (before the sources in the
+internal report). Google Docs only inserts images from a public address, so each chosen photo is copied, the copy
+shared by link while Docs fetches it, then deleted; the originals are never shared. If that fails (e.g. link sharing is
+blocked for the domain), the report is created without photos and the status line says why. Check that the people shown
+agree before publishing.
+
+**LinkedIn pictures come first.** The pictures of your own LinkedIn posts about the tour are offered to the AI ahead
+of the WhatsApp photos, each with the text of its post; the AI picks them first and writes their captions from the
+post's text and what the picture shows. They come from a **local picture cache** (`~/Library/Application Support/
+FulbrightStudyTours/LinkedInPictures`, an `index.json` plus the files): LinkedIn delivers pictures in three places —
+the posts' own *MediaUrl* (mostly posts made with a scheduling tool), its picture list `RICH_MEDIA` (incomplete, and
+without the post a picture belongs to) and the activity feed (new posts since you agreed to data sharing, kept only
+28 days). The app downloads every picture from all three with its timestamp and, where known, its post: the activity
+feed every hour while the app runs, everything once a day and whenever the tour's posts are loaded. Links that are not
+pictures (web pages) are skipped. A picture goes to its post by the post's link, else by time (the first post within
+six hours after it, or ten minutes before). Whenever the app loads the posts about the tour (*Load posts*, a report,
+Bill), their pictures are copied from the cache to *“<program> – LinkedIn photos”* in the tour folder, once each —
+only for posts that pass the tour filter. *Settings → LinkedIn* shows what the cache holds (*Update now*, *Show in
+Finder*, *Clear cache*); *Test connection* shows how LinkedIn's lists line up with your posts.
+
+The internal report opens with an *Executive summary* for the board — 4–6 bullet points with the key figures, what
+worked, the main criticism and the top recommendations — right after the lead. Its numbered references under *Sources*
+are left-aligned. Both reports end with a small line, like the "via …" line of the app's emails: *Drafted via the
+Fulbright Study Tours app: https://github.com/ScalefreeCOM/FulbrightTourApp* (the last element of the document, after
+anything the template has below `{{body}}`).
+
+Both reports only use host visits that are **Closed Won**: the stages are reloaded from Salesforce right before
+drafting (the app refuses to draft if it can't check them), and agenda entries of other or unlinked visits and
+tentative entries are left out. If LinkedIn is connected (*Settings*, data portability), the connected team member's
+own **LinkedIn posts about the tour** are a further source: everything posted during the tour, and posts from a week
+before to two months after it that mention the city, Fulbright, the study tour or a confirmed host (at most 15). The
+AI uses them for what happened at the visits, not as participant quotes, and is told to leave out anything the tour
+facts, posts and feedback don't say. The status line after drafting names what was left out and how many posts were used.
+
+In the **Tour days** phase, the *LinkedIn posts* card (shown when LinkedIn is set up) lists the same posts per tour day
+(before the tour, Day 1, Day 2 …, after the tour), each with a link to the post on LinkedIn. Reposts count too (marked
+as such, with a link to the original post; outside the tour days they match through that link); the reports and Bill
+treat them as "shared by the organizer", without describing their content. Bill sees exactly the same
+posts (tool `linkedin_tour_posts`). Only when explicitly asked for posts beyond the tour (e.g. "all my posts from
+March") does he read the others (`linkedin_all_posts`). *Settings → LinkedIn → Test connection* checks that data
+sharing is active and that posts can be read and their date, text and link recognised (it shows field names and
+counts, never post content).
+
+**Bill** (the AI assistant) works with the same connections as the app: Salesforce, Drive (list, search, read Docs and
+Slides, open comments, create Docs in the program folder), Gmail, the tour calendar (read), the team's Google Chat space
+(read, and post after approval), the app's agenda (read; add or change entries that are not host visits, after
+approval), the feedback results (anonymous answers without names), PandaDoc, Stripe, LinkedIn and, on the Mac, the
+program's WhatsApp group (read-only). Every change is shown
+as a card and only made after approval; the tools are listed in `docs/plans/assistant-chat-mvp.md`.
+
+<p align="center">
+  <img src="docs/images/app-bill.png" alt="Bill, the AI assistant, in the center pane" width="90%">
+</p>
+
+**WhatsApp group** (optional, on the Mac — *Settings → WhatsApp*). In the *Program* and *Tour days* phases, *Choose
+group…* lists the group chats of WhatsApp for Mac on this computer (names only; the list isn't kept) and stores the
+chosen one on the program (`WhatsApp_Group__c`, "Group name (group id)"), so the whole team shares it. The app then
+keeps, in the tour's Drive folder, a folder *“<program> – WhatsApp photos”* with the photos posted in the group and a
+Google Doc *“<program> – WhatsApp chat”* with its messages: new messages are appended (deleted ones stay), every 15
+minutes while the app runs or with *Sync now*. Only photos WhatsApp has downloaded on this Mac can be copied. Several
+team members can sync the same group without duplicates. Bill can read the group's messages (`whatsapp_group_messages`),
+read-only. **Privacy:** WhatsApp's database is opened read-only in place (never copied), and every query is bound to
+the chosen group: direct messages and other groups are never read, stored, shared or cached; contact cards, locations
+and phone numbers are left out. Turning WhatsApp on (and *Choose group…*) asks macOS for access to WhatsApp's data; if it is refused, the app opens
+*System Settings → Privacy & Security → Full Disk Access* and shows itself in Finder, to be dragged into the list and switched on (with an ad-hoc signed build,
+macOS may ask again after each rebuild). WhatsApp's storage format is
+undocumented — if an update changes it, the app reports that; `WHATSAPP_LIVE=1 swift test --filter WhatsAppLiveTests`
+checks it against the installed WhatsApp (prints counts only).
 
 The **feedback form**, the **responses sheet** and the **report document** can also be linked by hand (e.g. a form
 that already exists): *Choose from recent files…* on the
 feedback and report cards lists your recently used Google Forms, Sheets or Docs (searchable by name) and saves the chosen
-file's link on the program (`Feedback_Form__c`, `Feedback_Responses__c`, `Feedback_Report__c`), so the whole team finds it. Use it for
+file's link on the program (`Feedback_Form__c`, `Feedback_Responses__c`, `Report_External__c`, `Report_Internal__c`), so the whole team finds it. Use it for
 the sheet you linked to the form (*Responses → Link to Sheets* in Google Forms — the API cannot create it) or for a
 report written outside the app. Removing a link leaves the file itself untouched.
 
@@ -344,6 +439,10 @@ the calendar guests, the tour team and Salesforce users. Two lists, each row rev
 address in every tour and later scans; the list is stored only on this Mac (not shared with the team) and each
 address can be restored. Run it before the thank-you campaign, which takes its
 people from the contact roles.
+
+<p align="center">
+  <img src="docs/images/app-wrap-up.png" alt="Wrap-up phase with feedback form and report for the association" width="90%">
+</p>
 
 **Campaigns for the follow-up emails** (wrap-up). Two buttons create campaigns as **children of the tour's program**,
 named after it ("Thank-you letter – 2026.09 Brussels Study Tour", "Feedback survey – 2026.09 Brussels Study Tour"),
@@ -398,8 +497,14 @@ are sent as your own Google account; there is no bot. Each team member must be a
 
 **Privacy by design.** Member data (incl. ID data) is loaded from Salesforce into memory only and never stored on
 the Mac. The AI never sees member data when it reads a host form — only the form's headers; email text sent to
-the AI has ID-, passport- and phone-like numbers masked. For the report, the AI only gets public tour facts, overall
-feedback figures and the texts of quotes from attendees who agreed to be quoted — never names or email addresses. Local copies of filled host forms are removed after sending.
+the AI has ID-, passport- and phone-like numbers masked. For the report, the AI gets public tour facts, the feedback
+(the publication report: the general impression and the quotes attendees agreed to publish; the internal report: every
+free-text answer) and, if LinkedIn is connected, the connected member's own posts about the tour — never attendees'
+names or email addresses. Local copies of filled host forms are removed after sending.
+
+<p align="center">
+  <img src="docs/images/app-registration.png" alt="Registration phase: members of the tour program, loaded into memory only" width="90%">
+</p>
 
 ---
 
@@ -413,7 +518,7 @@ feedback figures and the texts of quotes from attendees who agreed to be quoted 
 - A Salesforce org (Sales Cloud with Campaigns, Leads, Contacts, Accounts, Opportunities, Tasks)
 - Google Workspace / Google accounts for Gmail, Drive, Docs, Slides and Calendar, and a Google Cloud project for the OAuth client
 - An API key for the AI assistant: Google Gemini ([Google AI Studio](https://aistudio.google.com)) or Anthropic
-  Claude ([Claude Console](https://console.anthropic.com)) — choose the provider in *Settings → Connections → AI assistant*
+  Claude ([Claude Console](https://console.anthropic.com)) — choose the provider in *Settings → AI*
 
 ### Build
 
@@ -422,6 +527,10 @@ feedback figures and the texts of quotes from attendees who agreed to be quoted 
 swift test                        # unit tests
 cd iPad && xcodegen               # → iPad/FulbrightStudyToursPad.xcodeproj (open in Xcode)
 ```
+
+**README screenshots.** `"dist/Fulbright Study Tours.app/Contents/MacOS/StudyTours" --capture <folder>` photographs the
+main screens into the folder and quits. The run is signed out and starts from an empty temporary data folder (a separate,
+empty Keychain item; no saved tour), so no real records can appear; copy the pictures to `docs/images/app-<screen>.png`.
 
 ### iPad app
 
@@ -455,7 +564,7 @@ app runs.
 
 - **Address** — shown in the footer next to the connection status, with a copy button (hover for other addresses).
   The app uses port 8443, or the next free one if that is taken. Port and on/off are in
-  *Settings → Connections → Web remote control*.
+  *Settings → Team → Web remote control*.
 - **Sign-in** — with the name (short or full) and password of the macOS user who runs the app. Other accounts on the
   Mac cannot sign in. After 5 wrong passwords that device is locked out for 15 minutes (after 20 in total, every
   device). Sessions end after 4 hours without use, after 24 hours at the latest, and when the app quits;
@@ -575,13 +684,13 @@ what the team shares:
 | **Agenda template** (`agendaTemplateId`) | Owner of the template | At least **Viewer**, so the app can copy it into a new tour folder |
 | **Feedback form template** (`feedbackFormTemplateId`) | Owner of the form | At least **Viewer**, so the app can copy it into a new tour folder |
 | **Knowledge base** (`knowledgeBaseURL`) | Owner of the document | **Editor** — the assistant reads it for replies and adds new facts from approved answers |
-| **Google Chat space** for the team | Chat space manager (admin) | **Member of the space**; then each person picks the space once in *Settings → Connections → Team chat* (or it is preset with `googleChatSpace`) |
+| **Google Chat space** for the team | Chat space manager (admin) | **Member of the space**; then each person picks the space once in *Settings → Google → Team chat* (or it is preset with `googleChatSpace`) |
 
 Without the Drive sharing the app cannot create or open the tour folders and the assistant answers without the
 knowledge base; without the Chat membership the team chat panel stays empty for that person.
 
 **Handing over the shared keys.** The AI API key(s) and the Google OAuth client secret are the same for the whole
-team and never belong in the repository. In *Settings → Connections → Share keys with the team*, **Export team key
+team and never belong in the repository. In *Settings → Team → Share keys with the team*, **Export team key
 file…** writes them into an encrypted file (AES-256-GCM; the key is derived from a passphrase of at least 12
 characters with PBKDF2-HMAC-SHA256, 600,000 rounds). Personal sign-ins (Google and Salesforce tokens) are never
 included. Send the file and the passphrase through **different channels** — e.g. the file by email, the passphrase

@@ -52,8 +52,8 @@ body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", R
 .muted { color:var(--muted); }
 .error { color:#ff8a8a; min-height:1.2em; }
 button, select, input { font:inherit; color:inherit; }
-button { background:var(--accent); border:0; border-radius:8px; padding:7px 12px; cursor:pointer; }
-button.ghost { background:transparent; border:1px solid #ffffff40; }
+button { background:var(--accent); color:#06182f; font-weight:600; border:0; border-radius:8px; padding:7px 12px; cursor:pointer; }
+button.ghost { background:transparent; color:var(--text); font-weight:400; border:1px solid #ffffff40; }
 button.small { padding:3px 9px; font-size:13px; }
 button:disabled { opacity:.5; cursor:default; }
 select, input { background:var(--inset); border:1px solid #ffffff30; border-radius:8px; padding:7px 10px; }
@@ -74,7 +74,7 @@ header { display:flex; align-items:center; gap:12px; padding:10px 16px; backgrou
 .status .busy { background:var(--inset); } .status .err { background:#6b0d17; } .status .warn { background:#ffd15a; color:#000; display:flex; gap:8px; align-items:center; } .status .toast { background:#1d4d2c; }
 main { display:grid; grid-template-columns:220px 1fr 260px; gap:12px; padding:12px 16px; }
 nav, #content, aside { background:var(--panel); border-radius:14px; padding:12px; min-width:0; }
-nav button { display:flex; width:100%; justify-content:space-between; background:transparent; text-align:left; padding:7px 10px; }
+nav button { display:flex; width:100%; justify-content:space-between; background:transparent; color:var(--text); font-weight:400; text-align:left; padding:7px 10px; }
 nav button.sel { background:var(--inset); }
 nav .label { font-size:11px; letter-spacing:1.5px; color:var(--muted); margin:12px 10px 4px; }
 h2 { margin:0 0 4px; font-size:19px; }
@@ -223,7 +223,7 @@ function renderContent() {
       h("div", { class: "actions" }, button("Reload", "refresh"), button("Scan inbox", "scanInbox"), button("Sync calendar & agenda", "syncAgenda"),
         button("Load members & check data", "loadMembers"), button("Reload programs", "loadPrograms"), showOnMac("overview")),
       h("h3", {}, "Links"),
-      h("div", { class: "actions" }, link("Tour folder", t.folderURL), link("Agenda slides", t.agendaURL), link("Feedback form", t.feedbackFormURL), link("Responses sheet", t.responsesURL), link("Report", t.reportURL)),
+      h("div", { class: "actions" }, link("Tour folder", t.folderURL), link("Agenda slides", t.agendaURL), link("Feedback form", t.feedbackFormURL), link("Responses sheet", t.responsesURL), link("Report for publication", t.reportURL), link("Internal report", t.internalReportURL)),
       h("h3", {}, "Phases"),
       ...state.phases.map(p => h("div", {},
         h("div", {}, h("a", { href: "#", onclick: e => { e.preventDefault(); view = "phase" + p.id; render(); } }, p.id + " · " + p.title),
@@ -277,7 +277,7 @@ function phaseActions(id) {
   if (id === 2) a.push(button("Create agenda slides", "generateAgendaSlides"));
   if (id === 3) a.push(button("Load members & check data", "loadMembers"));
   if (id === 4) a.push(button("Reload host visits", "loadHostVisits"), button("Create feedback form", "createFeedbackForm"));
-  if (id === 6) a.push(button("Fill tour into form", "fillFeedbackForm"), button("Load feedback", "loadFeedback"), button("Draft report", "draftReport"),
+  if (id === 6) a.push(button("Fill tour into form", "fillFeedbackForm"), button("Load feedback", "loadFeedback"), button("Draft report for publication", "draftReport"), button("Draft internal report", "draftInternalReport"),
     button("Thank-you campaign (hosts)", "createThankYouCampaign"), button("Survey campaign (attendees)", "createSurveyCampaign"));
   if ((id === 4 || id === 6) && state.feedback) a.push(h("span", { class: "muted" }, state.feedback));
   return a;

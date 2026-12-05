@@ -6,7 +6,8 @@ enum Theme {
     // USA — Old Glory
     static let usNavy = Color(red: 10/255, green: 49/255, blue: 97/255)        // #0A3161
     /// Default tint of glass panels — light enough that the artwork shows through.
-    static let glassTint = usNavy.opacity(0.5)
+    /// 85 %: white text ≥ 7.5:1 and secondary text ≥ 6:1 even over the artwork's brightest areas (WCAG AA 4.5:1).
+    static let glassTint = usNavy.opacity(0.85)
     static let usRed = Color(red: 179/255, green: 25/255, blue: 66/255)        // #B31942
     // Fulbright Visual Identity Standards — primary palette
     static let fbBlue = Color(red: 0/255, green: 61/255, blue: 165/255)        // Legacy Blue #003DA5
@@ -24,8 +25,16 @@ enum Theme {
     }
     // High-contrast variants for text/icons on the dark glass (WCAG AA ≥ 4.5:1 on navy)
     static let skyOnDark = Color(red: 191/255, green: 232/255, blue: 250/255)    // #BFE8FA
-    static let alertOnDark = Color(red: 255/255, green: 153/255, blue: 168/255)  // #FF99A8
-    static let warnOnDark = Color(red: 255/255, green: 200/255, blue: 120/255)   // #FFC878
+    static let alertOnDark = Color(red: 255/255, green: 180/255, blue: 190/255)  // #FFB4BE
+    static let warnOnDark = Color(red: 255/255, green: 205/255, blue: 130/255)   // #FFCD82
+    static let okOnDark = Color(red: 150/255, green: 235/255, blue: 170/255)     // #96EBAA
+    /// Fills behind white label text (status capsules): ≥ 5:1 with white.
+    static let okFill = Color(red: 30/255, green: 130/255, blue: 60/255)         // #1E823C
+    static let warnFill = Color(red: 170/255, green: 90/255, blue: 0/255)        // #AA5A00
+    /// What `.secondary` / `.tertiary` text resolve to in the app (set at the root): the system's grey levels are
+    /// too faint on the tinted glass.
+    static let textSecondary = Color.white.opacity(0.85)
+    static let textTertiary = Color.white.opacity(0.72)
 
     // EU flag
     static let euBlue = Color(red: 0/255, green: 51/255, blue: 153/255)        // #003399
@@ -120,10 +129,10 @@ struct FulbrightHeader: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary)
         .padding(.horizontal, 22).padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassPanel(cornerRadius: 22, tint: Theme.fbBlue.opacity(0.6))
+        .glassPanel(cornerRadius: 22, tint: Theme.fbBlue.opacity(0.85))
     }
 }
 
@@ -157,9 +166,9 @@ extension View {
     @ViewBuilder
     func glassButton(prominent: Bool = false) -> some View {
         if #available(macOS 26.0, iOS 26.0, *) {
-            if prominent { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.glass) }
+            if prominent { self.buttonStyle(.glassProminent).tint(Theme.fbBlue) } else { self.buttonStyle(.glass) }
         } else {
-            if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+            if prominent { self.buttonStyle(.borderedProminent).tint(Theme.fbBlue) } else { self.buttonStyle(.bordered) }
         }
     }
 }
@@ -225,13 +234,17 @@ enum Partner: String, CaseIterable, Identifiable {
     }
 
     var image: PlatformImage? { BrandImage.load(rawValue, trimWhitespace: true) }
+    /// The logo in white on a transparent background (like the Scalefree logo), for the dark footer.
+    var whiteImage: PlatformImage? { BrandImage.white(rawValue) }
 }
 
 struct PartnerLogo: View {
     let partner: Partner
     var height: CGFloat = 40
+    /// White on transparent (footer) instead of the original colours.
+    var white = false
     var body: some View {
-        if let img = partner.image {
+        if let img = white ? partner.whiteImage : partner.image {
             Platform.image(img).resizable().scaledToFit().frame(height: height)
         } else {
             VStack(alignment: .leading, spacing: 1) {
@@ -276,6 +289,40 @@ enum BrandImage {
 
     static func invalidate() { cache = [:] }
 
+    /// A logo as white on transparent: the darker a pixel (or the more coloured), the more opaque white it becomes;
+    /// the white background disappears. Works for logos on white (JPEG) and on transparency alike.
+    static func white(_ name: String) -> PlatformImage? {
+        let key = name + "#white"
+        if let c = cache[key] { return c }
+        guard let src = load(name, trimWhitespace: true), let out = whiteOnTransparent(src) else { return nil }
+        cache[key] = out
+        return out
+    }
+
+    static func whiteOnTransparent(_ image: PlatformImage) -> PlatformImage? {
+        guard let cg = Platform.cgImage(image) else { return nil }
+        let w = cg.width, h = cg.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let buf = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        for i in stride(from: 0, to: w * h * 4, by: 4) {
+            let a = Double(buf[i + 3]) / 255
+            guard a > 0 else { continue }
+            // un-premultiply, then: ink = how far the pixel is from white (dark or saturated colours both count)
+            let r = Double(buf[i]) / 255 / a, g = Double(buf[i + 1]) / 255 / a, b = Double(buf[i + 2]) / 255 / a
+            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            let sat = max(r, g, b) - min(r, g, b)
+            let ink = max(1 - lum, sat)
+            // JPEG noise near white stays clear; anti-aliased edges stay smooth
+            let alpha = min(max((ink - 0.06) * 1.6, 0), 1) * a
+            let v = UInt8((alpha * 255).rounded())
+            buf[i] = v; buf[i + 1] = v; buf[i + 2] = v; buf[i + 3] = v   // premultiplied white
+        }
+        guard let out = ctx.makeImage() else { return nil }
+        return Platform.image(cgImage: out)
+    }
+
     /// Crops surrounding white/transparent margins (the artwork itself is not changed).
     static func trimmed(_ image: PlatformImage) -> PlatformImage {
         guard let cg = Platform.cgImage(image) else { return image }
@@ -315,5 +362,13 @@ struct HeroBanner: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel("Fulbright study tour banner: United States, Fulbright, Europe")
         }
+    }
+}
+
+extension View {
+    /// Text levels and link colour readable on the app's dark glass: `.secondary` / `.tertiary` resolve to
+    /// `Theme.textSecondary` / `textTertiary`, links and the accent use the light sky blue.
+    func readableText() -> some View {
+        self.foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary).tint(Theme.skyOnDark)
     }
 }

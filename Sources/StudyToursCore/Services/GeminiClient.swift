@@ -12,25 +12,43 @@ public final class GeminiClient: @unchecked Sendable {
     public var isConfigured: Bool { !(Keychain.get(Keychain.Key.geminiKey) ?? "").isEmpty }
 
     private func request(_ path: String, method: String = "GET", body: Any? = nil) async throws -> Any {
+        try HTTP.json(try await HTTP.send(try urlRequest(path, method: method, body: body), service: "Gemini"))
+    }
+
+    /// An authenticated request to the Gemini API (key from the Keychain, sent as a header, never logged).
+    func urlRequest(_ path: String, method: String = "GET", body: Any? = nil, timeout: TimeInterval = 300) throws -> URLRequest {
         guard let key = Keychain.get(Keychain.Key.geminiKey), !key.isEmpty else {
             throw AppError("Enter a Gemini API key in Settings.")
         }
         var req = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/\(path)")!)
         req.httpMethod = method
+        req.timeoutInterval = timeout
         req.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        return try HTTP.json(try await HTTP.send(req, service: "Gemini"))
+        return req
     }
 
-    public func generate(system: String, prompt: String, json: Bool, temperature: Double = 0.2) async throws -> String {
+    /// Switches to the successor of a retired model (see `successorModel`).
+    func adoptModel(_ next: String) {
+        settings.model = next
+        onModelChanged?(next)
+    }
+
+    public func generate(system: String, prompt: String, json: Bool, temperature: Double = 0.2, images: [AIImage] = []) async throws -> String {
         var config: [String: Any] = ["temperature": temperature]
         if json { config["responseMimeType"] = "application/json" }
+        var parts: [[String: Any]] = []
+        for i in images {
+            parts.append(["text": i.label])
+            parts.append(["inlineData": ["mimeType": i.mimeType, "data": i.data.base64EncodedString()]])
+        }
+        parts.append(["text": prompt])
         let body: [String: Any] = [
             "systemInstruction": ["parts": [["text": system]]],
-            "contents": [["role": "user", "parts": [["text": prompt]]]],
+            "contents": [["role": "user", "parts": parts]],
             "generationConfig": config,
         ]
         let r: [String: Any]
@@ -44,8 +62,8 @@ public final class GeminiClient: @unchecked Sendable {
             r = try await request("models/\(next):generateContent", method: "POST", body: body) as? [String: Any] ?? [:]
         }
         if let usage = r["usageMetadata"] as? [String: Any], let total = usage["totalTokenCount"] as? Int { onUsage?(total) }
-        let parts = ((r["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
-        let text = parts.compactMap { $0["text"] as? String }.joined()
+        let answer = ((r["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
+        let text = answer.compactMap { $0["text"] as? String }.joined()
         guard !text.isEmpty else { throw AppError("Gemini returned no text (possibly blocked by safety filters).") }
         return text
     }

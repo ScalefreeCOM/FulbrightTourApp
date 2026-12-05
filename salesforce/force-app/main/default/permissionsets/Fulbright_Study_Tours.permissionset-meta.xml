@@ -134,12 +134,22 @@
         <editable>true</editable>
     </fieldPermissions>
     <fieldPermissions>
-        <field>Campaign.Feedback_Report__c</field>
+        <field>Campaign.Feedback_Responses__c</field>
         <readable>true</readable>
         <editable>true</editable>
     </fieldPermissions>
     <fieldPermissions>
-        <field>Campaign.Feedback_Responses__c</field>
+        <field>Campaign.Report_External__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Campaign.Report_Internal__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Campaign.WhatsApp_Group__c</field>
         <readable>true</readable>
         <editable>true</editable>
     </fieldPermissions>

@@ -471,7 +471,20 @@ public struct ClaudeSettings: Codable, Hashable, Sendable {
     public var model: String = "claude-opus-5-5"
     /// Thinking depth: low / medium / high / xhigh / max (more = slower and more tokens).
     public var effort: String = "medium"
+    /// Only for API keys valid for all workspaces of the organization: the workspace (wrkspc_…) the requests
+    /// belong to, sent as `anthropic-workspace-id`. Empty for keys created inside a workspace.
+    public var workspaceId: String = ""
     public init() {}
+
+    enum CodingKeys: String, CodingKey { case model, effort, workspaceId }
+
+    /// Tolerates settings saved by older versions (missing keys keep their defaults).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        model = try c.decodeIfPresent(String.self, forKey: .model) ?? model
+        effort = try c.decodeIfPresent(String.self, forKey: .effort) ?? effort
+        workspaceId = try c.decodeIfPresent(String.self, forKey: .workspaceId) ?? ""
+    }
 }
 
 public struct AppSettings: Codable, Hashable, Sendable {
@@ -484,9 +497,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var cleansing = CleansingSettings()
     public var webRemote = WebRemoteSettings()
     public var letters = InvitationLetterSettings()
+    public var linkedIn = LinkedInSettings()
+    /// WhatsApp group of the study tour (Mac only, off by default).
+    public var whatsApp = WhatsAppSettings()
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing, webRemote, letters }
+    enum CodingKeys: String, CodingKey { case salesforce, google, aiProvider, gemini, claude, assistant, cleansing, webRemote, letters, linkedIn, whatsApp }
 
     /// Tolerates settings saved by older versions (missing keys keep their defaults).
     public init(from decoder: Decoder) throws {
@@ -500,6 +516,35 @@ public struct AppSettings: Codable, Hashable, Sendable {
         cleansing = try c.decodeIfPresent(CleansingSettings.self, forKey: .cleansing) ?? CleansingSettings()
         webRemote = (try? c.decodeIfPresent(WebRemoteSettings.self, forKey: .webRemote)) ?? WebRemoteSettings()
         letters = (try? c.decodeIfPresent(InvitationLetterSettings.self, forKey: .letters)) ?? InvitationLetterSettings()
+        linkedIn = (try? c.decodeIfPresent(LinkedInSettings.self, forKey: .linkedIn)) ?? LinkedInSettings()
+        whatsApp = (try? c.decodeIfPresent(WhatsAppSettings.self, forKey: .whatsApp)) ?? WhatsAppSettings()
+    }
+}
+
+/// WhatsApp (Mac only, optional): reads the program's group from WhatsApp for Mac on this computer.
+public struct WhatsAppSettings: Codable, Hashable, Sendable {
+    public var enabled: Bool = false
+    /// Keep the group's photos and chat document in Drive up to date while the app runs.
+    public var autoSync: Bool = true
+    public init() {}
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        autoSync = try c.decodeIfPresent(Bool.self, forKey: .autoSync) ?? true
+    }
+}
+
+/// LinkedIn Member Data Portability (3rd party) — optional. Needs a LinkedIn developer app that LinkedIn has
+/// approved for the product; the client secret is in the Keychain.
+public struct LinkedInSettings: Codable, Hashable, Sendable {
+    public var clientId: String = ""
+    public init() {}
+
+    enum CodingKeys: String, CodingKey { case clientId }
+    /// Tolerates older settings (which also had a callback port).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clientId = try c.decodeIfPresent(String.self, forKey: .clientId) ?? ""
     }
 }
 
@@ -585,6 +630,8 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     public var feedbackFormId: String = ""
     /// The latest report draft for the association (Google Doc in the tour folder).
     public var reportDocId: String = ""
+    /// The latest internal report (all feedback, not for publication; Google Doc in the tour folder).
+    public var internalReportDocId: String = ""
     /// Google Sheet with the feedback form's responses (chosen in the app, linked on the program).
     public var feedbackResponsesId: String = ""
     public var googleCalendarId: String = "primary"
@@ -594,6 +641,13 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     public var handledMessageIds: [String] = []
     /// Mail addresses the user dismissed in "Contacts from emails" (not shown again for this tour).
     public var ignoredContactEmails: [String] = []
+    /// The participants' WhatsApp group (Mac, optional; the program's WhatsApp group field is the shared truth).
+    public var whatsappGroupJid: String = ""
+    public var whatsappGroupName: String = ""
+    /// Drive folder with the group's photos and the Google Doc with its messages (in the tour folder).
+    public var whatsappPhotosFolderId: String = ""
+    public var whatsappChatDocId: String = ""
+    public var whatsappLastSync: Date? = nil
 
     public init(name: String, startDate: Date, endDate: Date) {
         self.name = name; self.startDate = startDate; self.endDate = endDate
@@ -604,7 +658,8 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, city, startDate, endDate, campaignId, campaignName, programs, driveFolderId, team, tasks,
              hosts, links, agenda, agendaDocId, googleCalendarId, knowledgeBase, scrubLog, handledMessageIds,
-             feedbackFormId, reportDocId, feedbackResponsesId, ignoredContactEmails
+             feedbackFormId, reportDocId, internalReportDocId, feedbackResponsesId, ignoredContactEmails,
+             whatsappGroupJid, whatsappGroupName, whatsappPhotosFolderId, whatsappChatDocId, whatsappLastSync
     }
 
     public init(from d: Decoder) throws {
@@ -626,12 +681,18 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
         agendaDocId = try c.decodeIfPresent(String.self, forKey: .agendaDocId) ?? ""
         feedbackFormId = try c.decodeIfPresent(String.self, forKey: .feedbackFormId) ?? ""
         reportDocId = try c.decodeIfPresent(String.self, forKey: .reportDocId) ?? ""
+        internalReportDocId = try c.decodeIfPresent(String.self, forKey: .internalReportDocId) ?? ""
         feedbackResponsesId = try c.decodeIfPresent(String.self, forKey: .feedbackResponsesId) ?? ""
         googleCalendarId = try c.decodeIfPresent(String.self, forKey: .googleCalendarId) ?? "primary"
         knowledgeBase = try c.decodeIfPresent(String.self, forKey: .knowledgeBase) ?? ""
         scrubLog = try c.decodeIfPresent([ScrubLogEntry].self, forKey: .scrubLog) ?? []
         handledMessageIds = try c.decodeIfPresent([String].self, forKey: .handledMessageIds) ?? []
         ignoredContactEmails = try c.decodeIfPresent([String].self, forKey: .ignoredContactEmails) ?? []
+        whatsappGroupJid = try c.decodeIfPresent(String.self, forKey: .whatsappGroupJid) ?? ""
+        whatsappGroupName = try c.decodeIfPresent(String.self, forKey: .whatsappGroupName) ?? ""
+        whatsappPhotosFolderId = try c.decodeIfPresent(String.self, forKey: .whatsappPhotosFolderId) ?? ""
+        whatsappChatDocId = try c.decodeIfPresent(String.self, forKey: .whatsappChatDocId) ?? ""
+        whatsappLastSync = try c.decodeIfPresent(Date.self, forKey: .whatsappLastSync)
     }
 
     public func dueDate(_ task: TaskItem, calendar: Calendar = .current) -> Date {

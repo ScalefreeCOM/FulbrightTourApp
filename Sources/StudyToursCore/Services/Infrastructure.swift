@@ -14,14 +14,43 @@ public struct APIError: LocalizedError, Sendable {
 
     static func readable(_ body: String) -> String {
         if let d = body.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: d) {
-            // {"error": {"message": …}}  (Google)
-            if let e = (obj as? [String: Any])?["error"] as? [String: Any], let m = e["message"] as? String { return m }
+            // {"error": {"message": …, "details": [{"reason": …}]}}  (Google; streaming errors come as a 1-element array)
+            let google = (obj as? [String: Any])?["error"] ?? (obj as? [[String: Any]])?.first?["error"]
+            if let e = google as? [String: Any], let m = e["message"] as? String {
+                guard let reason = googleReason(e) else { return m }
+                return "\(m) [\(reason)]" + (googleHint(reason).map { " — \($0)" } ?? "")
+            }
             // {"error": "invalid_grant", "error_description": …}  (OAuth)
             if let o = obj as? [String: Any], let m = o["error_description"] as? String { return m }
             // [{"message": …, "errorCode": …}]  (Salesforce)
             if let a = obj as? [[String: Any]], let m = a.first?["message"] as? String { return m }
         }
         return String(body.prefix(400))
+    }
+
+    /// Google's machine-readable cause (`ErrorInfo.reason`), e.g. API_KEY_SERVICE_BLOCKED.
+    static func googleReason(_ e: [String: Any]) -> String? {
+        (e["details"] as? [[String: Any]])?.lazy.compactMap { $0["reason"] as? String }.first
+    }
+
+    /// What to do about the common Google API key problems.
+    static func googleHint(_ reason: String) -> String? {
+        switch reason {
+        case "SERVICE_DISABLED":
+            return "the Generative Language API is not enabled in the key's Google Cloud project; enable it there or create the key in Google AI Studio"
+        case "API_KEY_SERVICE_BLOCKED":
+            return "the key's API restrictions do not allow the Generative Language API; allow it in Google Cloud → Credentials or use an unrestricted AI Studio key"
+        case "API_KEY_INVALID", "API_KEY_EXPIRED":
+            return "the key is invalid or expired; create a new one in Google AI Studio and save it in Settings"
+        case "API_KEY_IP_ADDRESS_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_ANDROID_APP_BLOCKED", "API_KEY_IOS_APP_BLOCKED":
+            return "the key's application restrictions block this Mac; remove them in Google Cloud → Credentials"
+        case "CONSUMER_SUSPENDED", "BILLING_DISABLED":
+            return "the key's Google Cloud project is suspended or has no billing; check the project in Google Cloud"
+        case "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "IAM_PERMISSION_DENIED":
+            return "the key's project has no access to this model; choose another model in Settings"
+        default:
+            return nil
+        }
     }
 }
 
@@ -76,6 +105,12 @@ public enum Keychain {
     /// Tests point this at a separate service so they never touch the real secrets.
     nonisolated(unsafe) static var serviceOverride: String?
     private static var activeService: String { serviceOverride ?? service }
+
+    /// Uses a separate, normally empty Keychain item (snapshot runs), so the real secrets are never read.
+    public static func useSeparateService(_ name: String) {
+        serviceOverride = name
+        resetCache()
+    }
 
     public static func set(_ value: String?, for key: String) {
         store.lock.lock(); defer { store.lock.unlock() }
@@ -146,6 +181,10 @@ public enum Keychain {
         public static let geminiKey = "gemini.apiKey"
         public static let claudeKey = "claude.apiKey"
         public static let pandaDocKey = "pandadoc.apiKey"
+        public static let stripeKey = "stripe.apiKey"
+        public static let linkedInSecret = "linkedin.clientSecret"
+        /// JSON: access token, expiry and (if LinkedIn issued one) refresh token of the signed-in member.
+        public static let linkedInToken = "linkedin.token"
     }
 }
 

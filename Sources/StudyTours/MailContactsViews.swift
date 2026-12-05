@@ -12,13 +12,13 @@ struct MailContactsCard: View {
         let result = state.currentMailContacts
         Card(title: "Contacts from emails") {
             Text("Scans the mailbox for mails about this tour (host organizations' domains, the city and the program name, from ten months before until three months after the tour — only sender, recipients and subject are read) and lists the people who are not in the database yet. The AI reads name, organization and job title from their signatures. New people are added as leads — convert them in Salesforce (to a contact of the host organization, with the contact role on the host visit). Do this before creating the thank-you campaign so they get the letter.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             HStack {
                 TextField("Gmail search — empty: automatic", text: $state.mailContactsQuery)
                     .textFieldStyle(.roundedBorder).font(.caption)
                     .help("Leave empty for the automatic search, or enter a Gmail search, e.g. label:luxembourg-2027")
                 Button(result == nil ? "Scan emails" : "Scan again") { state.scanMailContacts() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).tint(Theme.fbBlue)
                     .disabled(!state.googleConnected || !state.salesforceConnected || state.tour.campaignId.isEmpty || state.busy != nil)
             }
             if !state.googleConnected || !state.salesforceConnected {
@@ -26,7 +26,7 @@ struct MailContactsCard: View {
             }
             if let r = result {
                 Text("\(r.scannedMails) mails scanned\(r.scannedMails >= 500 ? " (the newest 500 — narrow the search to see older ones)" : "") · search: \(r.query)")
-                    .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(3)
+                    .font(.caption2).foregroundStyle(Theme.textSecondary).textSelection(.enabled).lineLimit(3)
                 if !r.visitsWithoutContacts.isEmpty {
                     Label("Host visits without contacts: " + r.visitsWithoutContacts.map(\.label).joined(separator: ", "),
                           systemImage: "person.crop.circle.badge.questionmark")
@@ -63,7 +63,7 @@ struct MailContactsCard: View {
                 .help("Creates a lead for every ticked row")
         }
         if rows.isEmpty {
-            Text("Everyone in the tour's mails is in the database.").font(.caption).foregroundStyle(.secondary)
+            Text("Everyone in the tour's mails is in the database.").font(.caption).foregroundStyle(Theme.textSecondary)
         }
         ForEach(rows) { c in
             NewPersonRow(candidate: binding(c.address), visits: r.visits)
@@ -75,9 +75,9 @@ struct MailContactsCard: View {
     @ViewBuilder private func unlinkedSection(_ r: MailContacts.Result) -> some View {
         Text("In the database, not on any host visit (\(r.unlinked.count))").bold()
         Text("Contacts from the mails who are not a contact role on any of this tour's host visits, and leads that are no program participants (e.g. added above). Relate them where they belong — a lead is converted into a contact of the host organization first. Host visits without contacts are listed first.")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(Theme.textSecondary)
         if r.unlinked.isEmpty {
-            Text("Nothing to relate.").font(.caption).foregroundStyle(.secondary)
+            Text("Nothing to relate.").font(.caption).foregroundStyle(Theme.textSecondary)
         }
         ForEach(r.unlinked) { c in
             UnlinkedContactRow(candidate: binding(c.address), visits: r.visits)
@@ -137,7 +137,7 @@ struct MailSummary: View {
             }
         }
         Text("\(candidate.mails) mail\(candidate.mails == 1 ? "" : "s") · latest \(candidate.lastDate.formatted(date: .abbreviated, time: .omitted)): \(candidate.lastSubject)")
-            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            .font(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
     }
 }
 
@@ -161,7 +161,7 @@ struct NewPersonRow: View {
                 .textFieldStyle(.roundedBorder).font(.caption)
                 HStack(spacing: 10) {
                     if !candidate.hostVisit.isEmpty {
-                        Label("host visit: \(candidate.hostVisit)", systemImage: "building.columns").font(.caption2).foregroundStyle(.secondary)
+                        Label("host visit: \(candidate.hostVisit)", systemImage: "building.columns").font(.caption2).foregroundStyle(Theme.textSecondary)
                     }
                     if candidate.isFunctionAddress {
                         Text("function address, not a person").font(.caption2).foregroundStyle(Theme.warnOnDark)
@@ -201,14 +201,14 @@ struct UnlinkedContactRow: View {
                             .background(Theme.fbMid.opacity(0.75), in: Capsule())
                             .help("A lead that is no program participant — it becomes a contact when related")
                     }
-                    if !candidate.organization.isEmpty { Text(candidate.organization).font(.caption).foregroundStyle(.secondary) }
+                    if !candidate.organization.isEmpty { Text(candidate.organization).font(.caption).foregroundStyle(Theme.textSecondary) }
                     if let id = candidate.existing?.id, let u = state.salesforce.recordURL(id) { Link("Open", destination: u).font(.caption) }
                 }
                 MailSummary(candidate: candidate)
                 HStack {
                     VisitPicker(candidate: $candidate, visits: visits)
                     if !candidate.reason.isEmpty {
-                        Text("suggested: \(candidate.reason)").font(.caption2).foregroundStyle(.secondary)
+                        Text("suggested: \(candidate.reason)").font(.caption2).foregroundStyle(Theme.textSecondary)
                     }
                 }
             }
@@ -247,7 +247,7 @@ struct IgnoredAddressesView: View {
                 Button("Restore all") { state.resetIgnoredMailContacts() }.font(.caption)
             } label: {
                 Text("\(ignored.count) ignored address\(ignored.count == 1 ? "" : "es") (stored on this Mac, all tours)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
             }
         }
     }
