@@ -101,4 +101,6 @@ public enum DriveStructure {
     public static func feedbackFormName(program: String) -> String { "\(program) – Feedback" }
     public static func reportName(program: String) -> String { "\(program) – Report (for publication)" }
     public static func internalReportName(program: String) -> String { "\(program) – Report (INTERNAL)" }
+    /// The internal report with its sources as endnotes, to check where statements come from.
+    public static func internalReportSourcesName(program: String) -> String { "\(program) – Report (INTERNAL, with sources)" }
 }

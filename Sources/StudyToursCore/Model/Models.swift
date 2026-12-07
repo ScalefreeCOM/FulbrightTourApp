@@ -632,6 +632,8 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     public var reportDocId: String = ""
     /// The latest internal report (all feedback, not for publication; Google Doc in the tour folder).
     public var internalReportDocId: String = ""
+    /// The same internal report with the sources as endnotes — for checking where statements come from (not linked).
+    public var internalReportSourcesDocId: String = ""
     /// Google Sheet with the feedback form's responses (chosen in the app, linked on the program).
     public var feedbackResponsesId: String = ""
     public var googleCalendarId: String = "primary"
@@ -658,7 +660,7 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, city, startDate, endDate, campaignId, campaignName, programs, driveFolderId, team, tasks,
              hosts, links, agenda, agendaDocId, googleCalendarId, knowledgeBase, scrubLog, handledMessageIds,
-             feedbackFormId, reportDocId, internalReportDocId, feedbackResponsesId, ignoredContactEmails,
+             feedbackFormId, reportDocId, internalReportDocId, internalReportSourcesDocId, feedbackResponsesId, ignoredContactEmails,
              whatsappGroupJid, whatsappGroupName, whatsappPhotosFolderId, whatsappChatDocId, whatsappLastSync
     }
 
@@ -682,6 +684,7 @@ public struct Tour: Codable, Identifiable, Hashable, Sendable {
         feedbackFormId = try c.decodeIfPresent(String.self, forKey: .feedbackFormId) ?? ""
         reportDocId = try c.decodeIfPresent(String.self, forKey: .reportDocId) ?? ""
         internalReportDocId = try c.decodeIfPresent(String.self, forKey: .internalReportDocId) ?? ""
+        internalReportSourcesDocId = try c.decodeIfPresent(String.self, forKey: .internalReportSourcesDocId) ?? ""
         feedbackResponsesId = try c.decodeIfPresent(String.self, forKey: .feedbackResponsesId) ?? ""
         googleCalendarId = try c.decodeIfPresent(String.self, forKey: .googleCalendarId) ?? "primary"
         knowledgeBase = try c.decodeIfPresent(String.self, forKey: .knowledgeBase) ?? ""

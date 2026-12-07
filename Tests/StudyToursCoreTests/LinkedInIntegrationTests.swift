@@ -323,7 +323,7 @@ final class LinkedInPostsTests: XCTestCase {
         var facts = Feedback.Facts(tourName: "x", city: "Brussels", start: w.start, end: w.end, attendees: nil, visits: [], agenda: [])
         facts.posts = posts
         let prompt = Feedback.reportPrompt(facts: facts, summary: nil).prompt
-        XCTAssertTrue(prompt.contains("reposted Friday, 2 October 2026, without own words"), prompt)
+        XCTAssertTrue(prompt.contains("reposted Friday, 2nd October 2026, without own words"), prompt)
         XCTAssertFalse(prompt.contains("[L1]"))   // the publication report has no source ids
         XCTAssertTrue(prompt.contains("never describe what it says"))
         XCTAssertEqual(Feedback.sources(facts: facts, summary: nil, answers: false).first { $0.id == "L1" }?.text.hasPrefix("LinkedIn repost"), true)

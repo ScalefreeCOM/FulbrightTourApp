@@ -162,7 +162,7 @@ final class FeedbackTests: XCTestCase {
                                    highlightQuotes: ["A1", "Q1"])
         // the publication report drops anonymous answers even if the AI used their markers
         let external = Feedback.reportHTML(draft, summary: s, facts: facts)
-        XCTAssertTrue(external.contains(Feedback.publicationBanner))
+        XCTAssertFalse(external.contains("FOR PUBLICATION"))   // no banner in the publication report
         XCTAssertFalse(external.contains("private takeaway"))
         XCTAssertTrue(external.contains("— Jane Doe"))
         // the internal report quotes answers anonymously and names only the publishable quote
@@ -251,11 +251,11 @@ final class FeedbackTests: XCTestCase {
         XCTAssertTrue(html.contains("“Meeting the members of parliament was the most inspiring part of the whole week.” — Jane Doe"))
         XCTAssertTrue(html.contains("transatlantic relations.” — a participant"))
         XCTAssertFalse(html.contains("{{"))                                  // unknown marker Q99 removed
-        XCTAssertTrue(html.contains("Voices from the participants"))
+        XCTAssertFalse(html.contains("Voices from the participants"))      // Q2 is already quoted in the text, Q7 unknown
         XCTAssertFalse(html.contains("John Roe"))                            // anonymous respondent's name never appears
         XCTAssertFalse(html.contains("Max Muster"))
         XCTAssertFalse(html.contains("For the editors"))                  // no editors' section any more
-        XCTAssertTrue(html.contains(Feedback.publicationBanner))
+        XCTAssertFalse(html.contains("FOR PUBLICATION"))
     }
 
     func testDraftDecodesFromAIOutput() {
@@ -319,5 +319,55 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(files[0].viewedByMe, ISO8601DateFormatter().date(from: "2027-05-03T08:00:00Z"))
         XCTAssertEqual(files[1].name, "(untitled)")
         XCTAssertNil(files[1].modified)
+    }
+
+    // MARK: Reviewers' comments on the first drafts (fictitious data)
+
+    func testSignatureUnderAnAnswerIsRemoved() {
+        XCTAssertEqual(Feedback.strippingSignature("Thank you all for a memorable trip! Jane Doe", name: "Jane Doe"),
+                       "Thank you all for a memorable trip!")
+        XCTAssertEqual(Feedback.strippingSignature("Great week. – Jane", name: "Jane Doe"), "Great week.")
+        XCTAssertEqual(Feedback.strippingSignature("Great week.\nJANE DOE ", name: "Jane Doe"), "Great week.")
+        // a name inside the text, or no name, stays
+        XCTAssertEqual(Feedback.strippingSignature("I thanked Jane Doe", name: "Jane Doe"), "I thanked Jane Doe")
+        XCTAssertEqual(Feedback.strippingSignature("Great week. Jane Doe", name: nil), "Great week. Jane Doe")
+        XCTAssertEqual(Feedback.strippingSignature("Jane Doe", name: "Jane Doe"), "Jane Doe")
+    }
+
+    func testDatesUseOrdinalDays() {
+        XCTAssertEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30, 31].map(Feedback.ordinal),
+                       ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "30th", "31st"])
+        let d = DateComponents(calendar: .current, year: 2026, month: 10, day: 2).date!
+        XCTAssertEqual(Feedback.date(d), "2nd October 2026")
+        XCTAssertEqual(Feedback.date(d, month: false, year: false), "2nd")
+    }
+
+    func testInternalPromptStatesTheResponseRateAndTheRules() {
+        let summary = Feedback.Summary(responseCount: 7, roles: .init(consent: nil, name: nil, quoteSources: []), ratings: [], choices: [],
+                                       quotes: [], consented: 0, named: 0, answers: [])
+        let facts = Feedback.Facts(tourName: "x", city: "Example City", start: Date(), end: Date(), attendees: 38,
+                                   visits: [(organization: "Example Agency", date: nil, speakers: ["Jane Doe, Adviser"])], agenda: [])
+        let (system, prompt) = Feedback.internalReportPrompt(facts: facts, summary: summary)
+        XCTAssertTrue(prompt.contains("7 responses from 38 participants, a response rate of 18% — preliminary"))
+        XCTAssertTrue(system.contains("Never use these words or phrases"))
+        XCTAssertTrue(system.contains("at every visit, not only at some"))
+        XCTAssertTrue(prompt.contains("can't remember her name"))
+        let publication = Feedback.reportPrompt(facts: facts, summary: nil)
+        XCTAssertTrue(publication.system.contains("Never use these words or phrases"))
+        XCTAssertTrue(publication.system.contains("at every visit, not only at some"))
+    }
+
+    func testStyleCheckFindsRejectedWordsAndAsksForARevisionKeepingMarkers() throws {
+        let d = Feedback.Draft(title: "Inside the Heart of Europe", lead: "An unparalleled week.",
+                               sections: [.init(heading: "Visits", paragraphs: ["It was a deep-dive into EU summits. {{Q1}} [[V1]]"])],
+                               highlightQuotes: nil)
+        XCTAssertEqual(Feedback.styleFindings(d), ["unparalleled", "deep-dive", "heart of Europe", "EU summits"])
+        let plain = Feedback.Draft(title: "A week in Example City", lead: "Twenty alumni visited three institutions.",
+                                   sections: [], highlightQuotes: nil)
+        XCTAssertTrue(Feedback.styleFindings(plain).isEmpty)
+        let r = try XCTUnwrap(Feedback.revisionPrompt(d, findings: Feedback.styleFindings(d)))
+        XCTAssertTrue(r.prompt.contains("{{Q1}} [[V1]]"))
+        XCTAssertTrue(r.prompt.contains("“unparalleled”"))
+        XCTAssertEqual(d.quotedIds, ["Q1"])
     }
 }
