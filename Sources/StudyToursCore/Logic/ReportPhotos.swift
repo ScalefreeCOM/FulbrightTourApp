@@ -130,12 +130,25 @@ public enum ReportPhotos {
         For each photo write a short caption (max. 20 words) in English. For a LinkedIn picture, base the caption on the \
         post's text and on what the picture shows — the visit, place, topic or occasion the post describes. For the \
         other photos, say only what the photo shows; you may name the visit or place when the photo's time matches an \
-        agenda entry below. Never name people (unless a LinkedIn post names a speaker or host shown), and never invent details.
+        agenda entry or visit below. Name the speakers or panelists shown, with their role, when the post's text names \
+        them (e.g. "Panel with Jane Doe, MEP (Renew), and John Doe, Example University") or when the photo's time matches \
+        a visit whose speakers are listed below and the photo clearly shows that session; never write "a speaker" or \
+        "four panelists" when the names are known. Without names, describe the session (e.g. "Panel on AI governance at \
+        the Example Representation"). Plain and factual: no filler such as "poses for a photo" or "participates in a \
+        discussion" — a group photo is simply "The group outside the European Commission". Never name participants and \
+        never invent details.
         Answer as JSON: {"photos": [{"id": "P3", "caption": "…"}]} in the order they should appear.
         """
+        let visits = facts.visits.map { v in
+            "- " + (v.date.map { f.string(from: $0) + ": " } ?? "") + v.organization
+                + (v.speakers.isEmpty ? "" : " — speakers: " + v.speakers.joined(separator: "; "))
+        }
         let prompt = """
         Tour agenda (confirmed entries):
         \(agenda.isEmpty ? "(none)" : agenda.joined(separator: "\n"))
+
+        Confirmed visits and their speakers ("Name, Title"):
+        \(visits.isEmpty ? "(none)" : visits.joined(separator: "\n"))
 
         The photos are above, each labelled with its id and the time it was taken or posted.
         """

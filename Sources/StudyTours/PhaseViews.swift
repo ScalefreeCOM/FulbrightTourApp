@@ -863,7 +863,7 @@ struct ReportCard: View {
 
     var body: some View {
         Card(title: "Report for the association") {
-            Text("Two Google Docs from the report template, saved in the tour folder and linked on the program. **For publication** (Report External): an article about the tour — programme, visits, speakers, encounters — with only the quotes attendees agreed to publish, with their names; no figures. **Internal** (Report Internal): the same account of the tour, extended with the evaluation — figures, every answer in the form quoted anonymously, criticism and recommendations — with the sources as endnotes. Not for publication.")
+            Text("Two Google Docs from the report template, saved in the tour folder and linked on the program. **For publication** (Report External): an article about the tour — programme, visits, speakers, encounters — with only the quotes attendees agreed to publish, with their names; no figures. **Internal** (Report Internal): the same account of the tour, extended with the evaluation — figures, every answer in the form quoted anonymously, criticism and recommendations. Not for publication. A copy of the internal report with the sources as endnotes is saved next to it for checking.")
                 .font(.caption).foregroundStyle(Theme.textSecondary)
             let blocked = !state.ai.isConfigured || !state.googleConnected || state.tour.driveFolderId.isEmpty
             Button("Draft report for publication") { state.draftReport() }
@@ -874,6 +874,13 @@ struct ReportCard: View {
                 .disabled(blocked || state.tour.feedbackFormId.isEmpty)
                 .help(state.tour.feedbackFormId.isEmpty ? "Needs the tour's feedback form" : "Drafts the internal report and links it on the program")
             LinkedFileRow(kind: .internalReport)
+            if !state.tour.internalReportSourcesDocId.isEmpty, let u = URL(string: DriveStructure.docURL(state.tour.internalReportSourcesDocId)) {
+                HStack(spacing: 6) {
+                    Image(systemName: "list.number").foregroundStyle(Theme.textSecondary)
+                    Link("Internal report with sources (for checking)", destination: u).font(.caption)
+                }
+                .help("The same internal report with numbered references to the material each statement rests on. Not linked on the program.")
+            }
             Text("Drafted with \(state.settings.aiProvider.rawValue). Only visits that are Closed Won in the database are used. The internal report sends every free-text answer (without names or emails) to the AI; both send your LinkedIn posts about the tour if LinkedIn is connected.")
                 .font(.caption2).foregroundStyle(Theme.textSecondary)
             if state.tour.feedbackFormId.isEmpty {

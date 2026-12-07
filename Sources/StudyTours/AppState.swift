@@ -906,18 +906,20 @@ final class AppState {
         run("Drafting the report…") {
             guard !self.tour.driveFolderId.isEmpty else { throw AppError("Create the tour folder in Drive first (Setup phase).") }
             if !self.tour.feedbackFormId.isEmpty { try await self.refreshFeedback() }
-            let (facts, note) = try await self.verifiedReportFacts()
+            let (facts, factsNote) = try await self.verifiedReportFacts()
             let summary = self.feedbackLoadedFor == self.tour.feedbackFormId ? self.feedbackSummary : nil
             let (system, prompt) = Feedback.reportPrompt(facts: facts, summary: summary)
             let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.5)
-            guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
+            guard let first = Assistant.decode(Feedback.Draft.self, from: text) else {
                 throw AppError("The AI did not return a usable report — please try again.")
             }
+            let (draft, styleNote) = await self.polished(first)
+            let note = factsNote + styleNote
             let name = DriveStructure.reportName(program: self.tour.name)
             let previous = self.tour.reportDocId
             let doc = try await self.createReportDocument(
                 name: name, draft: draft, quotes: summary?.quotes ?? [],
-                sources: [], classification: Feedback.publicationBanner,   // no references in the publication report
+                sources: [], classification: "",   // no banner and no references in the publication report
                 color: (0.11, 0.37, 0.13), highlightsHeading: "Voices from the participants", facts: facts) {
                 Feedback.reportHTML(draft, summary: summary, facts: facts)
             }
@@ -944,12 +946,30 @@ final class AppState {
         }
     }
 
+    /// One editing pass when the draft uses words the reviewers rejected (exaggerated or AI-sounding): the AI rewrites
+    /// only those sentences. The revision is used only if it keeps every quote marker; what is left is named in the note.
+    private func polished(_ draft: Feedback.Draft) async -> (Feedback.Draft, String) {
+        let findings = Feedback.styleFindings(draft)
+        guard !findings.isEmpty, let (system, prompt) = Feedback.revisionPrompt(draft, findings: findings) else { return (draft, "") }
+        busy = "Editing the wording…"
+        guard let text = try? await ai.generate(system: system, prompt: prompt, json: true, temperature: 0.3),
+              let revised = Assistant.decode(Feedback.Draft.self, from: text), !revised.sections.isEmpty,
+              revised.quotedIds == draft.quotedIds else {
+            return (draft, " · wording to check: " + findings.joined(separator: ", "))
+        }
+        var r = revised
+        r.highlightQuotes = draft.highlightQuotes   // the editing pass never changes the choice of quotes
+        let left = Feedback.styleFindings(r)
+        return (r, left.isEmpty ? "" : " · wording to check: " + left.joined(separator: ", "))
+    }
+
     /// `sources`: the references to list as endnotes (internal report); empty → none.
     /// Creates a report as a copy of the report template (config `reportTemplateId`), filled with the draft;
     /// without a template, the HTML version is uploaded as a plain Google Doc.
     private func createReportDocument(name: String, draft: Feedback.Draft, quotes: [Feedback.Quote], sources: [Feedback.Source],
                                       classification: String, color: (red: Double, green: Double, blue: Double),
-                                      highlightsHeading: String, facts: Feedback.Facts, html: () -> String) async throws -> String {
+                                      highlightsHeading: String, facts: Feedback.Facts, photos: Bool = true,
+                                      html: () -> String) async throws -> String {
         let template = AppConfig.current.reportTemplateId
         guard !template.isEmpty else {
             let doc = try await google.upload(name: name, data: Data(html().utf8), mimeType: "text/html",
@@ -960,7 +980,7 @@ final class AppState {
         let structure = try await google.document(doc)
         let blocks = ReportDocument.blocks(draft, quotes: quotes, highlightsHeading: highlightsHeading,
                                            classification: classification, templateText: InvitationLetter.plainText(structure),
-                                           sources: sources, photosMarker: true)
+                                           sources: sources, photosMarker: photos)
         let values = ReportDocument.values(draft, quotes: quotes, classification: classification, facts: facts)
         try await google.updateDocument(doc, requests: ReportDocument.fillRequests(document: structure, blocks: blocks, values: values,
                                                                                    classificationColor: color,
@@ -1078,6 +1098,11 @@ final class AppState {
         var facts = checked.facts
         let excluded = checked.excluded
         var note = excluded.isEmpty ? "" : " · left out (not Closed Won): " + excluded.joined(separator: ", ")
+        // the reports name every speaker with role and affiliation: visits without speakers in the database are named
+        let noSpeakers = facts.visits.filter(\.speakers.isEmpty).map(\.organization)
+        if !noSpeakers.isEmpty {
+            note += " · no speakers in the database for: " + noSpeakers.joined(separator: ", ") + " (add them as contact roles with name and title)"
+        }
         // the connected team member's own LinkedIn posts about the tour, as a first-hand source (optional)
         if linkedIn.isConfigured {
             if !linkedIn.isConnected {
@@ -1231,26 +1256,48 @@ final class AppState {
             guard let summary = self.feedbackSummary, summary.responseCount > 0 else {
                 throw AppError("The feedback form has no responses yet.")
             }
-            let (facts, note) = try await self.verifiedReportFacts()
+            let (facts, factsNote) = try await self.verifiedReportFacts()
             let (system, prompt) = Feedback.internalReportPrompt(facts: facts, summary: summary)
             let text = try await self.ai.generate(system: system, prompt: prompt, json: true, temperature: 0.4)
-            guard let draft = Assistant.decode(Feedback.Draft.self, from: text) else {
+            guard let first = Assistant.decode(Feedback.Draft.self, from: text) else {
                 throw AppError("The AI did not return a usable report — please try again.")
             }
+            let (draft, styleNote) = await self.polished(first)
+            let note = factsNote + styleNote
             let name = DriveStructure.internalReportName(program: self.tour.name)
             let previous = self.tour.internalReportDocId
+            // the internal report reads without references; a copy with the sources as endnotes shows where each
+            // statement comes from (for checking, not linked on the program, no photos)
             let doc = try await self.createReportDocument(
                 name: name, draft: draft, quotes: summary.quotes + summary.answers,
-                sources: Feedback.sources(facts: facts, summary: summary, answers: true), classification: Feedback.internalBanner,
+                sources: [], classification: Feedback.internalBanner,
                 color: (0.72, 0.11, 0.11), highlightsHeading: "Selected voices", facts: facts) {
                 Feedback.internalReportHTML(draft, summary: summary, facts: facts)
             }
             guard !doc.isEmpty else { throw AppError("Google Drive did not return the report document.") }
+            self.busy = "Saving the copy with sources…"
+            let sourcesName = DriveStructure.internalReportSourcesName(program: self.tour.name)
+            let previousSources = self.tour.internalReportSourcesDocId
+            var sourcesNote = ""
+            do {
+                let copy = try await self.createReportDocument(
+                    name: sourcesName, draft: draft, quotes: summary.quotes + summary.answers,
+                    sources: Feedback.sources(facts: facts, summary: summary, answers: true), classification: Feedback.internalBanner,
+                    color: (0.72, 0.11, 0.11), highlightsHeading: "Selected voices", facts: facts, photos: false) {
+                    Feedback.internalReportHTML(draft, summary: summary, facts: facts, withSources: true)
+                }
+                if !previousSources.isEmpty, previousSources != copy {
+                    try? await self.google.renameFile(previousSources, to: "\(sourcesName) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
+                }
+                self.tour.internalReportSourcesDocId = copy
+            } catch {
+                sourcesNote = " · copy with sources not saved: \(error.localizedDescription)"
+            }
             self.busy = "Choosing photos…"
             if !previous.isEmpty, previous != doc {
                 try? await self.google.renameFile(previous, to: "\(name) – previous version \(Date().formatted(date: .numeric, time: .shortened))")
             }
-            let photoNote = await self.addReportPhotos(doc: doc, facts: facts, publication: false)
+            let photoNote = await self.addReportPhotos(doc: doc, facts: facts, publication: false) + sourcesNote
             self.tour.internalReportDocId = doc
             if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
             // link it on the program (Report_Internal__c) so the team finds it; skipped if the field is not deployed yet

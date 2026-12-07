@@ -314,28 +314,43 @@ in *Settings → Templates* from your recent forms; `feedbackFormTemplateId` in 
 publishes it and saves the link on the program (`Feedback_Form__c`). The link for attendees can be copied from the
 card. *Load responses* reads the answers via the Google Forms API and shows the overall ratings and the quotable
 answers. Two reports are drafted as Google Docs in the tour folder; both name the tour only by city and dates:
-- *Draft report for publication* ("<tour> – Report (for publication)", marked as such and linked on the program in
-  `Report_External__c`) prepares an article for publications such as FRANKLY from the agenda, the confirmed visits
+- *Draft report for publication* ("<tour> – Report (for publication)", without a marking at the top, linked on the
+  program in `Report_External__c`) prepares an article for publications such as FRANKLY from the agenda, the confirmed visits
   and speakers and the general impression of the feedback (no figures). It only uses the quotes attendees agreed to
   publish (the "quote we can publish with your name" question), with their names.
 - *Draft internal report* ("<tour> – Report (INTERNAL)", marked not for publication, linked on the program in
   `Report_Internal__c`) is the extended version of the article for the organizing team and the board: the same
   account of the tour and its visits, followed by the evaluation from every answer in the form — figures, criticism
-  and recommendations, quoting answers anonymously. Only the publishable quotes carry a name. Its statements carry
-  their sources as endnotes (superscript numbers and a "Sources" list at the end: tour record, confirmed visit, agenda
-  entry, LinkedIn post with its link, feedback question or anonymous answer). Every free-text answer (without names or
-  emails) is sent to the AI.
+  and recommendations, quoting answers anonymously. Only the publishable quotes carry a name. It states how many
+  participants answered and, below a response rate of 50%, calls the figures preliminary. Every free-text answer
+  (without names or emails) is sent to the AI.
+- Next to it, "<tour> – Report (INTERNAL, with sources)" is saved for checking: the same text with the sources as
+  endnotes (superscript numbers and a "Sources" list at the end: tour record, confirmed visit, agenda entry, LinkedIn
+  post with its link, feedback question or anonymous answer). It has no photos and is not linked on the program; the
+  report card links it.
+
+**How the reports are written** (from the reviewers' comments on the first drafts): plain, sober and concrete — no
+superlatives, marketing language, clichés or filler connectors; EU institutions named precisely (the European Council
+is not the Council of the EU); abbreviations introduced at first use; dates with ordinal days ("30th September").
+Every speaker the material gives is named at every visit, with role and affiliation (party group of MEPs, DG at the
+Commission) — before drafting, the status line lists the visits without speakers in Salesforce. Words the reviewers
+rejected (e.g. *unparalleled*, *demystify*, *deep dive*, *EU summits*) are checked after drafting: if any appear, the AI
+rewrites only those sentences once (kept only if every quote stays in place), and what is left is named in the status
+line. A respondent's own name signed under an answer is removed (it would appear twice, or give an anonymous answer
+away); a highlighted quote never repeats one already quoted in the text; answers unkind to a speaker or with personal
+asides are not quoted.
 
 Both reports are copies of the report template (`reportTemplateId` in the config file). Placeholders in the template:
-`{{classification}}` (the publication / internal marking), `{{title}}`, `{{lead}}`, `{{body}}` (the article, with
+`{{classification}}` (the internal marking; empty in the publication report), `{{title}}`, `{{lead}}`, `{{body}}` (the article, with
 headings and quotes), `{{city}}`, `{{dates}}`, `{{year}}` and `{{date}}` (today). Without `{{body}}` the article is
 added at the end; marking, title or lead without a placeholder go at the top of the article. Without a template the
 reports are plain Google Docs.
 
 **Photos in the reports.** If the tour has a WhatsApp photos folder (see *WhatsApp group* below), the AI looks at
 reduced previews of up to 24 of its photos — preferably from the tour days, spread over time, labelled with the time
-taken only — and picks 3–5 for each report, with short captions that describe only what is visible (matched to an
-agenda entry by time, never naming people; for the publication report it prefers group and venue shots). The
+taken only — and picks 3–5 for each report, with short, plain captions (matched to an agenda entry or visit by time; speakers and
+panelists are named with their role when the post or the visit's speaker list identifies them, participants never; no
+filler such as "poses for a photo"; for the publication report it prefers group and venue shots). The
 **original photos, at full resolution**, go into an *Impressions from the tour* section (before the sources in the
 internal report). Google Docs only inserts images from a public address, so each chosen photo is copied, the copy
 shared by link while Docs fetches it, then deleted; the originals are never shared. If that fails (e.g. link sharing is
@@ -357,8 +372,8 @@ only for posts that pass the tour filter. *Settings → LinkedIn* shows what the
 Finder*, *Clear cache*); *Test connection* shows how LinkedIn's lists line up with your posts.
 
 The internal report opens with an *Executive summary* for the board — 4–6 bullet points with the key figures, what
-worked, the main criticism and the top recommendations — right after the lead. Its numbered references under *Sources*
-are left-aligned. Both reports end with a small line, like the "via …" line of the app's emails: *Drafted via the
+worked, the main criticism and the top recommendations — right after the lead. In the copy with sources, the numbered
+references under *Sources* are left-aligned. Both reports end with a small line, like the "via …" line of the app's emails: *Drafted via the
 Fulbright Study Tours app: https://github.com/ScalefreeCOM/FulbrightTourApp* (the last element of the document, after
 anything the template has below `{{body}}`).
 

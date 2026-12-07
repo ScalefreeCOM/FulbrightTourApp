@@ -100,7 +100,7 @@ public enum ReportDocument {
                               photosMarker: Bool = false) -> [Block] {
         let src = Dictionary(sources.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
         var b: [Block] = []
-        if !templateText.contains("{{classification}}") { b.append(Block(style: .classification, text: classification)) }
+        if !templateText.contains("{{classification}}"), !classification.isEmpty { b.append(Block(style: .classification, text: classification)) }
         if !templateText.contains("{{title}}") { b.append(Block(style: .title, text: d.title)) }
         if !templateText.contains("{{lead}}") {
             let r = resolve(d.lead, quotes: quotes, sources: src)
@@ -119,7 +119,7 @@ public enum ReportDocument {
                 if !r.text.isEmpty { b.append(Block(style: .paragraph, text: r.text, italic: r.italic, footnotes: r.footnotes)) }
             }
         }
-        let highlights = (d.highlightQuotes ?? []).compactMap { id in quotes.first { $0.id == id } }
+        let highlights = d.highlights(quotes)   // never one already quoted in the text
         if !highlights.isEmpty {
             b.append(Block(style: .heading, text: highlightsHeading))
             for q in highlights {
@@ -284,15 +284,12 @@ public enum ReportDocument {
     /// Values for the simple placeholders.
     public static func values(_ d: Feedback.Draft, quotes: [Feedback.Quote], classification: String, facts: Feedback.Facts,
                               today: Date = Date()) -> [String: String] {
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_GB")
-        f.dateFormat = "d MMMM yyyy"
-        let end = f.string(from: facts.end)
-        f.dateFormat = Calendar.current.isDate(facts.start, equalTo: facts.end, toGranularity: .month) ? "d" : "d MMMM"
-        let dates = facts.start == facts.end ? end : "\(f.string(from: facts.start)) – \(end)"
-        f.dateFormat = "d MMMM yyyy"
+        let end = Feedback.date(facts.end)
+        let sameMonth = Calendar.current.isDate(facts.start, equalTo: facts.end, toGranularity: .month)
+        let dates = facts.start == facts.end ? end : "\(Feedback.date(facts.start, month: !sameMonth, year: false)) – \(end)"
         // placeholder text carries no endnotes: citations in the lead are dropped there
         return ["title": d.title, "lead": resolve(d.lead, quotes: quotes).text, "classification": classification,
                 "city": facts.city, "dates": dates, "year": String(Calendar.current.component(.year, from: facts.start)),
-                "date": f.string(from: today)]
+                "date": Feedback.date(today)]
     }
 }

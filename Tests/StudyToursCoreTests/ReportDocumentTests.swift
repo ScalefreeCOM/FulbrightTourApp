@@ -29,8 +29,15 @@ final class ReportDocumentTests: XCTestCase {
 
     func testBlocksSkipWhatTheTemplateHasPlaceholdersFor() {
         let b = ReportDocument.blocks(draft, quotes: quotes, highlightsHeading: "Voices", classification: "INTERNAL", templateText: "{{title}}\n{{body}}")
-        XCTAssertEqual(b.map(\.style), [.classification, .lead, .heading, .paragraph, .heading, .quote])
-        XCTAssertEqual(b.last?.text, "“Brussels was eye-opening.” — Jane Doe")
+        // Q1 is already quoted in the lead: not highlighted again
+        XCTAssertEqual(b.map(\.style), [.classification, .lead, .heading, .paragraph])
+        var other = draft
+        other.lead = "Lead"
+        let withHighlight = ReportDocument.blocks(other, quotes: quotes, highlightsHeading: "Voices", classification: "INTERNAL", templateText: "{{title}}\n{{body}}")
+        XCTAssertEqual(withHighlight.map(\.style), [.classification, .lead, .heading, .paragraph, .heading, .quote])
+        XCTAssertEqual(withHighlight.last?.text, "“Brussels was eye-opening.” — Jane Doe")
+        // no banner block for an empty classification (the publication report)
+        XCTAssertEqual(ReportDocument.blocks(draft, quotes: quotes, highlightsHeading: "V", classification: "", templateText: "").first?.style, .title)
         let withAll = ReportDocument.blocks(draft, quotes: quotes, highlightsHeading: "Voices", classification: "X",
                                             templateText: "{{classification}} {{title}} {{lead}} {{body}}")
         XCTAssertEqual(withAll.first?.style, .heading)
@@ -44,7 +51,7 @@ final class ReportDocumentTests: XCTestCase {
         let blocks = ReportDocument.blocks(draft, quotes: quotes, highlightsHeading: "Voices", classification: "FOR PUBLICATION",
                                            templateText: "Header\n{{title}}\n{{body}}\n")
         let values = ReportDocument.values(draft, quotes: quotes, classification: "FOR PUBLICATION", facts: facts)
-        XCTAssertEqual(values["dates"], "30 September – 3 October 2026")
+        XCTAssertEqual(values["dates"], "30th September – 3rd October 2026")
         XCTAssertEqual(values["year"], "2026")
         XCTAssertFalse(values.values.contains { $0.contains("2026.09") })   // never the program name
 
@@ -60,7 +67,7 @@ final class ReportDocumentTests: XCTestCase {
         XCTAssertTrue(r[firstReplace...].allSatisfy { $0["replaceAllText"] != nil })
         // headings are styled; every styled range lies inside the inserted text
         let paraStyles = r.compactMap { $0["updateParagraphStyle"] as? [String: Any] }
-        XCTAssertEqual(paraStyles.filter { ($0["paragraphStyle"] as? [String: Any])?["namedStyleType"] as? String == "HEADING_2" }.count, 2)
+        XCTAssertEqual(paraStyles.filter { ($0["paragraphStyle"] as? [String: Any])?["namedStyleType"] as? String == "HEADING_2" }.count, 1)
         let end = 18 + text.utf16.count
         for s in r.compactMap({ ($0["updateTextStyle"] ?? $0["updateParagraphStyle"]) as? [String: Any] }) {
             let range = s["range"] as? [String: Int] ?? [:]
@@ -142,7 +149,8 @@ final class ReportDocumentTests: XCTestCase {
         XCTAssertFalse(external.contains("<sup>"))
         XCTAssertFalse(external.contains("Sources"))
         XCTAssertFalse(Feedback.reportPrompt(facts: facts, summary: summary).prompt.contains("[V1]"))   // no ids, no citation rule
-        let internalHTML = Feedback.internalReportHTML(d, summary: summary, facts: facts)
+        XCTAssertFalse(Feedback.internalReportHTML(d, summary: summary, facts: facts).contains("<sup>"))   // the internal report: none
+        let internalHTML = Feedback.internalReportHTML(d, summary: summary, facts: facts, withSources: true)   // the copy for checking
         XCTAssertTrue(internalHTML.contains("Lead.<sup>1</sup>"))
         XCTAssertTrue(internalHTML.contains("Again.<sup>1</sup>"))   // same source, same number
         XCTAssertTrue(internalHTML.contains("<li>Feedback form: anonymous answer to “Pacing?”; LinkedIn post by the organizer: https://www.linkedin.com/feed/update/urn:li:share:1</li>"))
