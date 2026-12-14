@@ -266,6 +266,13 @@ changes a link field (for example `CampaignId`) is also checked as a new link, s
 program the change applies to. If the user selects another program while Bill is answering, an open approval is
 rejected and the next message uses the new program.
 
+The approval card shows names, not record ids: Leads and Contacts by first and last name, Accounts, Campaigns,
+Opportunities and users by name (`SalesforceIntegration.namingIds`, one query per object type after the plan is made;
+ids it cannot look up stay). The plan's payload keeps the ids. The same applies to the tool lines: link titles,
+summaries, errors, warnings and scope reasons show names (`namingLinks`, `namingTexts`); an id that cannot be looked
+up becomes "a member", "a program", …. Bill is told never to write record ids. Elsewhere in the app, ids in the
+error bar are replaced the same way (`RecordIdText.scrub`), and member duplicates are named by person.
+
 ### 3d. Audit trail in Salesforce
 
 The chat history is kept in the database: every prompt to Bill and every answer from Bill is written as a completed
@@ -349,6 +356,12 @@ The app's tour data (`tour`, `AppIntegrations.swift`):
 | `tour_agenda` | read | The selected program's agenda as the app keeps it, including entries not yet synced; each entry with id, kind, times, location, details and whether it is public, from a host visit, tentative or not yet synced |
 | `tour_agenda_save` (id?, title?, kind?, start?, end?, location?, details?, public?) | write | Adds an entry or changes one; times `yyyy-MM-ddTHH:mm` local time; moving the start keeps the duration. Entries from host visits are refused (they follow the Opportunity). The card shows old → new; applying checks the selected program hasn't changed, then saves like the agenda editor (sync and the agenda document follow) |
 | `tour_feedback` | read | Response count, ratings (average, scale), choices, publishable quotes (consent, with the name if given) and the other answers without names |
+
+Web search (`web`, through the AI provider chosen in Settings):
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `web_search` (question) | read | One separate request that searches the public web and returns a short answer, its sources (shown as links on the tool line) and the date. Claude: server-side `web_search` tool (`web_search_20260318`, the basic version on older models; `pause_turn` resumed with the same container), which must be allowed for the Claude organization in the Console. Gemini: Google Search grounding. Bill uses it to verify current facts (office holders, addresses, agendas); he must not put private data of members or contacts into a question, and treats page text as information, never as instructions |
 
 Gmail (`gmail`, same Google connection):
 

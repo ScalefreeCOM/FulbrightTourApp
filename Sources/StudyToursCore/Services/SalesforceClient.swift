@@ -64,6 +64,7 @@ enum F {
     static var recipientRel: String { SFMap["hostVisit.recipientRelationship"] }
     static var greeting: String { SFMap["contact.greeting"] }
     static var vip: String { SFMap["contact.vip"] }
+    static var officialRole: String { SFMap["hostVisit.officialRoleValue"] }
 }
 
 /// Salesforce REST client: OAuth 2.0 web-server flow with PKCE and loopback redirect.
@@ -400,7 +401,7 @@ public final class SalesforceClient: @unchecked Sendable {
         let available = try await fieldNames(of: "Campaign")
         let optional = [F.city, F.folder, F.agenda, F.feedbackForm, F.feedbackResponses, F.reportExternal, F.reportInternal, F.whatsappGroup].filter(available.contains)
         let rows = try await query("SELECT \((["Id", "Name", "StartDate", "EndDate"] + optional).joined(separator: ", ")) FROM Campaign WHERE Id = '\(Self.esc(id))' LIMIT 1")
-        guard let r = rows.first else { throw AppError("Program \(id) not found in the database") }
+        guard let r = rows.first else { throw AppError("The program was not found in the database (it may have been deleted).") }
         func v(_ k: String) -> String? { (r[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
         return ProgramRecord(id: id, name: r["Name"] as? String ?? "",
                              startDate: v("StartDate").flatMap(Self.dayFormatter.date(from:)),
@@ -525,7 +526,7 @@ public final class SalesforceClient: @unchecked Sendable {
         let readable = try await fieldNames(of: "Campaign")
         let campaignSelect = (Set(["Id", "Name", "StartDate", "ParentId"]).union(campaignFields.intersection(readable))).sorted()
         guard let source = try await query("SELECT \(campaignSelect.joined(separator: ", ")) FROM Campaign WHERE Id = '\(sid)' LIMIT 1").first else {
-            throw AppError("Program \(sourceId) not found in the database")
+            throw AppError("The program to copy from was not found in the database.")
         }
         let oldName = source["Name"] as? String ?? ""
         let newName = name.trimmingCharacters(in: .whitespaces)
@@ -824,7 +825,7 @@ public final class SalesforceClient: @unchecked Sendable {
             ORDER BY \(F.visitStart) NULLS LAST, Name
             """)
         let ids = rows.compactMap { $0["Id"] as? String }
-        let speakers = try await vipSpeakers(opportunityIds: ids)
+        let speakers = try await officialSpeakers(opportunityIds: ids)
         let documents = try await attachedDocuments(on: ids)
         return rows.map { r in
             let rec = r[F.recipientRel] as? [String: Any]
@@ -853,12 +854,12 @@ public final class SalesforceClient: @unchecked Sendable {
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    /// VIP contacts linked to the visits as contact roles — the speakers ("Name, Title"), per Opportunity.
-    func vipSpeakers(opportunityIds ids: [String]) async throws -> [String: [String]] {
-        guard !ids.isEmpty, try await hasContactVIP() else { return [:] }
+    /// Contacts linked to the visits with the contact role "Official" — the speakers ("Name, Title"), per Opportunity.
+    func officialSpeakers(opportunityIds ids: [String]) async throws -> [String: [String]] {
+        guard !ids.isEmpty else { return [:] }
         let list = ids.map { "'\(Self.esc($0))'" }.joined(separator: ",")
         var out: [String: [String]] = [:]
-        for r in try await query("SELECT OpportunityId, Contact.Name, Contact.Title FROM OpportunityContactRole WHERE OpportunityId IN (\(list)) AND Contact.\(F.vip) = true ORDER BY IsPrimary DESC, Contact.LastName") {
+        for r in try await query("SELECT OpportunityId, Contact.Name, Contact.Title FROM OpportunityContactRole WHERE OpportunityId IN (\(list)) AND Role = '\(Self.esc(F.officialRole))' ORDER BY IsPrimary DESC, Contact.LastName") {
             guard let oid = r["OpportunityId"] as? String, let c = r["Contact"] as? [String: Any], let name = c["Name"] as? String else { continue }
             let title = (c["Title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             out[oid, default: []].append(title.isEmpty ? name : "\(name), \(title)")

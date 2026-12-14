@@ -56,7 +56,7 @@ public enum FollowUpCampaign {
         let who = kind == .thankYou
             ? "Hosts and organizers of the visits (contacts of the program's opportunities)"
             : "Attendees of the study tour (program members with attendance status \"\(SFMap["programMember.attendingValue"])\")"
-        var d = "\(kind.title) for the study tour \"\(programName)\" (program \(programId)). Members: \(who). Created by the Fulbright Study Tours app."
+        var d = "\(kind.title) for the study tour \"\(programName)\". Members: \(who). Created by the Fulbright Study Tours app."
         if !detail.isEmpty { d += " \(detail)" }
         return String(d.prefix(32000))
     }

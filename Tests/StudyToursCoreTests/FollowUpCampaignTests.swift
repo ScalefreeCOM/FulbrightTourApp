@@ -17,7 +17,7 @@ final class FollowUpCampaignTests: XCTestCase {
         let d = FollowUpCampaign.description(.survey, programName: "2026.09 Brussels Study Tour", programId: "701000000000001",
                                              detail: "Feedback form: https://docs.google.com/forms/d/abc/edit")
         XCTAssertTrue(d.contains("2026.09 Brussels Study Tour"))
-        XCTAssertTrue(d.contains("701000000000001"))
+        XCTAssertFalse(d.contains("701000000000001"))   // names, not record ids
         XCTAssertTrue(d.contains("Attending"))
         XCTAssertTrue(d.hasSuffix("Feedback form: https://docs.google.com/forms/d/abc/edit"))
         XCTAssertTrue(FollowUpCampaign.description(.thankYou, programName: "T", programId: "1").contains("opportunities"))

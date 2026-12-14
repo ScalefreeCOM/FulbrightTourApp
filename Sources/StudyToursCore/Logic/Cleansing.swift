@@ -164,7 +164,7 @@ public struct Cleanser: Sendable {
         }
         for (g, why) in byEmail.map({ ($0, "same email") }) + byName.map({ ($0, "same name and birth date") }) {
             for p in g {
-                let others = g.filter { $0.id != p.id }.map(\.id).joined(separator: ", ")
+                let others = g.filter { $0.id != p.id }.map(\.displayName).joined(separator: ", ")
                 let key = p.id + why
                 guard seen.insert(key).inserted else { continue }
                 out.append(DataIssue(participantId: p.id, participantName: p.displayName, field: nil, severity: .warning,

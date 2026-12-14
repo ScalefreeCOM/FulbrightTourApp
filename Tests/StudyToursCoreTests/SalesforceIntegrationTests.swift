@@ -414,6 +414,53 @@ final class SalesforceWriteToolTests: XCTestCase {
         } catch { XCTAssertTrue("\(error.localizedDescription)".contains("not Email"), "\(error)") }
     }
 
+    func testTheCardShowsNamesInsteadOfIds() async throws {
+        let i = integration(FakeSalesforce())
+        let plan = try await tool(i, "salesforce_create").makePlan(
+            ["object": "Task", "records": [["Subject": "Call", "WhatId": .string(programB), "WhoId": .string(leadInB)]]])
+        let values = plan.rows.compactMap(\.new)
+        XCTAssertTrue(values.contains("2027.09 Brussels Study Tour"), "\(values)")
+        XCTAssertTrue(values.contains("Jane Doe"), "\(values)")
+        XCTAssertFalse(values.contains(programB))
+        // the payload keeps the ids
+        XCTAssertEqual(plan.payload["records"]?.array?.first?["WhatId"]?.string, programB)
+
+        let update = try await tool(i, "salesforce_update").makePlan(
+            ["object": "Opportunity", "updates": [["id": .string(visitB), "fields": ["AccountId": .string(accountUni)]]]])
+        let row = try XCTUnwrap(update.rows.first { $0.field == "AccountId" })
+        XCTAssertEqual(row.old, "Example Ministry")
+        XCTAssertEqual(row.new, "Example University")
+        XCTAssertEqual(row.record, "Example Ministry 2027")
+    }
+
+    func testLinksShowNamesInsteadOfIds() async {
+        let links = await SalesforceIntegration.namingLinks(
+            [ToolLink(title: "Opportunity \(visitB)", url: "https://example.my.salesforce.com/\(visitB)"),
+             ToolLink(title: "Contact \(leadInB)", url: "https://example.my.salesforce.com/\(leadInB)"),
+             ToolLink(title: "Drive folder", url: "https://drive.example.com/x")],
+            api: FakeSalesforce())
+        XCTAssertEqual(links.map(\.title), ["Example Ministry 2027", "Jane Doe", "Drive folder"])
+    }
+
+    func testErrorsAndScopeReasonsShowNamesInsteadOfIds() async throws {
+        let i = integration(FakeSalesforce())
+        let missing = sfid("006", 99)
+        do {
+            _ = try await tool(i, "salesforce_update").makePlan(
+                ["object": "Opportunity", "updates": [["id": .string(missing), "fields": ["Name": "X"]]]])
+            XCTFail("expected an error")
+        } catch {
+            let m = error.localizedDescription
+            XCTAssertFalse(m.contains(missing), m)
+            XCTAssertTrue(m.contains("a host visit"), m)
+        }
+        let v = try await i.scopeViolations([.existing(system: "salesforce", object: "Lead", id: leadElsewhere)], in: scopeB)
+        XCTAssertEqual(v.count, 1)
+        XCTAssertFalse(v[0].contains(leadElsewhere), v[0])
+        XCTAssertEqual(RecordIdText.scrub("Program 701000000000001AAA not found"), "Program a program not found")
+        XCTAssertEqual(RecordIdText.scrub("Room 0012 at 10:00"), "Room 0012 at 10:00")
+    }
+
     func testBillHasNoDeleteTool() {
         let names = integration(FakeSalesforce()).tools.map(\.spec.name)
         XCTAssertFalse(names.contains { $0.contains("delete") }, "\(names)")
@@ -440,7 +487,8 @@ final class SalesforceWriteToolTests: XCTestCase {
                                       existing("Lead", leadElsewhere), existing("Contact", contactElsewhere),
                                       existing("Task", taskOnA), existing("Account", accountX)])
         XCTAssertEqual(v.count, 6)
-        XCTAssertTrue(v.contains("Account \(accountX) does not belong to the selected program"))
+        XCTAssertTrue(v.contains { $0.hasPrefix("Account “") && $0.hasSuffix("” does not belong to the selected program") }, "\(v)")
+        XCTAssertFalse(v.joined().contains(accountX))
     }
 
     func testTheAuditTrailIsProtectedFromBill() async throws {

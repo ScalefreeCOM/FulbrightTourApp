@@ -134,6 +134,7 @@ enum SFIds {
         case "00U": return "Event"
         case "00v": return "CampaignMember"
         case "00K": return "OpportunityContactRole"
+        case "005": return "User"
         default: return nil
         }
     }
@@ -183,7 +184,10 @@ public struct SalesforceIntegration: AssistantIntegration {
 
     public var systemNotes: String {
         """
-        The team's database is Salesforce. Their vocabulary:
+        The team's database is Salesforce. Never show record ids (e.g. 701…, 006…, 003…, 00Q…) to the user: name \
+        records by their name (people by first and last name) and use the record links the tools return. Ids are \
+        for your tool calls only.
+        Their vocabulary:
         - program (study tour) = Campaign. Child campaigns (ParentId = the program) hold follow-ups such as thank-you letters.
         - host visit = Opportunity with CampaignId = the program and AccountId = the host organisation. Stages: \
         \(SFMap["hostVisit.stageIdentified"]) (identified), \(SFMap["hostVisit.stageLetterSent"]) (letter sent), \
@@ -227,7 +231,150 @@ public struct SalesforceIntegration: AssistantIntegration {
         """
     }
 
-    public var tools: [AssistantTool] { [describeTool, queryTool, createTool, updateTool, convertLeadTool, copyHostVisitsTool] }
+    public var tools: [AssistantTool] {
+        ([describeTool, queryTool] + [createTool, updateTool, convertLeadTool, copyHostVisitsTool].map(showingNames))
+            .map(namingLinks).map(namingTexts)
+    }
+
+    /// Tool lines, errors and warnings show names instead of record ids (the model still gets the ids).
+    func namingTexts(_ tool: AssistantTool) -> AssistantTool {
+        var t = tool
+        let api = api
+        let perform = tool.perform
+        t.perform = { args, plan, scope in
+            do {
+                var out = try await perform(args, plan, scope)
+                out.summary = await Self.namingText(out.summary, api: api)
+                return out
+            } catch is CancellationError { throw CancellationError() } catch {
+                throw AppError(await Self.namingText(error.localizedDescription, api: api))
+            }
+        }
+        if let plan = tool.plan {
+            t.plan = { args, scope in
+                do {
+                    var p = try await plan(args, scope)
+                    var w: [String] = []
+                    for x in p.warnings { w.append(await Self.namingText(x, api: api)) }
+                    p.warnings = w
+                    return p
+                } catch is CancellationError { throw CancellationError() } catch {
+                    throw AppError(await Self.namingText(error.localizedDescription, api: api))
+                }
+            }
+        }
+        return t
+    }
+
+    /// Names of records (15-char id → name), one query per object type; ids that can't be read are left out.
+    static func recordNames(_ ids: [String], api: any SalesforceAPI) async -> [String: String] {
+        var nameFields = namedObjects
+        nameFields["Task"] = ["Subject"]; nameFields["Event"] = ["Subject"]
+        var names: [String: String] = [:]
+        for (type, group) in Dictionary(grouping: Set(ids.filter(SFIds.isValid)), by: { SFIds.objectType(of: $0) ?? "" }) {
+            guard let fields = nameFields[type],
+                  let rows = try? await api.queryAll("SELECT Id, \(fields.joined(separator: ", ")) FROM \(type) WHERE Id IN (\(SFIds.list(Array(group))))")
+            else { continue }
+            for r in rows {
+                guard let i = r["Id"]?.string else { continue }
+                let n = fields.compactMap { r[$0]?.string?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+                if !n.isEmpty { names[String(i.prefix(15))] = n }
+            }
+        }
+        return names
+    }
+
+    /// `text` with every record id replaced by the record's name, or by "a member", "a program", ….
+    static func namingText(_ text: String, api: any SalesforceAPI) async -> String {
+        let ids = RecordIdText.ids(in: text)
+        guard !ids.isEmpty else { return text }
+        let names = await recordNames(ids, api: api)
+        return RecordIdText.replacing(text) { names[String($0.prefix(15))].map { "“\($0)”" } }
+    }
+
+    /// Links in the chat's tool lines show record names, never ids ("Opportunity 006…" → "Example Ministry 2027").
+    func namingLinks(_ tool: AssistantTool) -> AssistantTool {
+        var t = tool
+        let perform = tool.perform, api = api
+        t.perform = { args, plan, scope in
+            var out = try await perform(args, plan, scope)
+            out.links = await Self.namingLinks(out.links, api: api)
+            return out
+        }
+        return t
+    }
+
+    /// Readable names for objects without a name field of their own.
+    static let objectLabels = ["CampaignMember": "Program member", "OpportunityContactRole": "Contact role",
+                               "Opportunity": "Host visit", "Campaign": "Program", "Lead": "Member"]
+
+    /// Replaces link titles that contain the record's id with the record's name (or a plain label).
+    static func namingLinks(_ links: [ToolLink], api: any SalesforceAPI) async -> [ToolLink] {
+        func id(of l: ToolLink) -> String? {
+            guard let last = l.url.split(separator: "/").last.map(String.init), SFIds.isValid(last),
+                  l.title.contains(last) || l.title.contains(String(last.prefix(15))) else { return nil }
+            return last
+        }
+        let ids = links.compactMap(id)
+        guard !ids.isEmpty else { return links }
+        let names = await recordNames(ids, api: api)
+        return links.map { l in
+            guard let i = id(of: l) else { return RecordIdText.ids(in: l.title).isEmpty ? l : ToolLink(title: RecordIdText.scrub(l.title), url: l.url) }
+            if let n = names[String(i.prefix(15))] { return ToolLink(title: n, url: l.url) }
+            let type = SFIds.objectType(of: i)
+            return ToolLink(title: type.map { objectLabels[$0] ?? $0 } ?? "Record", url: l.url)
+        }
+    }
+
+    /// The approval card shows names instead of record ids (people by first and last name; Accounts, Campaigns,
+    /// Opportunities and users by name). The plan's payload keeps the ids.
+    func showingNames(_ tool: AssistantTool) -> AssistantTool {
+        guard let plan = tool.plan else { return tool }
+        var t = tool
+        let api = api
+        t.plan = { args, scope in await Self.namingIds(in: try await plan(args, scope), api: api) }
+        return t
+    }
+
+    /// Objects whose ids are replaced by names on the card, and how their name is read.
+    static let namedObjects: [String: [String]] = [
+        "Lead": ["FirstName", "LastName"], "Contact": ["FirstName", "LastName"],
+        "Account": ["Name"], "Campaign": ["Name"], "Opportunity": ["Name"], "User": ["Name"],
+    ]
+
+    /// Replaces every row value that is exactly a record id of a named object with that record's name. Best
+    /// effort: ids that can't be looked up stay as they are.
+    static func namingIds(in plan: ActionPlan, api: any SalesforceAPI) async -> ActionPlan {
+        func isId(_ s: String?) -> String? {
+            guard let s, SFIds.isValid(s), let type = SFIds.objectType(of: s), namedObjects[type] != nil else { return nil }
+            return s
+        }
+        let ids = Set(plan.rows.flatMap { [isId($0.record), isId($0.old), isId($0.new)].compactMap { $0 } })
+        guard !ids.isEmpty else { return plan }
+        var names: [String: String] = [:]   // 15-char id → name
+        for (type, group) in Dictionary(grouping: ids, by: { SFIds.objectType(of: $0)! }) {
+            let fields = namedObjects[type]!
+            guard let rows = try? await api.queryAll("SELECT Id, \(fields.joined(separator: ", ")) FROM \(type) WHERE Id IN (\(SFIds.list(Array(group))))")
+            else { continue }
+            for r in rows {
+                guard let id = r["Id"]?.string else { continue }
+                let name = fields.compactMap { r[$0]?.string?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+                if !name.isEmpty { names[String(id.prefix(15))] = name }
+            }
+        }
+        func named(_ s: String?) -> String? {
+            guard let s, let id = isId(s) else { return s }
+            return names[String(id.prefix(15))] ?? s
+        }
+        var p = plan
+        p.rows = plan.rows.map { r in
+            var r = r
+            r.record = named(r.record) ?? r.record
+            r.old = named(r.old); r.new = named(r.new)
+            return r
+        }
+        return p
+    }
 
     // MARK: Read tools
 
@@ -285,7 +432,8 @@ public struct SalesforceIntegration: AssistantIntegration {
             if page["done"] == false || total > records.count { content["more"] = "Not all rows were returned; narrow the query or use LIMIT/OFFSET." }
             let links = records.prefix(10).compactMap { r -> ToolLink? in
                 guard let id = r["Id"]?.string else { return nil }
-                return ToolLink(title: r["Name"]?.string ?? r["Subject"]?.string ?? id, url: "\(api.instanceURL)/\(id)")
+                let person = [r["FirstName"]?.string, r["LastName"]?.string].compactMap { $0 }.joined(separator: " ")
+                return ToolLink(title: r["Name"]?.string ?? r["Subject"]?.string ?? (person.isEmpty ? id : person), url: "\(api.instanceURL)/\(id)")
             }
             let isCount = records.isEmpty && soql.lowercased().contains("count()")
             return ToolOutput(content: .object(content),
@@ -665,7 +813,11 @@ public struct SalesforceIntegration: AssistantIntegration {
     // MARK: Scope
 
     public func scopeViolations(_ targets: [RecordTarget], in scope: ProgramScope) async throws -> [String] {
-        try await SalesforceScope(api: api, programId: scope.programId).violations(targets)
+        var out: [String] = []
+        for r in try await SalesforceScope(api: api, programId: scope.programId).violations(targets) {
+            out.append(await Self.namingText(r, api: api))
+        }
+        return out
     }
 }
 
