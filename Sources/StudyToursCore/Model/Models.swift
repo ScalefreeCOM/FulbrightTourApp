@@ -211,7 +211,7 @@ public struct HostVisit: Identifiable, Hashable, Sendable {
     public var recipientGreeting: String
     /// Meeting address: Visit Location if set, otherwise the organization's address.
     public var location: String = ""
-    /// Speakers: VIP contacts among the visit's contact roles ("Name, Title").
+    /// Speakers: contacts linked to the visit with the contact role "Official" ("Name, Title").
     public var speakers: [String] = []
     /// Files attached to the visit other than the attendee-list form (e.g. the host's own agenda).
     public var documents: [SalesforceFile] = []
@@ -375,7 +375,7 @@ public struct Participant: Identifiable, Hashable, Sendable {
 
     public var displayName: String {
         let n = "\(self[.firstName]) \(self[.lastName])".trimmingCharacters(in: .whitespaces)
-        return n.isEmpty ? id : n
+        return n.isEmpty ? "(no name)" : n
     }
 }
 

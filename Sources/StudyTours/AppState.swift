@@ -155,7 +155,10 @@ final class AppState {
     #endif
 
     var busy: String?
-    var lastError: String?
+    /// Shown in the error bar (and the web remote); record ids in it are replaced by plain words.
+    var lastError: String? {
+        didSet { if let e = lastError, !RecordIdText.ids(in: e).isEmpty { lastError = RecordIdText.scrub(e) } }
+    }
     var toast: String?
     /// Sign-in waiting for the browser: shown as a sheet so the user can pick the browser/profile.
     var signIn: SignInPrompt?
@@ -1455,7 +1458,8 @@ final class AppState {
             }
             self.runCleansing()
             if failed.isEmpty { self.flash("\(chosen.count) corrections saved") }
-            else { self.lastError = "\(failed.count) records failed: " + failed.prefix(3).map { "\($0.id): \($0.message)" }.joined(separator: " | ") }
+            else { self.lastError = "\(failed.count) records failed: " + failed.prefix(3).map { f in
+                "\(self.participants.first { $0.id == f.id }?.displayName ?? "a member"): \(f.message)" }.joined(separator: " | ") }
         }
     }
 

@@ -76,6 +76,9 @@ final class BillSession {
                     try await app.billSaveAgenda(item)
                 },
                 feedback: { [weak app] in try await app?.billFeedback() })),
+            WebSearchIntegration(search: { [ai = app.ai] q in try await ai.webSearch(q) },
+                                 isConnected: { [ai = app.ai] in ai.isConfigured },
+                                 providerName: { [ai = app.ai] in ai.name }),
         ]
         var optional: [any AssistantIntegration] = [
             LinkedInIntegration(api: linkedIn, isConnected: { linkedIn.isConfigured && linkedIn.isConnected },
