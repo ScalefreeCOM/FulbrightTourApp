@@ -25,14 +25,28 @@ struct BillAvatar: View {
     }
 }
 
-/// Bill in the center pane: one conversation with streaming answers, tool lines, approval cards and the read-only switch.
+/// Bill in the center pane: the chat history on the left, the conversation with streaming answers, tool lines,
+/// approval cards and the read-only switch on the right.
 struct BillView: View {
     @Environment(AppState.self) private var state
     @Environment(BillSession.self) private var bill
-    @State private var confirmNewChat = false
+    @AppStorage("billHistoryVisible") private var showHistory = true
     @FocusState private var composerFocused: Bool
 
     var body: some View {
+        HStack(spacing: 0) {
+            if showHistory {
+                BillHistoryList().frame(width: 210)
+                Divider()
+            }
+            chat
+        }
+        .foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary)
+        .onChange(of: state.tour.campaignId) { bill.programChanged() }
+        .onAppear { composerFocused = true; bill.refreshHistory() }
+    }
+
+    private var chat: some View {
         VStack(spacing: 0) {
             header
             if bill.allowsChanges { changesBanner }
@@ -42,21 +56,14 @@ struct BillView: View {
             Divider()
             composer
         }
-        .foregroundStyle(.white, Theme.textSecondary, Theme.textTertiary)
-        .onChange(of: state.tour.campaignId) { bill.programChanged() }
-        .confirmationDialog("Start a new chat?", isPresented: $confirmNewChat) {
-            Button("New chat", role: .destructive) { bill.newChat() }
-        } message: {
-            Text("The current conversation will be cleared.")
-        }
-        // Switching to another pane keeps the conversation; it is cleared at launch and with New chat.
-        .onAppear { composerFocused = true }
     }
 
     // MARK: Header
 
     private var header: some View {
         HStack(spacing: 12) {
+            Button { withAnimation(.snappy) { showHistory.toggle() } } label: { Image(systemName: "sidebar.left") }
+                .buttonStyle(.plain).help(showHistory ? "Hide chat history" : "Show chat history")
             BillAvatar(size: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Bill").font(.headline)
@@ -71,7 +78,8 @@ struct BillView: View {
             .tint(.orange)
             .help("Off: Bill can only look things up. On: Bill may propose changes, and each one still needs your approval. Only you can switch this.")
             Menu {
-                Button("New Chat") { confirmNewChat = true }.keyboardShortcut("n", modifiers: .command)
+                Button("New Chat") { bill.newChat(); composerFocused = true }.keyboardShortcut("n", modifiers: .command)
+                Button("Show Chat History in Finder") { bill.showHistoryInFinder() }
                 Button("Show Log in Finder") { bill.showLog() }
                 if bill.conversation.tokens > 0 {
                     Divider()
@@ -166,7 +174,7 @@ struct BillView: View {
                     .textSelection(.enabled).lineLimit(3)
             }
             HStack(spacing: 4) {
-                Text("Return sends · Option-Return adds a line · ⌘. stops")
+                Text("Return sends · ⌥↩ new line · ⌘. stops")
                 Spacer()
                 Label(bill.isRecording ? "Chat history is kept in the database (program activities)"
                                        : "Not recorded: select a program and connect the database",
@@ -178,6 +186,100 @@ struct BillView: View {
             .font(.caption2).foregroundStyle(Theme.textTertiary)
         }
         .padding(12)
+    }
+}
+
+// MARK: - History
+
+/// Saved chats, grouped by date, with search, New chat and Delete. Kept per user (iCloud Drive when available).
+private struct BillHistoryList: View {
+    @Environment(BillSession.self) private var bill
+    @State private var query = ""
+    @State private var results: [BillChatStore.Summary]?
+    @State private var toDelete: BillChatStore.Summary?
+
+    private var shown: [BillChatStore.Summary] { results ?? bill.history }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { bill.newChat() } label: {
+                Label("New chat", systemImage: "square.and.pencil").frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.10)))
+            }
+            .buttonStyle(.plain)
+            .help("Start a new chat (⌘N); this one stays in the history")
+            TextField("Search chats", text: $query)
+                .textFieldStyle(.plain).padding(6)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+                .onSubmit { search() }
+                .onChange(of: query) { if query.isEmpty { results = nil } else { search() } }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if shown.isEmpty {
+                        Text(query.isEmpty ? "No saved chats yet." : "No chats found.")
+                            .font(.caption).foregroundStyle(Theme.textTertiary).padding(.top, 8)
+                    }
+                    ForEach(sections, id: \.title) { s in
+                        Text(s.title).font(.caption2.bold()).foregroundStyle(Theme.textTertiary)
+                            .padding(.top, 10).padding(.bottom, 2).padding(.horizontal, 6)
+                        ForEach(s.chats) { c in row(c) }
+                    }
+                }
+            }
+            if let p = bill.historyProblem {
+                Label(p, systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange).lineLimit(3)
+            }
+            Button { bill.showHistoryInFinder() } label: {
+                Label(bill.store.syncsWithICloud ? "Synced via iCloud Drive" : "Saved on this Mac",
+                      systemImage: bill.store.syncsWithICloud ? "icloud" : "internaldrive")
+            }
+            .buttonStyle(.plain).font(.caption2).foregroundStyle(Theme.textTertiary)
+            .help("Your chats are kept for you only, in \(bill.store.directory.path). Click to show them in Finder.")
+        }
+        .padding(10)
+        .confirmationDialog("Delete this chat?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
+                            presenting: toDelete) { c in
+            Button("Delete", role: .destructive) { bill.deleteChat(c.id); results?.removeAll { $0.id == c.id } }
+        } message: { c in
+            Text("“\(c.title)” is removed from your history\(bill.store.syncsWithICloud ? " on all your Macs" : ""). The record in the program's activities stays.")
+        }
+    }
+
+    private var sections: [(title: String, chats: [BillChatStore.Summary])] {
+        var out: [(title: String, chats: [BillChatStore.Summary])] = []
+        for c in shown {
+            let t = BillChatStore.section(for: c.updated)
+            if out.last?.title == t { out[out.count - 1].chats.append(c) } else { out.append((t, [c])) }
+        }
+        return out
+    }
+
+    private func row(_ c: BillChatStore.Summary) -> some View {
+        let selected = c.id == bill.conversation.id
+        return Button { bill.open(c.id) } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(c.title).lineLimit(1).font(.callout)
+                if let p = c.programName { Text(p).lineLimit(1).font(.caption2).foregroundStyle(Theme.textTertiary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Theme.fbMid.opacity(0.75) : .clear))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Delete…", role: .destructive) { toDelete = c }
+        }
+        .help(c.updated.formatted(date: .abbreviated, time: .shortened))
+    }
+
+    private func search() {
+        let q = query, store = bill.store, all = bill.history
+        Task.detached(priority: .userInitiated) {
+            let r = store.search(q, in: all)
+            await MainActor.run { if query == q { results = r } }
+        }
     }
 }
 

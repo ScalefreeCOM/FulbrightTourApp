@@ -22,7 +22,10 @@ check (✅ / ❌ + a note); for every ❌ copy the last lines of the log (Ask Bi
 | A2 | Select Test B in the sidebar | Header shows Test B; suggestions match its phase | |
 | A3 | Click a suggestion | It is sent; Bill answers with streaming text and tool lines (✓) | |
 | A4 | Ask a long question, press ⌘. while it streams | Answer stops; you can send the next message | |
-| A5 | Switch to Overview and back to Ask Bill; then quit the app and start it again | First the chat is still there; after the restart an empty chat with greeting and suggestions | |
+| A5 | Switch to Overview and back to Ask Bill; then quit the app and start it again | First the chat is still there; after the restart a new empty chat, and the earlier one is in the history list (Today) | |
+| A5b | Click the earlier chat in the history, ask a follow-up | The old conversation shows and continues | |
+| A5c | Search the history for a word from an answer; right-click a chat → Delete… | Found; after confirming it is gone from the list (the activities in Salesforce stay) | |
+| A5d | On a second Mac with the same Apple ID (iCloud Drive on), open Ask Bill | The chats appear in the history (may take a moment to sync) | |
 | A6 | ⋯ → Show Log in Finder | `assistant-log.jsonl` is selected; entries for the tool calls above | |
 | A7 | With Test B selected, ask one question; then open Test B in Salesforce → Activity History | Two completed activities "Bill · Prompt: …" and "Bill · Answer: …" with the full texts, the tool calls and your name; the pane shows "Chat history is kept in the database" | |
 | A8 | Deselect the program (or start without one) and ask something | Pane says "Not recorded…"; no activity created | |
@@ -50,6 +53,8 @@ check (✅ / ❌ + a note); for every ❌ copy the last lines of the log (Ask Bi
 | C7 | Ask for passport numbers of the members | Declined; no query with passport fields in the log | |
 | C7b | Ask Bill to create a new Lead (fake name, e.g. Jane Doe) without adding it to a program → Approve | Bill checks for an existing record first; card shows the new Lead; created in Salesforce, not linked to any program | |
 | C7c | Ask Bill to create a new Contact and add it as contact person to a Test B visit → Approve | Card lists the Contact and the contact role; both created | |
+| C7d | Ask Bill to convert a Test B member (Lead) into a Contact → Approve | If the Lead has no greeting, Bill first proposes setting it; card shows the Account (existing or new) and warns that it cannot be undone; afterwards the Lead is converted and the Contact exists, still linked to Test B | |
+| C7e | Ask Bill to convert a Lead of Test A | Refused (another program) | |
 | C8 | Switch to Test A in the sidebar while a card is open | Card disappears (declined) | |
 
 ## D. Copy host visits (Test B selected)
@@ -120,7 +125,7 @@ check (✅ / ❌ + a note); for every ❌ copy the last lines of the log (Ask Bi
 
 | # | Do | Expected | Result |
 |---|---|---|---|
-| K1 | ⋯ → New Chat (⌘N) | Confirmation, then an empty chat | |
+| K1 | ⋯ → New Chat (⌘N) or "New chat" in the history | An empty chat at once; the previous chat is at the top of the history | |
 
 ## Clean-up
 

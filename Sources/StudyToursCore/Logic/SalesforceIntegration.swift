@@ -20,9 +20,15 @@ public protocol SalesforceAPI: Sendable {
     func compositeCreate(_ records: [JSONValue]) async throws -> [JSONValue]
     func compositeUpdate(_ records: [JSONValue]) async throws -> [JSONValue]
     func compositeDelete(_ ids: [String]) async throws -> [JSONValue]
+    /// Salesforce's own lead conversion (SOAP `convertLead`), without an opportunity. `accountId` nil: Salesforce
+    /// creates an account from the lead's company. `contactId`: merge into that existing contact.
+    func convertLead(_ leadId: String, accountId: String?, contactId: String?) async throws -> SalesforceSOAP.ConvertResult
 }
 
 extension SalesforceAPI {
+    public func convertLead(_ leadId: String, accountId: String?, contactId: String?) async throws -> SalesforceSOAP.ConvertResult {
+        throw AppError("Lead conversion is not available.")
+    }
     public func queryAll(_ soql: String) async throws -> [JSONValue] { try await queryPage(soql)["records"]?.array ?? [] }
 }
 
@@ -203,6 +209,8 @@ public struct SalesforceIntegration: AssistantIntegration {
         - Before creating records, fill every field salesforce_describe marks as required. If its format is not \
         obvious (e.g. a greeting or salutation field), query a few existing records and follow their style, in the \
         person's language and with their title (e.g. "Dear Dr. Doe:", "Sehr geehrte Frau Dr. Doe,").
+        - To turn a member (Lead) into a Contact, use salesforce_convert_lead (Salesforce's own conversion), not \
+        salesforce_create. Search for an existing Contact (to merge into) and the Account first.
         - If a create fails with DUPLICATES_DETECTED, the person probably exists already (also as a Lead or \
         Contact): search for them and use the existing record instead of retrying.
         - You cannot delete records: there is no delete tool. If something should be removed, say so and ask the \
@@ -218,7 +226,7 @@ public struct SalesforceIntegration: AssistantIntegration {
         """
     }
 
-    public var tools: [AssistantTool] { [describeTool, queryTool, createTool, updateTool, copyHostVisitsTool] }
+    public var tools: [AssistantTool] { [describeTool, queryTool, createTool, updateTool, convertLeadTool, copyHostVisitsTool] }
 
     // MARK: Read tools
 
@@ -350,6 +358,135 @@ public struct SalesforceIntegration: AssistantIntegration {
                    }
                    let results = try await api.compositeCreate(records)
                    return Self.output(results, verb: "Created", object: object, api: api)
+               })
+    }
+
+    /// Leads per conversion (each is one SOAP call).
+    static let maxConversions = 25
+
+    var convertLeadTool: AssistantTool {
+        .write("salesforce_convert_lead",
+               "Converts members (Leads) into Contacts with Salesforce's own lead conversion; no opportunity is created. The Lead must belong to the selected program. Give contactId to merge into an existing Contact (it must belong to the program too); otherwise a new Contact is created, under accountId or an existing Account with the Lead's company name, else a new Account. Search for existing Contacts and Accounts first. The user approves first; a conversion cannot be undone.",
+               schema: ["type": "object",
+                        "properties": ["leads": ["type": "array", "items": [
+                            "type": "object",
+                            "properties": ["leadId": ["type": "string"],
+                                           "accountId": ["type": "string", "description": "Existing Account for the new Contact (optional)"],
+                                           "contactId": ["type": "string", "description": "Existing Contact to merge the Lead into (optional)"]],
+                            "required": ["leadId"], "additionalProperties": false]]],
+                        "required": ["leads"], "additionalProperties": false],
+               plan: { [api, describes] args in
+                   let items = args["leads"]?.array?.compactMap(\.object) ?? []
+                   guard !items.isEmpty else { throw AppError("No leads given.") }
+                   guard items.count <= Self.maxConversions else { throw AppError("At most \(Self.maxConversions) leads per conversion.") }
+                   func optionalId(_ v: JSONValue?, _ type: String) throws -> String? {
+                       guard let s = v?.string?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+                       guard SFIds.isValid(s), SFIds.objectType(of: s) == type else { throw AppError("Invalid \(type) id: \(s)") }
+                       return s
+                   }
+                   var parsed: [(lead: String, account: String?, contact: String?)] = []
+                   for i in items {
+                       guard let l = try optionalId(i["leadId"], "Lead") else { throw AppError("Missing leadId.") }
+                       parsed.append((l, try optionalId(i["accountId"], "Account"), try optionalId(i["contactId"], "Contact")))
+                   }
+                   func key(_ id: String) -> String { String(id.prefix(15)) }
+                   func byId(_ rs: [JSONValue]) -> [String: JSONValue] {
+                       Dictionary(rs.compactMap { r in r["Id"]?.string.map { (key($0), r) } }, uniquingKeysWith: { a, _ in a })
+                   }
+
+                   // Required custom Contact fields the Lead carries over (e.g. Greeting__c) must be filled on the Lead.
+                   let leadFields = Set(((try await describes.describe("Lead", api: api))["fields"]?.array ?? [])
+                       .compactMap { $0["name"]?.string?.lowercased() })
+                   let required = Self.requiredFields(try await describes.describe("Contact", api: api)).filter { $0.name.hasSuffix("__c") }
+                   let carried = required.filter { leadFields.contains($0.name.lowercased()) }
+                   let uncovered = required.filter { !leadFields.contains($0.name.lowercased()) }
+
+                   let select = (["Id", "Name", "Company", "IsConverted"] + carried.map(\.name)).joined(separator: ", ")
+                   let leads = byId(try await api.queryAll("SELECT \(select) FROM Lead WHERE Id IN (\(SFIds.list(parsed.map(\.lead))))"))
+                   let contactIds = parsed.compactMap(\.contact), accountIds = parsed.compactMap(\.account)
+                   let contacts = contactIds.isEmpty ? [:] : byId(try await api.queryAll(
+                       "SELECT Id, Name, AccountId, Account.Name FROM Contact WHERE Id IN (\(SFIds.list(contactIds)))"))
+                   let accounts = accountIds.isEmpty ? [:] : byId(try await api.queryAll(
+                       "SELECT Id, Name FROM Account WHERE Id IN (\(SFIds.list(accountIds)))"))
+
+                   var rows: [ChangeRow] = [], warnings: [String] = [], targets: [RecordTarget] = [], payload: [JSONValue] = []
+                   for p in parsed {
+                       guard let l = leads[key(p.lead)] else { throw AppError("Lead \(p.lead) was not found.") }
+                       let name = l["Name"]?.string ?? p.lead
+                       if l["IsConverted"] == true { throw AppError("Lead \(name) is already converted.") }
+                       var accountId = p.account
+                       let contactLabel: String, accountLabel: String
+                       if let c = p.contact {
+                           guard let cr = contacts[key(c)] else { throw AppError("Contact \(c) was not found.") }
+                           guard let ca = cr["AccountId"]?.string else {
+                               throw AppError("Contact \(cr["Name"]?.string ?? c) has no Account; Salesforce can only merge a Lead into a Contact with an Account.")
+                           }
+                           if let a = accountId, !SFIds.same(a, ca) {
+                               throw AppError("Contact \(cr["Name"]?.string ?? c) belongs to another Account than \(a).")
+                           }
+                           accountId = ca
+                           contactLabel = "merged into existing Contact \(cr["Name"]?.string ?? c)"
+                           accountLabel = cr["Account"]?["Name"]?.string ?? ca
+                       } else {
+                           let missing = carried.filter { (l[$0.name]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+                           if !missing.isEmpty {
+                               throw AppError("Lead \(name) has no \(missing.map { "\($0.name) (\($0.label))" }.joined(separator: ", ")), which the new Contact requires. Set it on the Lead with salesforce_update first, then convert.")
+                           }
+                           let company = (l["Company"]?.string ?? "").trimmingCharacters(in: .whitespaces)
+                           if let a = accountId {
+                               guard let ar = accounts[key(a)] else { throw AppError("Account \(a) was not found.") }
+                               accountLabel = ar["Name"]?.string ?? a
+                           } else if !company.isEmpty,
+                                     case let found = try await api.queryAll("SELECT Id, Name FROM Account WHERE Name = '\(SalesforceClient.esc(company))' LIMIT 2"),
+                                     found.count == 1, let id = found[0]["Id"]?.string {
+                               accountId = id
+                               accountLabel = "\(company) (existing)"
+                           } else {
+                               accountLabel = "new Account “\(company.isEmpty ? name : company)”"
+                               warnings.append("Salesforce will create a new Account “\(company.isEmpty ? name : company)” for \(name).")
+                           }
+                           contactLabel = "new Contact"
+                       }
+                       rows.append(ChangeRow(object: "Lead", record: name, field: "Contact", old: "Lead", new: contactLabel))
+                       rows.append(ChangeRow(object: "Lead", record: name, field: "Account", new: accountLabel))
+                       targets.append(.existing(system: "salesforce", object: "Lead", id: p.lead))
+                       if let c = p.contact { targets.append(.existing(system: "salesforce", object: "Contact", id: c)) }
+                       var o: [String: JSONValue] = ["leadId": .string(p.lead), "name": .string(name)]
+                       if let a = accountId { o["accountId"] = .string(a) }
+                       if let c = p.contact { o["contactId"] = .string(c) }
+                       payload.append(.object(o))
+                   }
+                   if !uncovered.isEmpty {
+                       warnings.append("The Contact requires \(uncovered.map(\.label).joined(separator: ", ")), which Leads do not have; the conversion may fail.")
+                   }
+                   warnings.append("A conversion cannot be undone. The Lead's data is copied to the Contact by the org's lead field mapping; the Lead stays in the program, marked as converted.")
+                   let n = parsed.count
+                   return ActionPlan(title: BillPersona.approvalTitle("convert \(n) member\(n == 1 ? "" : "s") into contact\(n == 1 ? "" : "s")"),
+                                     rows: rows, warnings: warnings, targets: targets,
+                                     payload: ["leads": .array(payload)])
+               },
+               run: { [api] _, plan in
+                   var converted: [JSONValue] = [], failed: [JSONValue] = [], links: [ToolLink] = []
+                   for item in plan.payload["leads"]?.array ?? [] {
+                       let lead = item["leadId"]?.string ?? "", name = item["name"]?.string ?? lead
+                       do {
+                           let r = try await api.convertLead(lead, accountId: item["accountId"]?.string, contactId: item["contactId"]?.string)
+                           if r.success, let c = r.contactId {
+                               converted.append(["leadId": .string(lead), "contactId": .string(c), "accountId": r.accountId.map { .string($0) } ?? .null])
+                               if links.count < 10 { links.append(ToolLink(title: "Contact \(name)", url: "\(api.instanceURL)/\(c)")) }
+                           } else {
+                               failed.append(["leadId": .string(lead), "error": .string(r.errors.joined(separator: "; ").isEmpty ? "failed" : r.errors.joined(separator: "; "))])
+                           }
+                       } catch {
+                           failed.append(["leadId": .string(lead), "error": .string(error.localizedDescription)])
+                       }
+                   }
+                   var summary = "Converted \(converted.count) Lead\(converted.count == 1 ? "" : "s") into Contacts"
+                   if !failed.isEmpty {
+                       summary += ", \(failed.count) failed"
+                       if let why = failed.first?["error"]?.string, why != "failed" { summary += " (\(why.count > 160 ? String(why.prefix(159)) + "…" : why))" }
+                   }
+                   return ToolOutput(content: ["converted": .array(converted), "failed": .array(failed)], summary: summary, links: links)
                })
     }
 

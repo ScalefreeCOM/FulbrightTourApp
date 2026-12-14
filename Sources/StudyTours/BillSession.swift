@@ -3,8 +3,8 @@ import SwiftUI
 import AppKit
 import StudyToursCore
 
-/// Bill's state: the current conversation (in memory only — empty at launch, kept while switching panes,
-/// cleared with New chat), the answer streaming in, an open approval card and the
+/// Bill's state: the current conversation (a new, empty one at launch), the chat history (saved per user, in iCloud
+/// Drive when available), the answer streaming in, an open approval card and the
 /// read-only switch. Drives `ChatEngine`; the rules themselves live in Core.
 @MainActor
 @Observable
@@ -19,6 +19,11 @@ final class BillSession {
     private unowned let app: AppState
 
     private(set) var conversation: BillConversation
+    /// Saved chats, newest first.
+    private(set) var history: [BillChatStore.Summary] = []
+    /// The last problem saving a chat (shown in the history list).
+    var historyProblem: String?
+    @ObservationIgnored let store = BillChatStore.standard()
     /// Text of the answer being written (not yet part of a message).
     private(set) var streaming = ""
     private(set) var isRunning = false
@@ -88,8 +93,8 @@ final class BillSession {
                                             me: { [weak app] in await app?.whatsAppMe ?? "" }))
         #endif
         self.optional = optional
-        // Every launch starts with an empty chat; nothing is kept between sessions (a file left by earlier
-        // versions is removed).
+        // Every launch starts with a new chat; earlier ones are in the history. (The single-chat file of early
+        // versions is removed.)
         BillConversation.delete()
         let c = BillConversation(optionalIntegrations: Self.available(app))
         conversation = c
@@ -98,6 +103,7 @@ final class BillSession {
         audit = BillAuditWriter(
             write: { fields in _ = try await sf.create("Task", fields) },
             onError: { [weak self] m in Task { @MainActor in self?.auditProblem = m } })
+        refreshHistory()
     }
 
     /// Whether prompts and answers are being recorded (a program is selected and the database is connected).
@@ -179,7 +185,10 @@ final class BillSession {
         guard isConfigured else { error = "Enter a \(providerName) API key in Settings first."; return }
         if text == nil { draft = "" }
         error = nil; auditProblem = nil
+        if conversation.title == nil { conversation.title = BillConversation.title(from: message); conversation.created = Date() }
+        if conversation.programName == nil { conversation.programName = scope?.programName }
         conversation.addUserMessage(message, context: contextNote)
+        persist()
         if let s = scope {
             turn = (conversation.messages.count - 1, s.programId, s.programName)
             record(.prompt, message, programId: s.programId, programName: s.programName)
@@ -241,6 +250,7 @@ final class BillSession {
         streaming = ""
         isRunning = false
         task = nil
+        persist()
         switch outcome.end {
         case .completed, .cancelled: break
         case .refused: error = "\(providerName) declined to answer this (safety filter). Please rephrase the request."
@@ -274,23 +284,79 @@ final class BillSession {
         if pending != nil { decide(.rejected) }
     }
 
-    func newChat() {
+    // MARK: History
+
+    /// Saves the current chat (only once it has a prompt) and reloads the list.
+    private func persist() {
+        guard !conversation.isEmpty else { return }
+        conversation.updated = Date()
+        do { try store.save(conversation); historyProblem = nil }
+        catch { historyProblem = "The chat could not be saved: \(error.localizedDescription)" }
+        refreshHistory()
+    }
+
+    func refreshHistory() {
+        let store = store
+        Task.detached(priority: .utility) { [weak self] in
+            let list = store.list()
+            await MainActor.run { self?.history = list }
+        }
+    }
+
+    /// Leaves the current chat: an answer in progress stops (and is recorded as far as it got), an open card is
+    /// declined, and the chat is saved.
+    private func leaveCurrentChat(_ why: String) {
         stop()
-        // an answer still in progress is recorded as far as it got (its result is dropped with the old chat)
         if let t = turn {
             let a = conversation.answer(after: t.index)
             let text = [a.text, streaming].filter { !$0.isEmpty }.joined(separator: "\n\n")
             record(.answer, text, programId: t.programId, programName: t.programName, actions: a.actions,
-                   note: "the chat was cleared before the answer finished")
+                   note: "\(why) before the answer finished")
             turn = nil
         }
-        isRunning = false; task = nil
-        conversation = BillConversation(optionalIntegrations: Self.available(app))
-        registry = ToolRegistry(base, optional: optional, enabled: conversation.optionalIntegrations ?? [])
+        conversation.closeOpenToolCalls()
+        persist()
+    }
+
+    /// Makes `c` the current chat, with the tools it was started with.
+    private func show(_ c: BillConversation) {
+        isRunning = false; task = nil; pending = nil
+        conversation = c
+        registry = ToolRegistry(base, optional: optional, enabled: c.optionalIntegrations ?? [])
         systemPrompt = BillPersona.systemPrompt(integrations: registry.integrations)
         providers = [:]
         streaming = ""; error = nil; draft = ""; auditProblem = nil
-        BillConversation.delete()
+    }
+
+    /// Starts a new chat; the current one stays in the history.
+    func newChat() {
+        if conversation.isEmpty && !isRunning { return }
+        leaveCurrentChat("a new chat was started")
+        show(BillConversation(optionalIntegrations: Self.available(app)))
+    }
+
+    /// Opens a chat from the history to read or continue it.
+    func open(_ id: UUID) {
+        guard id != conversation.id else { return }
+        guard let c = store.load(id) else { error = "This chat could not be opened (it may still be syncing)."; refreshHistory(); return }
+        leaveCurrentChat("another chat was opened")
+        show(c)
+    }
+
+    /// Removes a chat from the history (the user's decision; Bill cannot delete chats).
+    func deleteChat(_ id: UUID) {
+        if id == conversation.id {
+            stop()
+            show(BillConversation(optionalIntegrations: Self.available(app)))
+        }
+        store.delete(id)
+        history.removeAll { $0.id == id }
+        refreshHistory()
+    }
+
+    func showHistoryInFinder() {
+        try? FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([store.directory])
     }
 
     func showLog() {

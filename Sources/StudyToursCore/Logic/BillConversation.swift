@@ -1,6 +1,6 @@
 import Foundation
 
-/// Bill's one saved conversation: what is sent to Claude, what the window shows, and the file it is kept in.
+/// One of Bill's conversations: what is sent to the AI, what the pane shows, and the file it is kept in.
 /// No UI here, so the rules (context notes, restored chats, what is visible) are unit-tested.
 public struct BillConversation: Codable, Equatable, Sendable {
 
@@ -37,6 +37,26 @@ public struct BillConversation: Codable, Equatable, Sendable {
     /// Ids of the optional integrations this conversation was started with (nil in chats saved before there
     /// were any = none). Fixed for the conversation, so the tool list stays the same.
     public var optionalIntegrations: [String]?
+    /// For the history list: the chat's title (from the first prompt), the program it started with, and when it
+    /// was created and last changed. Optional, so chats saved before there was a history still load.
+    public var title: String?
+    public var programName: String?
+    public var created: Date?
+    public var updated: Date?
+
+    /// The title shown in the history: the stored one, else the first prompt.
+    public var displayTitle: String {
+        if let t = title, !t.isEmpty { return t }
+        let first = messages.first { $0.role == .user && !$0.text.isEmpty }?.text ?? ""
+        return Self.title(from: first)
+    }
+
+    /// First line of a prompt, at most 60 characters.
+    public static func title(from prompt: String) -> String {
+        let line = prompt.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+        if line.isEmpty { return "New chat" }
+        return line.count <= 60 ? line : String(line.prefix(59)).trimmingCharacters(in: .whitespaces) + "…"
+    }
 
     public init(optionalIntegrations: [String] = []) { self.optionalIntegrations = optionalIntegrations }
 

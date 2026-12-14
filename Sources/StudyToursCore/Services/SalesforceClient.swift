@@ -1043,9 +1043,14 @@ public final class SalesforceClient: @unchecked Sendable {
         return s
     }
 
-    /// Converts a lead into the given account and (existing) contact, without creating an opportunity.
-    /// Lead conversion exists only in the SOAP API; it is called with the same OAuth session.
-    public func convertLead(_ leadId: String, accountId: String, contactId: String?, retry: Bool = true) async throws -> SalesforceSOAP.ConvertResult {
+    /// Converts a lead into the given account (nil: Salesforce creates one from the lead's company) and, if given,
+    /// an existing contact, without creating an opportunity. Lead conversion exists only in the SOAP API; it is
+    /// called with the same OAuth session.
+    public func convertLead(_ leadId: String, accountId: String?, contactId: String?) async throws -> SalesforceSOAP.ConvertResult {
+        try await convertLead(leadId, accountId: accountId, contactId: contactId, retry: true)
+    }
+
+    private func convertLead(_ leadId: String, accountId: String?, contactId: String?, retry: Bool) async throws -> SalesforceSOAP.ConvertResult {
         if accessToken == nil { try await refresh() }
         let status = try await convertedLeadStatus()
         let version = settings.apiVersion.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
