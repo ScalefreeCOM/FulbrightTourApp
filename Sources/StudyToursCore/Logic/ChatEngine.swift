@@ -50,7 +50,7 @@ public struct ChatEngine: Sendable {
     /// records of this program (checked in Swift before the user is asked). Nil = no changes at all.
     public var scope: ProgramScope?
     /// Model requests per user message.
-    public var maxRounds = 15
+    public var maxRounds = 30
     /// Longer tool results are cut, with a note asking the model to narrow the request.
     public var maxResultCharacters = 30_000
     /// Masks passport-like numbers. Applied to the free text in tool results (`sanitizeText`) and to everything

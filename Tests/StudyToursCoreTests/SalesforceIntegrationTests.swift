@@ -101,9 +101,9 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
 
     func describeObject(_ name: String) async throws -> JSONValue {
         func f(_ n: String, _ type: String = "string", create: Bool = true, update: Bool = true, nameField: Bool = false,
-               picklist: [String] = []) -> JSONValue {
+               picklist: [String] = [], required: Bool = false) -> JSONValue {
             ["name": .string(n), "label": .string(n), "type": .string(type), "createable": .bool(create), "updateable": .bool(update),
-             "nillable": true, "nameField": .bool(nameField),
+             "nillable": .bool(!required), "nameField": .bool(nameField),
              "picklistValues": .array(picklist.map { ["value": .string($0), "active": true] })]
         }
         switch name {
@@ -121,6 +121,10 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
         case "Task":
             return ["label": "Task", "deletable": true, "fields": [
                 f("Id", "id", create: false, update: false), f("Subject", nameField: true), f("WhatId", "reference"), f("WhoId", "reference")]]
+        case "Contact":
+            return ["label": "Contact", "deletable": true, "fields": [
+                f("Id", "id", create: false, update: false), f("FirstName"), f("LastName", nameField: true, required: true),
+                f("Greeting__c", required: true), f("Title"), f("AccountId", "reference")]]
         case "Account":
             return ["label": "Account", "deletable": true, "fields": [f("Id", "id", create: false, update: false), f("Name", nameField: true)]]
         default:
@@ -308,6 +312,26 @@ final class SalesforceWriteToolTests: XCTestCase {
         XCTAssertEqual(fake.created.first?["attributes"]?["type"], "Opportunity")
         XCTAssertEqual(fake.created.first?["Name"], "Example Agency 2027")
         XCTAssertEqual(out.summary, "Created 1 Opportunity record")
+    }
+
+    func testMissingRequiredFieldsAreReportedBeforeTheCard() async throws {
+        let t = tool(integration(FakeSalesforce()), "salesforce_create")
+        do {
+            _ = try await t.makePlan(["object": "Contact", "records": [["LastName": "Doe", "Title": "Head of Unit"],
+                                                                      ["LastName": "Roe", "Greeting__c": "Dear Ms Roe:"]]])
+            XCTFail("expected missing required field")
+        } catch {
+            XCTAssertTrue("\(error.localizedDescription)".contains("Greeting__c (Greeting__c) in 1 of 2 records"), "\(error)")
+        }
+        let ok = try await t.makePlan(["object": "Contact", "records": [["LastName": "Doe", "Greeting__c": "Dear Dr. Doe:"]]])
+        XCTAssertEqual(ok.rows.count, 2)
+    }
+
+    func testFailureReasonsReachTheSummary() {
+        let out = SalesforceIntegration.output(
+            [["success": false, "errors": [["statusCode": "REQUIRED_FIELD_MISSING", "message": "Required fields are missing", "fields": ["Greeting__c"]]]]],
+            verb: "Created", object: "Contact", api: FakeSalesforce())
+        XCTAssertEqual(out.summary, "Created 0 Contact records, 1 failed (REQUIRED_FIELD_MISSING: Required fields are missing [Greeting__c])")
     }
 
     func testBillHasNoDeleteTool() {
