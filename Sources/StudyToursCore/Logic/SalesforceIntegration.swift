@@ -209,8 +209,9 @@ public struct SalesforceIntegration: AssistantIntegration {
         - Before creating records, fill every field salesforce_describe marks as required. If its format is not \
         obvious (e.g. a greeting or salutation field), query a few existing records and follow their style, in the \
         person's language and with their title (e.g. "Dear Dr. Doe:", "Sehr geehrte Frau Dr. Doe,").
-        - To turn a member (Lead) into a Contact, use salesforce_convert_lead (Salesforce's own conversion), not \
-        salesforce_create. Search for an existing Contact (to merge into) and the Account first.
+        - To turn a Lead into a Contact, use salesforce_convert_lead (Salesforce's own conversion), not \
+        salesforce_create. Any Lead can be converted, also one outside the selected program. Search for an existing \
+        Contact (to merge into) and the Account first; give a missing greeting in leadFields.
         - If a create fails with DUPLICATES_DETECTED, the person probably exists already (also as a Lead or \
         Contact): search for them and use the existing record instead of retrying.
         - You cannot delete records: there is no delete tool. If something should be removed, say so and ask the \
@@ -366,13 +367,14 @@ public struct SalesforceIntegration: AssistantIntegration {
 
     var convertLeadTool: AssistantTool {
         .write("salesforce_convert_lead",
-               "Converts members (Leads) into Contacts with Salesforce's own lead conversion; no opportunity is created. The Lead must belong to the selected program. Give contactId to merge into an existing Contact (it must belong to the program too); otherwise a new Contact is created, under accountId or an existing Account with the Lead's company name, else a new Account. Search for existing Contacts and Accounts first. The user approves first; a conversion cannot be undone.",
+               "Converts members (Leads) into Contacts with Salesforce's own lead conversion; no opportunity is created. Any Lead can be converted, also one outside the selected program. Give contactId to merge into an existing Contact; otherwise a new Contact is created, under accountId or an existing Account with the Lead's company name, else a new Account. Required Contact fields the Lead must bring (e.g. Greeting__c) can be given in leadFields; they are set on the Lead just before converting. Search for existing Contacts and Accounts first. The user approves first; a conversion cannot be undone.",
                schema: ["type": "object",
                         "properties": ["leads": ["type": "array", "items": [
                             "type": "object",
                             "properties": ["leadId": ["type": "string"],
                                            "accountId": ["type": "string", "description": "Existing Account for the new Contact (optional)"],
-                                           "contactId": ["type": "string", "description": "Existing Contact to merge the Lead into (optional)"]],
+                                           "contactId": ["type": "string", "description": "Existing Contact to merge the Lead into (optional)"],
+                                           "leadFields": ["type": "object", "description": "Values for required fields the new Contact takes from the Lead, e.g. {\"Greeting__c\": \"Dear Dr. Doe:\"}; set on the Lead just before converting (optional)"]],
                             "required": ["leadId"], "additionalProperties": false]]],
                         "required": ["leads"], "additionalProperties": false],
                plan: { [api, describes] args in
@@ -384,10 +386,11 @@ public struct SalesforceIntegration: AssistantIntegration {
                        guard SFIds.isValid(s), SFIds.objectType(of: s) == type else { throw AppError("Invalid \(type) id: \(s)") }
                        return s
                    }
-                   var parsed: [(lead: String, account: String?, contact: String?)] = []
+                   var parsed: [(lead: String, account: String?, contact: String?, fields: [String: JSONValue])] = []
                    for i in items {
                        guard let l = try optionalId(i["leadId"], "Lead") else { throw AppError("Missing leadId.") }
-                       parsed.append((l, try optionalId(i["accountId"], "Account"), try optionalId(i["contactId"], "Contact")))
+                       parsed.append((l, try optionalId(i["accountId"], "Account"), try optionalId(i["contactId"], "Contact"),
+                                      i["leadFields"]?.object ?? [:]))
                    }
                    func key(_ id: String) -> String { String(id.prefix(15)) }
                    func byId(_ rs: [JSONValue]) -> [String: JSONValue] {
@@ -400,6 +403,14 @@ public struct SalesforceIntegration: AssistantIntegration {
                    let required = Self.requiredFields(try await describes.describe("Contact", api: api)).filter { $0.name.hasSuffix("__c") }
                    let carried = required.filter { leadFields.contains($0.name.lowercased()) }
                    let uncovered = required.filter { !leadFields.contains($0.name.lowercased()) }
+                   // leadFields may only fill these carried fields (nothing else of the Lead is changed)
+                   let carriedNames = Set(carried.map { $0.name.lowercased() })
+                   for p in parsed {
+                       let other = p.fields.keys.filter { !carriedNames.contains($0.lowercased()) }.sorted()
+                       if !other.isEmpty {
+                           throw AppError("leadFields may only contain fields the new Contact requires from the Lead (\(carried.map(\.name).joined(separator: ", "))), not \(other.joined(separator: ", ")).")
+                       }
+                   }
 
                    let select = (["Id", "Name", "Company", "IsConverted"] + carried.map(\.name)).joined(separator: ", ")
                    let leads = byId(try await api.queryAll("SELECT \(select) FROM Lead WHERE Id IN (\(SFIds.list(parsed.map(\.lead))))"))
@@ -428,9 +439,20 @@ public struct SalesforceIntegration: AssistantIntegration {
                            contactLabel = "merged into existing Contact \(cr["Name"]?.string ?? c)"
                            accountLabel = cr["Account"]?["Name"]?.string ?? ca
                        } else {
-                           let missing = carried.filter { (l[$0.name]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+                           func given(_ n: String) -> String? {
+                               p.fields.first { $0.key.lowercased() == n.lowercased() }?.value.string?.trimmingCharacters(in: .whitespaces)
+                           }
+                           let missing = carried.filter { f in
+                               (given(f.name) ?? l[f.name]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                           }
                            if !missing.isEmpty {
-                               throw AppError("Lead \(name) has no \(missing.map { "\($0.name) (\($0.label))" }.joined(separator: ", ")), which the new Contact requires. Set it on the Lead with salesforce_update first, then convert.")
+                               let names = missing.map { "\($0.name) (\($0.label))" }.joined(separator: ", ")
+                               throw AppError("Lead \(name) has no \(names), which the new Contact requires. Give it in leadFields, e.g. {\"\(missing[0].name)\": \"…\"}, then convert.")
+                           }
+                           for f in carried {
+                               if let v = given(f.name), !v.isEmpty {
+                                   rows.append(ChangeRow(object: "Lead", record: name, field: f.name, old: l[f.name]?.string, new: v))
+                               }
                            }
                            let company = (l["Company"]?.string ?? "").trimmingCharacters(in: .whitespaces)
                            if let a = accountId {
@@ -449,9 +471,13 @@ public struct SalesforceIntegration: AssistantIntegration {
                        }
                        rows.append(ChangeRow(object: "Lead", record: name, field: "Contact", old: "Lead", new: contactLabel))
                        rows.append(ChangeRow(object: "Lead", record: name, field: "Account", new: accountLabel))
-                       targets.append(.existing(system: "salesforce", object: "Lead", id: p.lead))
-                       if let c = p.contact { targets.append(.existing(system: "salesforce", object: "Contact", id: c)) }
+                       // Any Lead may be converted, also outside the selected program (the user's decision); the
+                       // conversion is still approved on the card.
+                       var tf: [String: JSONValue] = ["LeadId": .string(p.lead)]
+                       if let c = p.contact { tf["ContactId"] = .string(c) }
+                       targets.append(.new(system: "salesforce", object: "LeadConversion", fields: .object(tf)))
                        var o: [String: JSONValue] = ["leadId": .string(p.lead), "name": .string(name)]
+                       if p.contact == nil, !p.fields.isEmpty { o["leadFields"] = .object(p.fields) }
                        if let a = accountId { o["accountId"] = .string(a) }
                        if let c = p.contact { o["contactId"] = .string(c) }
                        payload.append(.object(o))
@@ -459,7 +485,7 @@ public struct SalesforceIntegration: AssistantIntegration {
                    if !uncovered.isEmpty {
                        warnings.append("The Contact requires \(uncovered.map(\.label).joined(separator: ", ")), which Leads do not have; the conversion may fail.")
                    }
-                   warnings.append("A conversion cannot be undone. The Lead's data is copied to the Contact by the org's lead field mapping; the Lead stays in the program, marked as converted.")
+                   warnings.append("A conversion cannot be undone. The Lead's data is copied to the Contact by the org's lead field mapping; the Lead stays where it is (e.g. in its programs), marked as converted.")
                    let n = parsed.count
                    return ActionPlan(title: BillPersona.approvalTitle("convert \(n) member\(n == 1 ? "" : "s") into contact\(n == 1 ? "" : "s")"),
                                      rows: rows, warnings: warnings, targets: targets,
@@ -470,6 +496,15 @@ public struct SalesforceIntegration: AssistantIntegration {
                    for item in plan.payload["leads"]?.array ?? [] {
                        let lead = item["leadId"]?.string ?? "", name = item["name"]?.string ?? lead
                        do {
+                           if var f = item["leadFields"]?.object, !f.isEmpty {
+                               f["Id"] = .string(lead); f["attributes"] = ["type": "Lead"]
+                               let u = try await api.compositeUpdate([.object(f)])
+                               guard u.first?["success"] == true else {
+                                   let why = (u.first?["errors"]?.array ?? []).compactMap { $0["message"]?.string }.joined(separator: "; ")
+                                   failed.append(["leadId": .string(lead), "error": .string("could not set the Lead's fields: \(why.isEmpty ? "failed" : why)")])
+                                   continue
+                               }
+                           }
                            let r = try await api.convertLead(lead, accountId: item["accountId"]?.string, contactId: item["contactId"]?.string)
                            if r.success, let c = r.contactId {
                                converted.append(["leadId": .string(lead), "contactId": .string(c), "accountId": r.accountId.map { .string($0) } ?? .null])
@@ -741,6 +776,9 @@ struct SalesforceScope {
             let opp = id("OpportunityId")
             let inScope = try await linkInScope(opp)
             ok = inScope && SFIds.objectType(of: opp ?? "") == "Opportunity"
+        case "LeadConversion":
+            // Salesforce's lead conversion: allowed for any Lead and into any Contact
+            ok = SFIds.objectType(of: id("LeadId") ?? "") == "Lead"
         case "Lead", "Contact":
             // New people may be created regardless of the program (e.g. a new host official or an applicant);
             // adding them to the program is a separate CampaignMember / contact role, checked as usual.

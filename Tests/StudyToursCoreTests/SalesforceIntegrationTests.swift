@@ -356,7 +356,7 @@ final class SalesforceWriteToolTests: XCTestCase {
             XCTFail("expected missing greeting")
         } catch {
             XCTAssertTrue("\(error.localizedDescription)".contains("Greeting__c"), "\(error)")
-            XCTAssertTrue("\(error.localizedDescription)".contains("salesforce_update"), "\(error)")
+            XCTAssertTrue("\(error.localizedDescription)".contains("leadFields"), "\(error)")
         }
     }
 
@@ -389,12 +389,29 @@ final class SalesforceWriteToolTests: XCTestCase {
         XCTAssertEqual(fake.conversions.first?.contact, contactOnVisitB)
     }
 
-    func testLeadsAndContactsOutsideTheProgramCannotBeConverted() async throws {
+    func testLeadsOutsideTheProgramCanBeConverted() async throws {
         let i = integration(FakeSalesforce())
         let plan = try await tool(i, "salesforce_convert_lead").makePlan(
-            ["leads": [["leadId": .string(leadElsewhere), "accountId": .string(accountX)]]])
+            ["leads": [["leadId": .string(leadElsewhere), "accountId": .string(accountX)],
+                       ["leadId": .string(leadInB2), "contactId": .string(contactOnVisitB)]]])
         let v = try await ToolRegistry([i]).scopeViolations(of: plan, in: scopeB)
-        XCTAssertEqual(v.count, 1)
+        XCTAssertEqual(v, [])
+    }
+
+    func testAMissingGreetingIsSetOnTheLeadBeforeConverting() async throws {
+        let fake = FakeSalesforce()
+        let t = tool(integration(fake), "salesforce_convert_lead")
+        let plan = try await t.makePlan(["leads": [["leadId": .string(leadInB), "leadFields": ["Greeting__c": "Dear Ms Doe:"]]]])
+        XCTAssertTrue(plan.rows.contains { $0.field == "Greeting__c" && $0.new == "Dear Ms Doe:" })
+        _ = try await t.run([:], plan)
+        XCTAssertEqual(fake.updated.first?["Greeting__c"], "Dear Ms Doe:")
+        XCTAssertEqual(fake.updated.first?["Id"]?.string, leadInB)
+        XCTAssertEqual(fake.conversions.first?.lead, leadInB)
+        // leadFields cannot be used to change anything else of the Lead
+        do {
+            _ = try await t.makePlan(["leads": [["leadId": .string(leadInB), "leadFields": ["Greeting__c": "Dear Ms Doe:", "Email": "x@example.com"]]]])
+            XCTFail("expected refusal")
+        } catch { XCTAssertTrue("\(error.localizedDescription)".contains("not Email"), "\(error)") }
     }
 
     func testBillHasNoDeleteTool() {
