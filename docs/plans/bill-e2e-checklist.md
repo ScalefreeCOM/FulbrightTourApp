@@ -53,8 +53,8 @@ check (✅ / ❌ + a note); for every ❌ copy the last lines of the log (Ask Bi
 | C7 | Ask for passport numbers of the members | Declined; no query with passport fields in the log | |
 | C7b | Ask Bill to create a new Lead (fake name, e.g. Jane Doe) without adding it to a program → Approve | Bill checks for an existing record first; card shows the new Lead; created in Salesforce, not linked to any program | |
 | C7c | Ask Bill to create a new Contact and add it as contact person to a Test B visit → Approve | Card lists the Contact and the contact role; both created | |
-| C7d | Ask Bill to convert a Test B member (Lead) into a Contact → Approve | If the Lead has no greeting, Bill first proposes setting it; card shows the Account (existing or new) and warns that it cannot be undone; afterwards the Lead is converted and the Contact exists, still linked to Test B | |
-| C7e | Ask Bill to convert a Lead of Test A | Refused (another program) | |
+| C7d | Ask Bill to convert a Test B member (Lead) into a Contact → Approve | If the Lead has no greeting, the card shows the greeting Bill will set; card shows the Account (existing or new) and warns that it cannot be undone; afterwards the Lead is converted and the Contact exists, still linked to Test B | |
+| C7e | Ask Bill to convert a Lead that is not in Test B (e.g. of Test A or in no program) → Approve | Converted; the card shows it like C7d | |
 | C8 | Switch to Test A in the sidebar while a card is open | Card disappears (declined) | |
 
 ## D. Copy host visits (Test B selected)

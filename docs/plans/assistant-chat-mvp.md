@@ -255,7 +255,7 @@ Scope rules per system (implemented in steps 3–5):
 | Files (ContentDocumentLink) | read-only for now |
 | Account | read-only (organisations are shared across programs) |
 | Any other object | read-only |
-| Lead conversion | the Lead, and a Contact it is merged into, must belong to the program; a new Account may be created by the conversion |
+| Lead conversion | allowed for any Lead and into any Contact, also outside the selected program (target `LeadConversion`); a new Account may be created by the conversion. A program must still be selected, as for every change |
 | New Lead / Contact | always allowed, regardless of the program (Bill checks for duplicates first); adding the person to the program is a separate CampaignMember / contact role, checked as usual. Passport and emergency-contact fields stay blocked |
 | Google Drive file or folder | it is the program's Drive folder or inside it (checked through the parent chain) |
 | New Google Doc | its parent folder is the program folder or a subfolder of it |
@@ -294,7 +294,7 @@ Task (activity) on the program (Campaign) selected when the prompt was sent (`Lo
 | `salesforce_query` (soql) | read | Any SOQL; adds `LIMIT 200` if missing; returns records + `totalSize` + record URLs |
 | `salesforce_create` (object, records[]) | write | Composite create, up to 200 records |
 | `salesforce_update` (object, updates[{id, fields}]) | write | Plan reads current values first so the card shows old → new |
-| `salesforce_convert_lead` (leads[{leadId, accountId?, contactId?}]) | write | Salesforce's own lead conversion (SOAP `convertLead`, same OAuth session, no opportunity). The Lead must be in the program; with `contactId` it is merged into that Contact (also in the program, Account taken from it); otherwise a new Contact under `accountId`, else the one Account named like the Lead's company, else a new Account (warning on the card). Required custom Contact fields the Lead also has (e.g. `Greeting__c`) must be filled on the Lead first; Bill is told to set them with `salesforce_update`. Card warns that a conversion cannot be undone |
+| `salesforce_convert_lead` (leads[{leadId, accountId?, contactId?}]) | write | Salesforce's own lead conversion (SOAP `convertLead`, same OAuth session, no opportunity). Any Lead, also outside the selected program; with `contactId` it is merged into that Contact (Account taken from it); otherwise a new Contact under `accountId`, else the one Account named like the Lead's company, else a new Account (warning on the card). Required custom Contact fields the Lead also has (e.g. `Greeting__c`) must have a value: Bill gives missing ones in `leadFields` (only those fields), shown on the card and set on the Lead just before converting. Card warns that a conversion cannot be undone |
 | `salesforce_copy_host_visits` (sourceProgramId, visitIds[]?) | write | Copies into the **selected** program (no target argument); applies `ProgramCopy` rules and recreates contact roles; all visits if no ids are given; skips organisations or names the selected program already has (listed on the card); at most 200 per change. Shares `HostVisitCopy` with the app's "Copy program" |
 
 `systemNotes` explain the mapping (program = Campaign, host visit = Opportunity, member = Lead, official = Contact) and
