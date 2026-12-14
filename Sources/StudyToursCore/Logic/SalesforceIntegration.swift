@@ -200,6 +200,11 @@ public struct SalesforceIntegration: AssistantIntegration {
         - Use salesforce_describe before using fields you are not sure of; do not guess field names.
         - Queries without LIMIT return at most \(Self.defaultLimit) rows; use COUNT() or filters for overviews.
         - Passport, identity-document and emergency-contact fields are blocked; queries naming them are refused.
+        - Before creating records, fill every field salesforce_describe marks as required. If its format is not \
+        obvious (e.g. a greeting or salutation field), query a few existing records and follow their style, in the \
+        person's language and with their title (e.g. "Dear Dr. Doe:", "Sehr geehrte Frau Dr. Doe,").
+        - If a create fails with DUPLICATES_DETECTED, the person probably exists already (also as a Lead or \
+        Contact): search for them and use the existing record instead of retrying.
         - You cannot delete records: there is no delete tool. If something should be removed, say so and ask the \
         user to delete it in Salesforce.
         - Every create and update is shown to the user for approval and must belong to the selected \
@@ -311,7 +316,7 @@ public struct SalesforceIntegration: AssistantIntegration {
 
     var createTool: AssistantTool {
         .write("salesforce_create",
-               "Creates records of one object (at most \(Self.maxRecordsPerChange)). The user approves first. Only records of the selected program can be created.",
+               "Creates records of one object (at most \(Self.maxRecordsPerChange)). The user approves first. New records must be tied to the selected program, except Leads and Contacts. Fill every field salesforce_describe marks as required.",
                schema: ["type": "object",
                         "properties": ["object": ["type": "string"],
                                        "records": ["type": "array", "items": ["type": "object"],
@@ -325,6 +330,7 @@ public struct SalesforceIntegration: AssistantIntegration {
                    let d = try await describes.describe(object, api: api)
                    let allFields = records.flatMap(\.keys)
                    try Self.checkFields(allFields, object: object, describe: d, flag: "createable")
+                   try Self.checkRequired(records, object: object, describe: d)
                    let nameField = Self.nameField(d)
                    var rows: [ChangeRow] = []
                    for (i, r) in records.enumerated() {
@@ -418,6 +424,31 @@ public struct SalesforceIntegration: AssistantIntegration {
         (describe["fields"]?.array ?? []).first { $0["nameField"] == true }?["name"]?.string
     }
 
+    /// Fields Salesforce requires on create (not nillable, no default) — missing ones are reported before the
+    /// approval card, so Bill can fill them instead of the user approving a create that fails.
+    static func requiredFields(_ d: JSONValue) -> [(name: String, label: String)] {
+        (d["fields"]?.array ?? []).compactMap { f in
+            guard f["createable"] == true, f["nillable"] == false, f["defaultedOnCreate"] != true,
+                  f["type"]?.string != "boolean", let n = f["name"]?.string else { return nil }
+            return (n, f["label"]?.string ?? n)
+        }
+    }
+
+    static func checkRequired(_ records: [[String: JSONValue]], object: String, describe d: JSONValue) throws {
+        let required = requiredFields(d)
+        var missing: [String] = []
+        for (n, label) in required {
+            let lacking = records.filter { r in
+                guard let v = r.first(where: { $0.key.lowercased() == n.lowercased() })?.value else { return true }
+                return v == .null || v.string?.trimmingCharacters(in: .whitespaces).isEmpty == true
+            }
+            if !lacking.isEmpty { missing.append("\(n) (\(label))\(records.count > 1 ? " in \(lacking.count) of \(records.count) records" : "")") }
+        }
+        guard missing.isEmpty else {
+            throw AppError("Required \(object) fields are missing: \(missing.joined(separator: ", ")). Fill them, then try again.")
+        }
+    }
+
     /// Fields must exist, be settable, and not be blocked.
     static func checkFields(_ fields: [String], object: String, describe d: JSONValue, flag: String) throws {
         let blocked = SalesforceGuard.blocked(in: fields)
@@ -440,12 +471,20 @@ public struct SalesforceIntegration: AssistantIntegration {
                        linkRecords: Bool = true) -> ToolOutput {
         let ok = results.filter { $0["success"] == true }
         let failed = results.enumerated().filter { $0.element["success"] != true }.map { i, r -> JSONValue in
-            let msg = (r["errors"]?.array ?? []).compactMap { $0["message"]?.string }.joined(separator: "; ")
+            let msg = (r["errors"]?.array ?? []).map { e -> String in
+                let code = e["statusCode"]?.string.map { "\($0): " } ?? ""
+                let fields = (e["fields"]?.array ?? []).compactMap(\.string)
+                return code + (e["message"]?.string ?? "") + (fields.isEmpty ? "" : " [\(fields.joined(separator: ", "))]")
+            }.joined(separator: "; ")
             return ["index": .number(Double(i)), "id": r["id"] ?? .null, "error": .string(msg.isEmpty ? "failed" : msg)]
         }
         let ids = ok.compactMap { $0["id"]?.string }
         var summary = "\(verb) \(ids.count) \(object) record\(ids.count == 1 ? "" : "s")"
-        if !failed.isEmpty { summary += ", \(failed.count) failed" }
+        if !failed.isEmpty {
+            summary += ", \(failed.count) failed"
+            // the first reason, so the chat and the audit trail show why
+            if let why = failed.first?["error"]?.string, why != "failed" { summary += " (\(why.count > 160 ? String(why.prefix(159)) + "…" : why))" }
+        }
         let links = linkRecords ? ids.prefix(10).map { ToolLink(title: "\(object) \($0)", url: "\(api.instanceURL)/\($0)") } : []
         return ToolOutput(content: ["succeeded": .array(ids.map { .string($0) }), "failed": .array(failed)],
                           summary: summary, links: links)
