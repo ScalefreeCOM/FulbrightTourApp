@@ -161,7 +161,21 @@ struct BillView: View {
                         .disabled(bill.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !bill.isConfigured)
                 }
             }
-            Text("Return sends · Option-Return adds a line · ⌘. stops").font(.caption2).foregroundStyle(Theme.textTertiary)
+            if let p = bill.auditProblem {
+                Label(p, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                    .textSelection(.enabled).lineLimit(3)
+            }
+            HStack(spacing: 4) {
+                Text("Return sends · Option-Return adds a line · ⌘. stops")
+                Spacer()
+                Label(bill.isRecording ? "Chat history is kept in the database (program activities)"
+                                       : "Not recorded: select a program and connect the database",
+                      systemImage: "archivebox")
+                    .help(bill.isRecording
+                          ? "Every prompt and answer is saved as a completed activity on the selected program in the database, so the team can trace what was asked and done. Bill cannot change or delete these entries."
+                          : "Prompts and answers are saved as activities on the selected program. Without a selected program or database connection nothing is recorded.")
+            }
+            .font(.caption2).foregroundStyle(Theme.textTertiary)
         }
         .padding(12)
     }
