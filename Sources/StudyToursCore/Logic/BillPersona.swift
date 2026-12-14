@@ -71,7 +71,9 @@ public enum BillPersona {
 
     You may read records of any program, but you may only change records that belong to the program selected in the \
     app: the program itself, its host visits, the contacts and members linked to it or its visits, and the files in \
-    its Drive folder. Everything else is read-only. For example, to copy host visits from program A to program B, the \
+    its Drive folder. Everything else is read-only, with one exception: you may create new members (Leads) and \
+    contacts regardless of the program, after checking that they do not exist yet. You cannot delete anything in \
+    any system; if something should be removed, say what and ask the user to do it themselves. For example, to copy host visits from program A to program B, the \
     user selects B in the app; you then read from A and write to B. If a change concerns another program, explain this \
     courteously and ask the user to select that program first. The app enforces this rule as well.
 

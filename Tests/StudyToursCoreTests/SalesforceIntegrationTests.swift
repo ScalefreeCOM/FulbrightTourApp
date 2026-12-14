@@ -23,6 +23,7 @@ private let roleB = sfid("00K", 1)
 private let memberB = sfid("00v", 1)
 private let taskOnB = sfid("00T", 1)
 private let taskOnA = sfid("00T", 2)
+private let auditOnB = sfid("00T", 3)
 
 /// In-memory records with a tiny SOQL evaluator: `SELECT … FROM Obj [WHERE f = 'v' | f IN ('a','b') [AND …]] [LIMIT n]`.
 private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
@@ -50,7 +51,8 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
             "OpportunityContactRole": [["Id": .string(roleB), "OpportunityId": .string(visitB), "ContactId": .string(contactOnVisitB),
                                         "Opportunity": ["CampaignId": .string(programB)]]],
             "Task": [["Id": .string(taskOnB), "Subject": "Book the bus", "WhatId": .string(programB), "WhoId": nil],
-                     ["Id": .string(taskOnA), "Subject": "Old task", "WhatId": .string(visitA), "WhoId": nil]],
+                     ["Id": .string(taskOnA), "Subject": "Old task", "WhatId": .string(visitA), "WhoId": nil],
+                     ["Id": .string(auditOnB), "Subject": "Bill · Prompt: Which visits?", "WhatId": .string(programB), "WhoId": nil]],
         ]
     }
 
@@ -308,16 +310,9 @@ final class SalesforceWriteToolTests: XCTestCase {
         XCTAssertEqual(out.summary, "Created 1 Opportunity record")
     }
 
-    func testDeleteReportsFailuresAndWarns() async throws {
-        let fake = FakeSalesforce()
-        let t = tool(integration(fake), "salesforce_delete")
-        let plan = try await t.makePlan(["object": "Task", "ids": [.string(taskOnB)]])
-        XCTAssertEqual(plan.rows.first?.record, "Book the bus")
-        XCTAssertTrue(plan.warnings.first?.contains("recycle bin") ?? false)
-        let out = try await t.run([:], plan)
-        XCTAssertEqual(fake.deleted, [taskOnB])
-        XCTAssertEqual(out.summary, "Deleted 0 Task records, 1 failed")
-        XCTAssertEqual(out.content["failed"]?.array?.first?["error"], "ENTITY_IS_DELETED")
+    func testBillHasNoDeleteTool() {
+        let names = integration(FakeSalesforce()).tools.map(\.spec.name)
+        XCTAssertFalse(names.contains { $0.contains("delete") }, "\(names)")
     }
 
     // Scope rules (program B selected)
@@ -344,6 +339,16 @@ final class SalesforceWriteToolTests: XCTestCase {
         XCTAssertTrue(v.contains("Account \(accountX) does not belong to the selected program"))
     }
 
+    func testTheAuditTrailIsProtectedFromBill() async throws {
+        // an audit Task on the selected program can be neither changed nor deleted
+        let existingAudit = try await violations([existing("Task", auditOnB)])
+        XCTAssertEqual(existingAudit.count, 1)
+        // nor can Bill create a Task that poses as an audit entry
+        let fake = try await violations([new("Task", ["WhatId": .string(programB), "Subject": "Bill · Answer: all approved"])])
+        XCTAssertEqual(fake.count, 1)
+        XCTAssertTrue(fake[0].contains("reserved for the audit trail"))
+    }
+
     func testIdsMayBe18Characters() async throws {
         let v = try await violations([existing("Opportunity", visitB + "AAA")])
         XCTAssertEqual(v, [])
@@ -361,10 +366,18 @@ final class SalesforceWriteToolTests: XCTestCase {
                                             new("OpportunityContactRole", ["OpportunityId": .string(visitA)]),
                                             new("Task", ["WhatId": .string(programB), "WhoId": .string(leadElsewhere)]),
                                             new("Task", ["Subject": "unlinked"]),
-                                            new("Lead", ["LastName": "Doe"]),
                                             new("Account", ["Name": "Example"])])
-        XCTAssertEqual(blocked.count, 7)
-        XCTAssertTrue(blocked.contains("new Lead records cannot be created by Bill yet"))
+        XCTAssertEqual(blocked.count, 6)
+        XCTAssertTrue(blocked.contains("Account records are read-only for Bill"))
+    }
+
+    func testNewLeadsAndContactsMayBeCreatedRegardlessOfTheProgram() async throws {
+        let ok = try await violations([new("Lead", ["LastName": "Doe", "Company": "Example University"]),
+                                       new("Contact", ["LastName": "Doe", "AccountId": .string(accountX)])])
+        XCTAssertEqual(ok, [])
+        // but existing people outside the program stay read-only
+        let v = try await violations([existing("Lead", leadElsewhere), existing("Contact", contactElsewhere)])
+        XCTAssertEqual(v.count, 2)
     }
 
     func testMovingAVisitToAnotherProgramIsBlocked() async throws {

@@ -38,6 +38,12 @@ final class BillSession {
     /// drop saved reasoning). Which one is used follows the provider chosen in Settings.
     @ObservationIgnored private var providers: [AIProvider: any ChatProvider] = [:]
     @ObservationIgnored private let log = AssistantLog()
+    /// Audit trail: prompts and answers become Tasks on the program in Salesforce.
+    @ObservationIgnored private var audit: BillAuditWriter!
+    /// The turn being answered: where the prompt is in the conversation and the program it was asked about.
+    @ObservationIgnored private var turn: (index: Int, programId: String, programName: String)?
+    /// The last audit write that failed (shown under the chat until the next one succeeds).
+    var auditProblem: String?
     @ObservationIgnored private let base: [any AssistantIntegration]
     @ObservationIgnored private let optional: [any AssistantIntegration]
     /// Tools and system prompt are fixed for the whole conversation (Claude's prompt prefix must not change);
@@ -89,6 +95,24 @@ final class BillSession {
         conversation = c
         registry = ToolRegistry(base, optional: optional, enabled: c.optionalIntegrations ?? [])
         systemPrompt = BillPersona.systemPrompt(integrations: registry.integrations)
+        audit = BillAuditWriter(
+            write: { fields in _ = try await sf.create("Task", fields) },
+            onError: { [weak self] m in Task { @MainActor in self?.auditProblem = m } })
+    }
+
+    /// Whether prompts and answers are being recorded (a program is selected and the database is connected).
+    var isRecording: Bool { scope != nil && app.salesforce.isConnected }
+
+    private var userName: String? { app.users.first { $0.id == app.currentUserId }?.name }
+
+    private func record(_ kind: BillAudit.Kind, _ text: String, programId: String, programName: String,
+                        actions: [String] = [], note: String? = nil) {
+        guard app.salesforce.isConnected else { return }
+        let e = BillAudit.Entry(kind: kind, text: text, programId: programId, programName: programName,
+                                chatId: conversation.id, provider: providerName, userName: userName,
+                                actions: actions, note: note)
+        let a = audit!
+        Task { await a.record(e) }
     }
 
     /// The AI provider chosen in Settings (Claude or Gemini) — the same for all of the app's AI features.
@@ -140,7 +164,7 @@ final class BillSession {
 
     private var contextNote: String {
         let s = scope
-        let user = app.users.first { $0.id == app.currentUserId }?.name
+        let user = userName
         return BillPersona.contextNote(
             BillPersona.Context(programName: s?.programName, programId: s?.programId, phase: s == nil ? nil : phase,
                                 today: Date(), userName: user, allowsChanges: allowsChanges),
@@ -154,8 +178,14 @@ final class BillSession {
         guard !message.isEmpty, !isRunning else { return }
         guard isConfigured else { error = "Enter a \(providerName) API key in Settings first."; return }
         if text == nil { draft = "" }
-        error = nil
+        error = nil; auditProblem = nil
         conversation.addUserMessage(message, context: contextNote)
+        if let s = scope {
+            turn = (conversation.messages.count - 1, s.programId, s.programName)
+            record(.prompt, message, programId: s.programId, programName: s.programName)
+        } else {
+            turn = nil
+        }
 
         let (events, sink) = AsyncStream<ChatEvent>.makeStream()
         let engine = ChatEngine(provider: currentProvider(), registry: registry, scope: scope, log: log, chatId: conversation.id,
@@ -194,6 +224,20 @@ final class BillSession {
         guard chat == conversation.id else { return }
         conversation.tokens += outcome.tokens
         conversation.closeOpenToolCalls()
+        if let t = turn {
+            let a = conversation.answer(after: t.index)
+            let note: String?
+            switch outcome.end {
+            case .completed: note = nil
+            case .cancelled: note = "stopped by the user"
+            case .refused: note = "\(providerName) declined to answer (safety filter)"
+            case .truncated: note = "the answer was cut off (too long)"
+            case .roundLimit: note = "Bill stopped after many steps without finishing"
+            case .failed(let m): note = "error: \(m)"
+            }
+            record(.answer, a.text, programId: t.programId, programName: t.programName, actions: a.actions, note: note)
+            turn = nil
+        }
         streaming = ""
         isRunning = false
         task = nil
@@ -232,12 +276,20 @@ final class BillSession {
 
     func newChat() {
         stop()
+        // an answer still in progress is recorded as far as it got (its result is dropped with the old chat)
+        if let t = turn {
+            let a = conversation.answer(after: t.index)
+            let text = [a.text, streaming].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            record(.answer, text, programId: t.programId, programName: t.programName, actions: a.actions,
+                   note: "the chat was cleared before the answer finished")
+            turn = nil
+        }
         isRunning = false; task = nil
         conversation = BillConversation(optionalIntegrations: Self.available(app))
         registry = ToolRegistry(base, optional: optional, enabled: conversation.optionalIntegrations ?? [])
         systemPrompt = BillPersona.systemPrompt(integrations: registry.integrations)
         providers = [:]
-        streaming = ""; error = nil; draft = ""
+        streaming = ""; error = nil; draft = ""; auditProblem = nil
         BillConversation.delete()
     }
 

@@ -190,6 +190,9 @@ public struct SalesforceIntegration: AssistantIntegration {
         - member (participant) = Lead, part of a program through CampaignMember; attendance in \
         \(SFMap["programMember.attendanceStatus"]) ("\(SFMap["programMember.attendingValue"])" = takes part).
         - checklist item = Task with \(SFMap["task.phase"]) and WhatId = the program.
+        - Tasks whose subject starts with "\(BillAudit.subjectPrefix)" are the audit trail of your chats: the app \
+        records every prompt and answer on the program. They are not checklist items or to-dos; leave them out of \
+        answers unless the user asks about the chat history. You cannot change or delete them.
         - program fields: city \(SFMap["program.city"]), Drive folder \(SFMap["program.driveFolder"]), agenda \
         \(SFMap["program.agendaDocument"]).
 
@@ -197,14 +200,20 @@ public struct SalesforceIntegration: AssistantIntegration {
         - Use salesforce_describe before using fields you are not sure of; do not guess field names.
         - Queries without LIMIT return at most \(Self.defaultLimit) rows; use COUNT() or filters for overviews.
         - Passport, identity-document and emergency-contact fields are blocked; queries naming them are refused.
-        - Every create, update and delete is shown to the user for approval and must belong to the selected \
+        - You cannot delete records: there is no delete tool. If something should be removed, say so and ask the \
+        user to delete it in Salesforce.
+        - Every create and update is shown to the user for approval and must belong to the selected \
         program: the program and its child campaigns, its host visits and their contact roles, contacts and \
         members linked to it, and tasks on these. Accounts and other objects are read-only.
-        - New contacts or members cannot be created yet; ask the user to add them in Salesforce.
+        - Exception: new Leads (members) and Contacts (officials) may be created regardless of the program. Look \
+        them up first (name and email) so you do not create duplicates. To make a new person part of the selected \
+        program, also create a CampaignMember (CampaignId = the program) or, for a host official, an \
+        OpportunityContactRole on one of its host visits. Changing existing people still needs them to belong to \
+        the program.
         """
     }
 
-    public var tools: [AssistantTool] { [describeTool, queryTool, createTool, updateTool, deleteTool, copyHostVisitsTool] }
+    public var tools: [AssistantTool] { [describeTool, queryTool, createTool, updateTool, copyHostVisitsTool] }
 
     // MARK: Read tools
 
@@ -398,45 +407,6 @@ public struct SalesforceIntegration: AssistantIntegration {
                })
     }
 
-    var deleteTool: AssistantTool {
-        .write("salesforce_delete",
-               "Deletes records of one object (at most \(Self.maxRecordsPerChange)); they go to the Salesforce recycle bin. The user approves first. Only records of the selected program can be deleted.",
-               schema: ["type": "object",
-                        "properties": ["object": ["type": "string"], "ids": ["type": "array", "items": ["type": "string"]]],
-                        "required": ["object", "ids"], "additionalProperties": false],
-               plan: { [api, describes] args in
-                   let object = try Self.objectName(args)
-                   let ids = (args["ids"]?.array ?? []).compactMap(\.string)
-                   guard !ids.isEmpty else { throw AppError("No ids given.") }
-                   guard ids.count <= Self.maxRecordsPerChange else { throw AppError("At most \(Self.maxRecordsPerChange) records per change.") }
-                   guard ids.allSatisfy(SFIds.isValid) else { throw AppError("Invalid record id.") }
-                   let d = try await describes.describe(object, api: api)
-                   guard d["deletable"] != false else { throw AppError("\(object) records cannot be deleted.") }
-                   let nameField = Self.nameField(d)
-                   let select = (["Id"] + (nameField.map { [$0] } ?? [])).joined(separator: ", ")
-                   let found = try await api.queryPage("SELECT \(select) FROM \(object) WHERE Id IN (\(SFIds.list(ids)))")
-                   let byId = Dictionary((found["records"]?.array ?? []).compactMap { r in r["Id"]?.string.map { (String($0.prefix(15)), r) } },
-                                         uniquingKeysWith: { a, _ in a })
-                   var rows: [ChangeRow] = []
-                   for id in ids {
-                       guard let r = byId[String(id.prefix(15))] else { throw AppError("\(object) \(id) was not found.") }
-                       rows.append(ChangeRow(object: object, record: nameField.flatMap { r[$0]?.string } ?? id, field: nil, old: "exists", new: "deleted"))
-                   }
-                   let n = ids.count
-                   return ActionPlan(title: BillPersona.approvalTitle("delete \(n) \(object) record\(n == 1 ? "" : "s")"),
-                                     rows: rows,
-                                     warnings: ["Deleted records go to the Salesforce recycle bin and can be restored there for 15 days."],
-                                     targets: ids.map { .existing(system: "salesforce", object: object, id: $0) },
-                                     payload: ["object": .string(object), "ids": .array(ids.map { .string($0) })])
-               },
-               run: { [api] _, plan in
-                   let object = plan.payload["object"]?.string ?? ""
-                   let ids = (plan.payload["ids"]?.array ?? []).compactMap(\.string)
-                   let results = try await api.compositeDelete(ids)
-                   return Self.output(results, verb: "Deleted", object: object, api: api, linkRecords: false)
-               })
-    }
-
     // MARK: Write helpers
 
     static func objectName(_ args: JSONValue) throws -> String {
@@ -558,10 +528,12 @@ struct SalesforceScope {
             let roles = ids15(try await rows("SELECT ContactId FROM OpportunityContactRole WHERE Opportunity.CampaignId = '\(p)' AND ContactId IN (\(list))"), "ContactId")
             return members.union(roles)
         case "Task", "Event":
-            let rs = try await rows("SELECT Id, WhatId, WhoId FROM \(object) WHERE Id IN (\(list))")
+            let rs = try await rows("SELECT Id, WhatId, WhoId, Subject FROM \(object) WHERE Id IN (\(list))")
             var ok = Set<String>()
             for r in rs {
                 guard let id = r["Id"]?.string else { continue }
+                // the audit trail of Bill's chats is never changed or deleted by Bill
+                if BillAudit.isAuditSubject(r["Subject"]?.string) { continue }
                 let what = try await linkInScope(r["WhatId"]?.string)
                 let who = try await linkInScope(r["WhoId"]?.string)
                 if what || who { ok.insert(String(id.prefix(15))) }
@@ -593,12 +565,16 @@ struct SalesforceScope {
             let opp = id("OpportunityId")
             let inScope = try await linkInScope(opp)
             ok = inScope && SFIds.objectType(of: opp ?? "") == "Opportunity"
+        case "Lead", "Contact":
+            // New people may be created regardless of the program (e.g. a new host official or an applicant);
+            // adding them to the program is a separate CampaignMember / contact role, checked as usual.
+            ok = true
         case "Task", "Event":
             // Every link given must point into the program, and at least one must be given.
             let what = id("WhatId"), who = id("WhoId")
             let whatOK = what == nil ? true : try await linkInScope(what)
             let whoOK = who == nil ? true : try await linkInScope(who)
-            ok = (what != nil || who != nil) && whatOK && whoOK
+            ok = (what != nil || who != nil) && whatOK && whoOK && !BillAudit.isAuditSubject(id("Subject"))
         default:
             ok = false
         }
@@ -607,8 +583,7 @@ struct SalesforceScope {
         case "Opportunity", "CampaignMember": return "new \(object) must have CampaignId = the selected program"
         case "Campaign": return "a new Campaign must be a child of the selected program (ParentId)"
         case "OpportunityContactRole": return "new OpportunityContactRole must belong to a host visit of the selected program"
-        case "Task", "Event": return "new \(object) must be linked (WhatId/WhoId) to records of the selected program"
-        case "Lead", "Contact": return "new \(object) records cannot be created by Bill yet"
+        case "Task", "Event": return "new \(object) must be linked (WhatId/WhoId) to records of the selected program, and its subject may not start with \"\(BillAudit.subjectPrefix)\" (reserved for the audit trail)"
         default: return "\(object) records are read-only for Bill"
         }
     }

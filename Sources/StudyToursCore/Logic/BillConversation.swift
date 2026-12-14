@@ -67,6 +67,22 @@ public struct BillConversation: Codable, Equatable, Sendable {
         }
     }
 
+    /// What Bill answered after message `index` (the user's prompt): his text, and the tool calls with what
+    /// came of them — for the audit trail.
+    public func answer(after index: Int) -> (text: String, actions: [String]) {
+        guard index + 1 < messages.count else { return ("", []) }
+        var texts: [String] = [], actions: [String] = []
+        for m in messages[(index + 1)...] where m.role == .assistant {
+            let t = m.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { texts.append(t) }
+            for c in m.toolCalls {
+                let a = activities[c.id]
+                actions.append("\(c.name): \(a?.summary ?? "no result")\(a?.isError == true ? " (failed)" : "")")
+            }
+        }
+        return (texts.joined(separator: "\n\n"), actions)
+    }
+
     static func runningLabel(_ tool: String) -> String { "Working: \(tool.replacingOccurrences(of: "_", with: " "))…" }
 
     /// After the app quit mid-answer: answers tool calls that never got a result, so the history stays valid.

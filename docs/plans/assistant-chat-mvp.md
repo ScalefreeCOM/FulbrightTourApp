@@ -9,7 +9,7 @@ It is built so that further services can be added as integrations without changi
 **In**
 
 - Claude or Gemini: the provider chosen globally in Settings (model and API key already in use).
-- **Open Salesforce access:** the assistant can describe objects, run any SOQL query, and create, update or delete
+- **Open Salesforce access:** the assistant can describe objects, run any SOQL query, and create or update (never delete)
   records of any object. Every change is shown first and needs Approve.
 - Google: list a Drive folder, read a Doc, create a Doc in the program's Drive folder.
 - Gmail: search and read mail, send mail (also as a reply in a thread).
@@ -255,7 +255,7 @@ Scope rules per system (implemented in steps 3–5):
 | Files (ContentDocumentLink) | read-only for now |
 | Account | read-only (organisations are shared across programs) |
 | Any other object | read-only |
-| New Lead / Contact | not supported yet: Bill cannot create members or officials (add later together with the CampaignMember / contact role in one plan) |
+| New Lead / Contact | always allowed, regardless of the program (Bill checks for duplicates first); adding the person to the program is a separate CampaignMember / contact role, checked as usual. Passport and emergency-contact fields stay blocked |
 | Google Drive file or folder | it is the program's Drive folder or inside it (checked through the parent chain) |
 | New Google Doc | its parent folder is the program folder or a subfolder of it |
 
@@ -265,6 +265,26 @@ changes a link field (for example `CampaignId`) is also checked as a new link, s
 program the change applies to. If the user selects another program while Bill is answering, an open approval is
 rejected and the next message uses the new program.
 
+### 3d. Audit trail in Salesforce
+
+The chat history is kept in the database: every prompt to Bill and every answer from Bill is written as a completed
+Task (activity) on the program (Campaign) selected when the prompt was sent (`Logic/BillAuditTrail.swift`).
+
+- Subject `Bill · Prompt: <first line>` or `Bill · Answer: <first line>` (max. 255 characters); Description = the
+  full text (shortened to 31,000 characters if needed) plus a footer: for answers the tool calls made and how the
+  answer ended (stopped, refused, cut off, error); the user, the AI provider (Claude/Gemini), the chat id and time.
+  Status Completed, ActivityDate today, owner = the signed-in Salesforce user. No phase field, so audit Tasks never
+  appear as checklist items.
+- The answer goes to the same program as its prompt, even if the user selects another program meanwhile. If New
+  chat is pressed while Bill is answering, the answer is recorded as far as it got, with a note.
+- Written in order, one at a time (`BillAuditWriter`), in the background; a failed write never stops the chat and
+  is shown under the composer.
+- Not recorded: chats with no program selected, or while Salesforce is not connected (the pane says so). An answer
+  still running when the app quits is not recorded.
+- Bill cannot change or delete audit Tasks (excluded from the program scope by their subject prefix) and cannot
+  create Tasks with that prefix. He is told what they are and leaves them out of answers unless asked.
+- The pane shows "Chat history is kept in the database (program activities)" under the composer.
+
 ### 4. Salesforce integration (open access)
 
 | Tool | Kind | Notes |
@@ -273,7 +293,6 @@ rejected and the next message uses the new program.
 | `salesforce_query` (soql) | read | Any SOQL; adds `LIMIT 200` if missing; returns records + `totalSize` + record URLs |
 | `salesforce_create` (object, records[]) | write | Composite create, up to 200 records |
 | `salesforce_update` (object, updates[{id, fields}]) | write | Plan reads current values first so the card shows old → new |
-| `salesforce_delete` (object, ids[]) | write | Plan lists names; card warns that deletes go to the Salesforce recycle bin |
 | `salesforce_copy_host_visits` (sourceProgramId, visitIds[]?) | write | Copies into the **selected** program (no target argument); applies `ProgramCopy` rules and recreates contact roles; all visits if no ids are given; skips organisations or names the selected program already has (listed on the card); at most 200 per change. Shares `HostVisitCopy` with the app's "Copy program" |
 
 `systemNotes` explain the mapping (program = Campaign, host visit = Opportunity, member = Lead, official = Contact) and
@@ -284,7 +303,8 @@ the custom field names from `SFMap`, so Claude writes correct SOQL without guess
 - **Passport and emergency data is blocked.** Queries naming any `ParticipantField` where `isDeletableAfterTour` is
   true (through `defaultSalesforceField`), or using `FIELDS(ALL)` / `FIELDS(CUSTOM)`, are rejected with an explanation.
   Results are also filtered for those fields as a second layer. The tools also can't write those fields.
-- Every create, update and delete is approved and must stay inside the selected program (see 3b). Bulk changes are
+- **Bill cannot delete anything** (no delete tool in any integration; removed after the first tests). He asks the user to delete in Salesforce.
+- Every create and update is approved and must stay inside the selected program (see 3b). Bulk changes are
   limited to 200 records per approval.
 - Calls use the signed-in user's Salesforce session, so Salesforce's own permissions still apply.
 
@@ -407,9 +427,9 @@ LinkedIn (`linkedin`, `LinkedInIntegration.swift`, `LinkedInClient.swift`) — *
 - One `ChatSession`, no tabs. **New chat** (⋯ menu, ⌘N) asks for confirmation, then replaces the conversation.
   The header shows Bill's avatar (`Resources/Bill/bill-avatar.svg`) and the program the chat is about; it follows the
   program selected in the sidebar.
-- **No history between sessions:** the conversation lives in memory only. Bill starts with an empty chat at every
-  launch; switching to another pane keeps it (an answer in progress keeps running), and New chat clears it. No
-  transcript is written to disk; a `bill-chat.json` left by earlier versions is deleted at launch. The audit log
+- **No history between sessions in the app:** the conversation lives in memory only. Bill starts with an empty chat
+  at every launch; switching to another pane keeps it (an answer in progress keeps running), and New chat clears it.
+  The history is kept in the database instead (section 3d). No transcript is written to disk; a `bill-chat.json` left by earlier versions is deleted at launch. The audit log
   (section 8) is unaffected. `BillConversation` keeps its file functions (tested) in case saving comes back.
 - Chat view, ChatGPT-style: Markdown messages, the answer streaming in as it is written, a collapsible line per tool
   call ("Queried Opportunity — 12 records"), the approval card (title, change table, warnings, Approve / Reject), links
