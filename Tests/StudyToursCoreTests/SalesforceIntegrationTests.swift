@@ -19,6 +19,9 @@ private let leadInB = sfid("00Q", 1)
 private let leadElsewhere = sfid("00Q", 2)
 private let contactOnVisitB = sfid("003", 1)
 private let contactElsewhere = sfid("003", 2)
+private let leadInB2 = sfid("00Q", 3)
+private let memberB2 = sfid("00v", 2)
+private let accountUni = sfid("001", 3)
 private let roleB = sfid("00K", 1)
 private let memberB = sfid("00v", 1)
 private let taskOnB = sfid("00T", 1)
@@ -42,12 +45,16 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
                          ["Id": .string(childOfB), "Name": "Thank-you letters 2027", "ParentId": .string(programB)]],
             "Opportunity": [["Id": .string(visitA), "Name": "Example Ministry 2026", "CampaignId": .string(programA), "StageName": "Closed Won", "AccountId": .string(accountX)],
                             ["Id": .string(visitB), "Name": "Example Ministry 2027", "CampaignId": .string(programB), "StageName": "Qualification", "AccountId": .string(accountX)]],
-            "Account": [["Id": .string(accountX), "Name": "Example Ministry"]],
+            "Account": [["Id": .string(accountX), "Name": "Example Ministry"], ["Id": .string(accountUni), "Name": "Example University"]],
             "Lead": [["Id": .string(leadInB), "FirstName": "Jane", "LastName": "Doe", "Identification_Number__c": "X1234567",
                       "Birth_Date__c": "1990-01-01"],
-                     ["Id": .string(leadElsewhere), "FirstName": "John", "LastName": "Doe"]],
-            "Contact": [["Id": .string(contactOnVisitB), "LastName": "Example"], ["Id": .string(contactElsewhere), "LastName": "Other"]],
-            "CampaignMember": [["Id": .string(memberB), "CampaignId": .string(programB), "LeadId": .string(leadInB), "ContactId": nil]],
+                     ["Id": .string(leadElsewhere), "FirstName": "John", "LastName": "Doe", "Greeting__c": "Dear John:", "IsConverted": false],
+                     ["Id": .string(leadInB2), "FirstName": "Jane", "LastName": "Roe", "Name": "Jane Roe", "Company": "Example University",
+                      "Greeting__c": "Dear Ms Roe:", "IsConverted": false]],
+            "Contact": [["Id": .string(contactOnVisitB), "LastName": "Example", "Name": "Alex Example", "AccountId": .string(accountX),
+                         "Account": ["Name": "Example Ministry"]], ["Id": .string(contactElsewhere), "LastName": "Other"]],
+            "CampaignMember": [["Id": .string(memberB), "CampaignId": .string(programB), "LeadId": .string(leadInB), "ContactId": nil],
+                               ["Id": .string(memberB2), "CampaignId": .string(programB), "LeadId": .string(leadInB2), "ContactId": nil]],
             "OpportunityContactRole": [["Id": .string(roleB), "OpportunityId": .string(visitB), "ContactId": .string(contactOnVisitB),
                                         "Opportunity": ["CampaignId": .string(programB)]]],
             "Task": [["Id": .string(taskOnB), "Subject": "Book the bus", "WhatId": .string(programB), "WhoId": nil],
@@ -117,7 +124,8 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
         case "Lead":
             return ["label": "Member", "deletable": true, "fields": [
                 f("Id", "id", create: false, update: false), f("FirstName"), f("LastName", nameField: true),
-                f("Identification_Number__c"), f("Birth_Date__c", "date"), f("Dietary_Needs__c")]]
+                f("Identification_Number__c"), f("Birth_Date__c", "date"), f("Dietary_Needs__c"),
+                f("Company"), f("Greeting__c"), f("IsConverted", "boolean", create: false, update: false)]]
         case "Task":
             return ["label": "Task", "deletable": true, "fields": [
                 f("Id", "id", create: false, update: false), f("Subject", nameField: true), f("WhatId", "reference"), f("WhoId", "reference")]]
@@ -149,6 +157,11 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
     func compositeUpdate(_ records: [JSONValue]) async throws -> [JSONValue] {
         lock.withLock { updated += records }
         return records.map { ["id": $0["Id"] ?? .null, "success": true, "errors": []] }
+    }
+    private(set) var conversions: [(lead: String, account: String?, contact: String?)] = []
+    func convertLead(_ leadId: String, accountId: String?, contactId: String?) async throws -> SalesforceSOAP.ConvertResult {
+        lock.withLock { conversions.append((leadId, accountId, contactId)) }
+        return .init(success: true, contactId: contactId ?? sfid("003", 200), accountId: accountId ?? sfid("001", 200), errors: [])
     }
     func compositeDelete(_ ids: [String]) async throws -> [JSONValue] {
         lock.withLock { deleted += ids }
@@ -261,7 +274,7 @@ final class SalesforceReadToolTests: XCTestCase {
         let i = integration(FakeSalesforce())
         let lead = try await tool(i, "salesforce_describe").run(["object": "Lead"], nil)
         let names = lead.content["fields"]?.array?.compactMap { $0["name"]?.string } ?? []
-        XCTAssertEqual(names, ["Id", "FirstName", "LastName", "Dietary_Needs__c"])
+        XCTAssertEqual(names, ["Id", "FirstName", "LastName", "Dietary_Needs__c", "Company", "Greeting__c", "IsConverted"])
         let opp = try await tool(i, "salesforce_describe").run(["object": "Opportunity"], nil)
         let stage = opp.content["fields"]?.array?.first { $0["name"] == "StageName" }
         XCTAssertEqual(stage?["picklistValues"], ["Qualification", "Closed Won", "Closed Lost"])
@@ -332,6 +345,56 @@ final class SalesforceWriteToolTests: XCTestCase {
             [["success": false, "errors": [["statusCode": "REQUIRED_FIELD_MISSING", "message": "Required fields are missing", "fields": ["Greeting__c"]]]]],
             verb: "Created", object: "Contact", api: FakeSalesforce())
         XCTAssertEqual(out.summary, "Created 0 Contact records, 1 failed (REQUIRED_FIELD_MISSING: Required fields are missing [Greeting__c])")
+    }
+
+    // Lead conversion
+
+    func testConvertingNeedsTheGreetingOnTheLead() async throws {
+        let t = tool(integration(FakeSalesforce()), "salesforce_convert_lead")
+        do {
+            _ = try await t.makePlan(["leads": [["leadId": .string(leadInB)]]])
+            XCTFail("expected missing greeting")
+        } catch {
+            XCTAssertTrue("\(error.localizedDescription)".contains("Greeting__c"), "\(error)")
+            XCTAssertTrue("\(error.localizedDescription)".contains("salesforce_update"), "\(error)")
+        }
+    }
+
+    func testConvertIntoTheExistingAccountOfTheCompany() async throws {
+        let fake = FakeSalesforce()
+        let i = integration(fake)
+        let t = tool(i, "salesforce_convert_lead")
+        let plan = try await t.makePlan(["leads": [["leadId": .string(leadInB2)]]])
+        XCTAssertEqual(plan.title, "May I proceed to convert 1 member into contact?")
+        XCTAssertTrue(plan.rows.contains { $0.field == "Account" && $0.new == "Example University (existing)" })
+        XCTAssertTrue(plan.warnings.contains { $0.contains("cannot be undone") })
+        let v = try await ToolRegistry([i]).scopeViolations(of: plan, in: scopeB)
+        XCTAssertEqual(v, [])
+        let out = try await t.run([:], plan)
+        XCTAssertEqual(fake.conversions.first?.lead, leadInB2)
+        XCTAssertEqual(fake.conversions.first?.account, accountUni)
+        XCTAssertNil(fake.conversions.first?.contact)
+        XCTAssertEqual(out.summary, "Converted 1 Lead into Contacts")
+        XCTAssertEqual(out.links.count, 1)
+    }
+
+    func testMergeIntoAnExistingContactUsesItsAccount() async throws {
+        let fake = FakeSalesforce()
+        let i = integration(fake)
+        let plan = try await tool(i, "salesforce_convert_lead").makePlan(["leads": [["leadId": .string(leadInB), "contactId": .string(contactOnVisitB)]]])
+        XCTAssertTrue(plan.rows.contains { $0.new == "merged into existing Contact Alex Example" })
+        XCTAssertTrue(plan.rows.contains { $0.field == "Account" && $0.new == "Example Ministry" })
+        _ = try await tool(i, "salesforce_convert_lead").run([:], plan)
+        XCTAssertEqual(fake.conversions.first?.account, accountX)
+        XCTAssertEqual(fake.conversions.first?.contact, contactOnVisitB)
+    }
+
+    func testLeadsAndContactsOutsideTheProgramCannotBeConverted() async throws {
+        let i = integration(FakeSalesforce())
+        let plan = try await tool(i, "salesforce_convert_lead").makePlan(
+            ["leads": [["leadId": .string(leadElsewhere), "accountId": .string(accountX)]]])
+        let v = try await ToolRegistry([i]).scopeViolations(of: plan, in: scopeB)
+        XCTAssertEqual(v.count, 1)
     }
 
     func testBillHasNoDeleteTool() {

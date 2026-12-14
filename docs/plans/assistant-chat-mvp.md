@@ -21,7 +21,7 @@ It is built so that further services can be added as integrations without changi
 - A "copy host visits" tool that applies the existing `ProgramCopy` rules, because doing that through raw record
   creates would skip the field exclusions and date shift.
 - An integration interface so new services only add tools.
-- Bill in the main window's center pane ("Ask Bill" in the sidebar), with one conversation and a "New chat" button. The conversation is kept in memory only: it is empty at every launch and stays while the user switches to other panes; "New chat" clears it (no list of older chats).
+- Bill in the main window's center pane ("Ask Bill" in the sidebar), with a chat history like Claude's: a list of the user's earlier chats (search, grouped by date, delete), "New chat", and the current conversation. Each launch starts with a new chat; switching panes keeps it.
 - Streaming answers (text appears as it is written).
 - Suggested prompts on an empty chat.
 - A local JSONL log of every tool call and every approved/rejected change.
@@ -255,6 +255,7 @@ Scope rules per system (implemented in steps 3–5):
 | Files (ContentDocumentLink) | read-only for now |
 | Account | read-only (organisations are shared across programs) |
 | Any other object | read-only |
+| Lead conversion | the Lead, and a Contact it is merged into, must belong to the program; a new Account may be created by the conversion |
 | New Lead / Contact | always allowed, regardless of the program (Bill checks for duplicates first); adding the person to the program is a separate CampaignMember / contact role, checked as usual. Passport and emergency-contact fields stay blocked |
 | Google Drive file or folder | it is the program's Drive folder or inside it (checked through the parent chain) |
 | New Google Doc | its parent folder is the program folder or a subfolder of it |
@@ -293,6 +294,7 @@ Task (activity) on the program (Campaign) selected when the prompt was sent (`Lo
 | `salesforce_query` (soql) | read | Any SOQL; adds `LIMIT 200` if missing; returns records + `totalSize` + record URLs |
 | `salesforce_create` (object, records[]) | write | Composite create, up to 200 records |
 | `salesforce_update` (object, updates[{id, fields}]) | write | Plan reads current values first so the card shows old → new |
+| `salesforce_convert_lead` (leads[{leadId, accountId?, contactId?}]) | write | Salesforce's own lead conversion (SOAP `convertLead`, same OAuth session, no opportunity). The Lead must be in the program; with `contactId` it is merged into that Contact (also in the program, Account taken from it); otherwise a new Contact under `accountId`, else the one Account named like the Lead's company, else a new Account (warning on the card). Required custom Contact fields the Lead also has (e.g. `Greeting__c`) must be filled on the Lead first; Bill is told to set them with `salesforce_update`. Card warns that a conversion cannot be undone |
 | `salesforce_copy_host_visits` (sourceProgramId, visitIds[]?) | write | Copies into the **selected** program (no target argument); applies `ProgramCopy` rules and recreates contact roles; all visits if no ids are given; skips organisations or names the selected program already has (listed on the card); at most 200 per change. Shares `HostVisitCopy` with the app's "Copy program" |
 
 `systemNotes` explain the mapping (program = Campaign, host visit = Opportunity, member = Lead, official = Contact) and
@@ -427,10 +429,17 @@ LinkedIn (`linkedin`, `LinkedInIntegration.swift`, `LinkedInClient.swift`) — *
 - One `ChatSession`, no tabs. **New chat** (⋯ menu, ⌘N) asks for confirmation, then replaces the conversation.
   The header shows Bill's avatar (`Resources/Bill/bill-avatar.svg`) and the program the chat is about; it follows the
   program selected in the sidebar.
-- **No history between sessions in the app:** the conversation lives in memory only. Bill starts with an empty chat
-  at every launch; switching to another pane keeps it (an answer in progress keeps running), and New chat clears it.
-  The history is kept in the database instead (section 3d). No transcript is written to disk; a `bill-chat.json` left by earlier versions is deleted at launch. The audit log
-  (section 8) is unaffected. `BillConversation` keeps its file functions (tested) in case saving comes back.
+- **Chat history (per user):** `BillChatStore` (Core, tested) keeps one JSON file per chat, by default in iCloud
+  Drive (`Fulbright Study Tours/Bill Chats`), so the history follows the user's Apple ID to their other Macs; without
+  iCloud Drive it stays in the app's folder. The app is not sandboxed, so no iCloud entitlement is needed. Files iCloud
+  has not downloaded yet (`.….json.icloud`) are requested and appear on the next refresh. A chat is saved when a
+  prompt is sent and when the answer ends; empty chats are not kept. Each launch starts with a new chat; switching
+  panes keeps it. The list on the left of Bill's pane (can be hidden) shows the chats by date (Today, Yesterday,
+  Previous 7/30 Days, month), with title (first prompt), program, search over all text, and Delete (context menu,
+  with confirmation; the user's action, Bill has no access). Opening a chat stops an answer in progress (recorded in
+  the audit trail as far as it got) and continues the old chat with the tools it was started with. The history is
+  the user's own; the team's record stays the audit trail in Salesforce (section 3d). A `bill-chat.json` of the
+  single-chat version is deleted at launch.
 - Chat view, ChatGPT-style: Markdown messages, the answer streaming in as it is written, a collapsible line per tool
   call ("Queried Opportunity — 12 records"), the approval card (title, change table, warnings, Approve / Reject), links
   to records and files, a Stop button, and the chat's token total.

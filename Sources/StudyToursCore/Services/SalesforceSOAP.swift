@@ -16,11 +16,13 @@ public enum SalesforceSOAP {
             .replacingOccurrences(of: "'", with: "&apos;")
     }
 
-    /// `convertLead` for one lead into an existing account (and, if given, an existing contact) without an opportunity.
-    public static func convertLeadEnvelope(sessionId: String, leadId: String, accountId: String, contactId: String?,
+    /// `convertLead` for one lead without an opportunity: into an existing account (or, without one, a new account
+    /// Salesforce creates from the lead's company) and, if given, an existing contact.
+    public static func convertLeadEnvelope(sessionId: String, leadId: String, accountId: String?, contactId: String?,
                                            convertedStatus: String) -> String {
         // element order follows the LeadConvert type in the partner WSDL
-        var fields = "<urn:accountId>\(xmlEscape(accountId))</urn:accountId>"
+        var fields = ""
+        if let a = accountId { fields += "<urn:accountId>\(xmlEscape(a))</urn:accountId>" }
         if let c = contactId { fields += "<urn:contactId>\(xmlEscape(c))</urn:contactId>" }
         fields += "<urn:convertedStatus>\(xmlEscape(convertedStatus))</urn:convertedStatus>"
         fields += "<urn:doNotCreateOpportunity>true</urn:doNotCreateOpportunity>"
