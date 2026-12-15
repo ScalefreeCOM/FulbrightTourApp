@@ -228,7 +228,7 @@ struct HostsTools: View {
                             .font(.caption).foregroundStyle(Theme.textSecondary)
                         Label(v.location.isEmpty ? "No address — set Visit Location or the organization's address" : v.location, systemImage: "mappin.and.ellipse")
                             .font(.caption).foregroundStyle(v.location.isEmpty ? Theme.warnOnDark : Theme.textSecondary)
-                        Label(v.speakers.isEmpty ? "No speakers — link the VIP contacts to the visit as contact roles" : v.speakers.joined(separator: " · "),
+                        Label(v.speakers.isEmpty ? "No speakers — link the contacts to the visit with the contact role “Official”" : v.speakers.joined(separator: " · "),
                               systemImage: "person.wave.2")
                             .font(.caption).foregroundStyle(v.speakers.isEmpty ? Theme.warnOnDark : Theme.textSecondary)
                         ForEach(v.documents) { f in

@@ -55,6 +55,7 @@ public enum SFMap {
             "stageIdentified": "Qualification", "stageLetterSent": "Needs Analysis",
             "stagesInDiscussion": ["Proposal", "Negotiation"],
             "stageConfirmed": "Closed Won", "stageDeclined": "Closed Lost",
+            "officialRoleValue": "Official",   // contact role (OpportunityContactRole.Role) of the visit's speakers
             // meeting-request letter to the host (signed by two teammates via PandaDoc)
             "letterStatus": "Invitation_Letter_Status__c", "letterDocument": "Invitation_Letter__c",
             "letterAddressee": "Invitation_Letter_Addressee__c", "letterAddresseeChecked": "Invitation_Letter_Checked__c",

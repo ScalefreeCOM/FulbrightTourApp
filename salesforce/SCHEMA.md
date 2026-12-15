@@ -77,14 +77,14 @@ The app always writes the English **API values** of the country picklists (e.g. 
 | `Visit_Start__c`, `Visit_End__c` | Date/Time | Package | Meeting time; drives the agenda | `hostVisit.visitStart`, `hostVisit.visitEnd` |
 | `Visit_Location__c` | Text Area (255) | Package | Meeting address on the agenda, if it differs from the organization's billing address (used when empty) | `hostVisit.location` |
 | `Account.BillingStreet`, `BillingPostalCode`, `BillingCity`, `BillingCountry` | Standard | Standard | Default meeting address | — |
-| `OpportunityContactRole` (`OpportunityId`, `ContactId`) | Standard | Standard | Speakers on the agenda = VIP contacts (`Contact.VIP__c`) linked to the visit as contact roles | — |
+| `OpportunityContactRole` (`OpportunityId`, `ContactId`) | Standard | Standard | Speakers on the agenda = contacts linked to the visit with the contact role (`Role`) **`Official`** (mapping key `hostVisit.officialRoleValue`) | — |
 | Files (`ContentDocumentLink`) | Standard | Standard | Documents attached to the visit (e.g. the host's own agenda) are listed with the visit; Excel files are the attendee-list forms | — |
 | `List_Deadline__c` | Date | Package | Deadline for the attendee list | `hostVisit.listDeadline` |
 | `Attendee_List_Recipient__c` | Lookup (Contact) | Package | Receives the filled attendee form | `hostVisit.recipient`, `hostVisit.recipientRelationship` |
 | Attached Excel file | File (ContentDocumentLink) | Standard | The host's own registration form (`.xlsx`) | — |
 | `Invitation_Letter_Status__c` | Picklist (restricted): `Draft`, `In review`, `Accepted`, `Sent for signature`, `Signed` | Package | Where the invitation letter stands | `hostVisit.letterStatus` |
 | `Invitation_Letter__c` | URL | Package | Google Doc of the letter (tour folder → "Invitation letters") | `hostVisit.letterDocument` |
-| `Invitation_Letter_Addressee__c` | Lookup (Contact) | Package | VIP the letter is addressed to | `hostVisit.letterAddressee` |
+| `Invitation_Letter_Addressee__c` | Lookup (Contact) | Package | Official (contact role `Official` on the visit) the letter is addressed to | `hostVisit.letterAddressee` |
 | `Invitation_Letter_Checked__c` | Date/Time | Package | When a teammate confirmed the addressee is currently in office | `hostVisit.letterAddresseeChecked` |
 | `Invitation_Letter_Signing_Id__c` | Text (64) | Package | PandaDoc document id while the letter is out for signature | `hostVisit.letterSigningId` |
 | Signed letter | File (ContentVersion) | Standard | The signed PDF from PandaDoc, attached to the visit | — |

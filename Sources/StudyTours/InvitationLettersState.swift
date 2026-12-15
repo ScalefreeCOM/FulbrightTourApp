@@ -6,7 +6,7 @@ struct LetterState {
     /// Program the data below belongs to.
     var loadedFor = ""
     var records: [String: InvitationLetter.Record] = [:]
-    /// VIP contacts per Opportunity.
+    /// Contacts with the contact role "Official" per Opportunity.
     var addressees: [String: [InvitationLetter.Addressee]] = [:]
     /// Addressee picked on the card (Contact Id), per Opportunity.
     var chosenAddressee: [String: String] = [:]
@@ -147,7 +147,7 @@ extension AppState {
         }
     }
 
-    /// The user confirmed that the picked VIP currently holds the office → saved on the Opportunity.
+    /// The user confirmed that the picked official currently holds the office → saved on the Opportunity.
     func confirmAddressee(_ visit: HostVisit) {
         guard let a = letters.addressee(for: visit.id) else { return }
         run("Saving the addressee…") {

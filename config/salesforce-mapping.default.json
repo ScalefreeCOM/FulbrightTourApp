@@ -22,6 +22,7 @@
       "Negotiation"
     ],
     "location" : "Visit_Location__c",
+    "officialRoleValue" : "Official",
     "visitEnd" : "Visit_End__c",
     "visitStart" : "Visit_Start__c"
   },

@@ -182,7 +182,7 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | # | Phase | What the app does |
 |---|---|---|
 | 0 | Setup | Creates the program (Campaign) in Salesforce, the tour folder in the shared Google Drive and a copy of the agenda template; creates the checklist as Salesforce Tasks |
-| 1 | Host outreach | Shows the host visits (Opportunities on the program) with their stage, visit time, meeting address (Visit Location or the organization's address), speakers (VIP contacts linked as contact roles) and attached documents such as the host's own agenda; confirmed visits are put on the agenda with time, address and speakers. Prepares the **invitation letter** for each visit (see below) |
+| 1 | Host outreach | Shows the host visits (Opportunities on the program) with their stage, visit time, meeting address (Visit Location or the organization's address), speakers (contacts linked with the contact role "Official") and attached documents such as the host's own agenda; confirmed visits are put on the agenda with time, address and speakers. Prepares the **invitation letter** for each visit (see below) |
 | 2 | Program & promotion | Links to the agenda and the shared knowledge base used by the email assistant |
 | 3 | Registration & data quality | Loads the attending members, cleans names, emails, dates and countries, converts phone numbers to international format (ITU-T E.164), checks ID documents (all details present, valid until one week after the last day of the program), finds duplicates — corrections are written back after review. Members with incomplete or invalid ID details can be asked by email to update them via a form; all attendees can be reminded to bring the document on record. These emails contain no document data and are logged on the member |
 | 4 | Host submissions & logistics | Fills each host's **own Excel registration form** (attached to the Opportunity) with the attending members, respecting the form's dropdowns, country codes and date formats; review, then send via Gmail to the host's contact. Creates the tour's **feedback form** from the template |
@@ -190,12 +190,12 @@ folders, knowledge base, chat space) is shared with each person in Google — se
 | 6 | Wrap-up & data protection | Reads the feedback form's responses; drafts the **report for the association** (for publication, e.g. FRANKLY) and an **internal report** from all feedback; finds the **contacts from the tour's emails** that are missing in Salesforce; thank-you emails to hosts; deletion of passport and emergency-contact data in Salesforce with an audit record on every member |
 
 **Invitation letters.** For each host visit the app prepares a formal letter requesting a meeting with the host
-(often an embassy) for the group, addressed to the visit's VIP and signed by two team members. It is semi-automated: every step is a button
+(often an embassy) for the group, addressed to the visit's official and signed by two team members. It is semi-automated: every step is a button
 on the *Invitation letters* card (Host outreach), and the state is stored on the visit, so the whole team sees it.
 
-1. **Check the addressee.** The app proposes the VIP linked to the visit as contact role (the primary one first) and
+1. **Check the addressee.** The app proposes the contact linked to the visit with the contact role "Official" (the primary one first) and
    flags what needs a second look: a title like *former*, *ehemalig*, *a. D.*, *retired* or *acting*, a contact not
-   updated for a year, a contact of another organization, a missing title or greeting, several VIPs. *Ask Gemini/Claude*
+   updated for a year, a contact of another organization, a missing title or greeting, several officials. *Ask Gemini/Claude*
    checks from the AI's knowledge whether the person still holds the office (may be outdated), and a link searches
    the web. Nothing is created until a team member confirms *I checked: currently in office*; the person and the
    date are saved on the visit.
@@ -306,7 +306,7 @@ days (a one-page agenda can be generated before any visit is confirmed). Two lay
 | `{{title}}` | the **entry slide** | Marks the slide that is repeated once per agenda entry, in date order; replaced with the host organization or event |
 | `{{date}}`, `{{time}}` | entry slide | "Tuesday, 29 September 2026", "10:00 – 11:30" |
 | `{{address}}` | entry slide | Visit Location, otherwise the host organization's address |
-| `{{speakers}}` | entry slide | VIP contacts linked to the visit, one per line ("Name, Title") |
+| `{{speakers}}` | entry slide | Contacts linked to the visit with the contact role "Official", one per line ("Name, Title") |
 | `{{details}}` | entry slide | Other notes of the agenda entry |
 
 **Feedback form and report.** Each tour gets its own copy of the **feedback form template** (a Google Form, chosen
