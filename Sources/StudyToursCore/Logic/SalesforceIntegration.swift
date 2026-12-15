@@ -1,7 +1,7 @@
 import Foundation
 
-// Bill's Salesforce tools: open read access (describe, any SOQL) and approved changes (create, update, delete)
-// limited to the selected program. Passport and emergency-contact data is blocked in every direction.
+// Bill's Salesforce tools: open read access (describe, any SOQL) and approved changes (create, update, convert, and removing
+// relationships — program members and contact roles) limited to the selected program. Records themselves are never deleted. Passport and emergency-contact data is blocked in every direction.
 
 // MARK: - API surface
 
@@ -218,8 +218,10 @@ public struct SalesforceIntegration: AssistantIntegration {
         Contact (to merge into) and the Account first; give a missing greeting in leadFields.
         - If a create fails with DUPLICATES_DETECTED, the person probably exists already (also as a Lead or \
         Contact): search for them and use the existing record instead of retrying.
-        - You cannot delete records: there is no delete tool. If something should be removed, say so and ask the \
-        user to delete it in Salesforce.
+        - You cannot delete records (Leads, Contacts, Accounts, programs, host visits, tasks …). You can only remove \
+        relationships of the selected program with salesforce_remove_relationship: a member from the program \
+        (CampaignMember) or a contact from one of its host visits (OpportunityContactRole). Query their ids first. If a \
+        record itself should be deleted, say so and ask the user to delete it in Salesforce.
         - Every create and update is shown to the user for approval and must belong to the selected \
         program: the program and its child campaigns, its host visits and their contact roles, contacts and \
         members linked to it, and tasks on these. Accounts and other objects are read-only.
@@ -232,7 +234,7 @@ public struct SalesforceIntegration: AssistantIntegration {
     }
 
     public var tools: [AssistantTool] {
-        ([describeTool, queryTool] + [createTool, updateTool, convertLeadTool, copyHostVisitsTool].map(showingNames))
+        ([describeTool, queryTool] + [createTool, updateTool, convertLeadTool, removeRelationshipTool, copyHostVisitsTool].map(showingNames))
             .map(namingLinks).map(namingTexts)
     }
 
@@ -730,6 +732,78 @@ public struct SalesforceIntegration: AssistantIntegration {
                    }
                    let results = try await api.compositeUpdate(records)
                    return Self.output(results, verb: "Updated", object: object, api: api)
+               })
+    }
+
+    /// The only records Bill may delete: links between records, never the records themselves.
+    static let removableRelationships: [String: String] = ["CampaignMember": "member of", "OpportunityContactRole": "contact role on"]
+
+    var removeRelationshipTool: AssistantTool {
+        .write("salesforce_remove_relationship",
+               "Removes relationships only: members from the selected program (CampaignMember ids, 00v…) and contacts from its host visits (OpportunityContactRole ids, 00K…), at most \(Self.maxRecordsPerChange). The Lead, Contact, Account, program and host visit themselves stay; they can never be deleted. Query the CampaignMember or OpportunityContactRole ids first. The user approves first.",
+               schema: ["type": "object",
+                        "properties": ["ids": ["type": "array", "items": ["type": "string"],
+                                               "description": "CampaignMember (00v…) or OpportunityContactRole (00K…) ids"]],
+                        "required": ["ids"], "additionalProperties": false],
+               plan: { [api] args in
+                   let ids = (args["ids"]?.array ?? []).compactMap(\.string)
+                   guard !ids.isEmpty else { throw AppError("No relationships given.") }
+                   guard ids.count <= Self.maxRecordsPerChange else { throw AppError("At most \(Self.maxRecordsPerChange) relationships per change.") }
+                   guard ids.allSatisfy(SFIds.isValid) else { throw AppError("Invalid record id.") }
+                   guard Set(ids.map { $0.prefix(15) }).count == ids.count else { throw AppError("Each relationship may appear only once.") }
+                   let types = ids.map { SFIds.objectType(of: $0) ?? "" }
+                   let other = Set(types.filter { Self.removableRelationships[$0] == nil })
+                   guard other.isEmpty else {
+                       let what = other.map { $0.isEmpty ? "other records" : "\($0) records" }.sorted().joined(separator: ", ")
+                       throw AppError("Only program members (CampaignMember) and contact roles (OpportunityContactRole) can be removed, not \(what). Leads, Contacts, Accounts, programs and host visits are never deleted.")
+                   }
+                   func key(_ id: String) -> String { String(id.prefix(15)) }
+                   func byId(_ soql: String) async throws -> [String: JSONValue] {
+                       let rs = try await api.queryPage(soql)["records"]?.array ?? []
+                       return Dictionary(rs.compactMap { r in r["Id"]?.string.map { (key($0), r) } }, uniquingKeysWith: { a, _ in a })
+                   }
+                   func person(_ r: JSONValue?) -> String? {
+                       guard let r else { return nil }
+                       if let n = r["Name"]?.string, !n.isEmpty { return n }
+                       let n = [r["FirstName"]?.string, r["LastName"]?.string].compactMap { $0 }.joined(separator: " ")
+                       return n.isEmpty ? nil : n
+                   }
+                   let memberIds = zip(ids, types).filter { $0.1 == "CampaignMember" }.map(\.0)
+                   let roleIds = zip(ids, types).filter { $0.1 == "OpportunityContactRole" }.map(\.0)
+                   let members = memberIds.isEmpty ? [:] : try await byId(
+                       "SELECT Id, CampaignId, Campaign.Name, LeadId, Lead.FirstName, Lead.LastName, ContactId, Contact.FirstName, Contact.LastName FROM CampaignMember WHERE Id IN (\(SFIds.list(memberIds)))")
+                   let roles = roleIds.isEmpty ? [:] : try await byId(
+                       "SELECT Id, Role, OpportunityId, Opportunity.Name, ContactId, Contact.FirstName, Contact.LastName FROM OpportunityContactRole WHERE Id IN (\(SFIds.list(roleIds)))")
+                   var rows: [ChangeRow] = []
+                   for (id, type) in zip(ids, types) {
+                       if type == "CampaignMember" {
+                           guard let r = members[key(id)] else { throw AppError("This program member was not found.") }
+                           let who = person(r["Lead"]) ?? person(r["Contact"]) ?? "a member"
+                           rows.append(ChangeRow(object: type, record: who, field: "member of",
+                                                 old: r["Campaign"]?["Name"]?.string ?? "the program", new: "removed"))
+                       } else {
+                           guard let r = roles[key(id)] else { throw AppError("This contact role was not found.") }
+                           let who = person(r["Contact"]) ?? "a contact"
+                           let role = r["Role"]?.string.map { " (\($0))" } ?? ""
+                           rows.append(ChangeRow(object: type, record: who, field: "contact role on",
+                                                 old: (r["Opportunity"]?["Name"]?.string ?? "the host visit") + role, new: "removed"))
+                       }
+                   }
+                   let n = ids.count
+                   return ActionPlan(title: BillPersona.approvalTitle("remove \(n) relationship\(n == 1 ? "" : "s")"),
+                                     rows: rows,
+                                     warnings: ["Only the link is removed: the people, the program and the host visits stay. A member's attendance status on this program is lost."],
+                                     targets: zip(ids, types).map { .existing(system: "salesforce", object: $1, id: $0) },
+                                     payload: ["ids": .array(ids.map { .string($0) })])
+               },
+               run: { [api] _, plan in
+                   let ids = (plan.payload["ids"]?.array ?? []).compactMap(\.string)
+                   // checked again at run time: nothing but relationships is ever deleted
+                   guard !ids.isEmpty, ids.allSatisfy({ Self.removableRelationships[SFIds.objectType(of: $0) ?? ""] != nil }) else {
+                       throw AppError("Only program members and contact roles can be removed.")
+                   }
+                   let results = try await api.compositeDelete(ids)
+                   return Self.output(results, verb: "Removed", object: "relationship", api: api, linkRecords: false)
                })
     }
 

@@ -27,6 +27,7 @@ private let memberB = sfid("00v", 1)
 private let taskOnB = sfid("00T", 1)
 private let taskOnA = sfid("00T", 2)
 private let auditOnB = sfid("00T", 3)
+private let memberA = sfid("00v", 3)
 
 /// In-memory records with a tiny SOQL evaluator: `SELECT … FROM Obj [WHERE f = 'v' | f IN ('a','b') [AND …]] [LIMIT n]`.
 private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
@@ -53,10 +54,13 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
                       "Greeting__c": "Dear Ms Roe:", "IsConverted": false]],
             "Contact": [["Id": .string(contactOnVisitB), "LastName": "Example", "Name": "Alex Example", "AccountId": .string(accountX),
                          "Account": ["Name": "Example Ministry"]], ["Id": .string(contactElsewhere), "LastName": "Other"]],
-            "CampaignMember": [["Id": .string(memberB), "CampaignId": .string(programB), "LeadId": .string(leadInB), "ContactId": nil],
+            "CampaignMember": [["Id": .string(memberB), "CampaignId": .string(programB), "LeadId": .string(leadInB), "ContactId": nil,
+                                "Campaign": ["Name": "2027.09 Brussels Study Tour"], "Lead": ["FirstName": "Jane", "LastName": "Doe"]],
+                               ["Id": .string(memberA), "CampaignId": .string(programA), "LeadId": .string(leadElsewhere), "ContactId": nil],
                                ["Id": .string(memberB2), "CampaignId": .string(programB), "LeadId": .string(leadInB2), "ContactId": nil]],
-            "OpportunityContactRole": [["Id": .string(roleB), "OpportunityId": .string(visitB), "ContactId": .string(contactOnVisitB),
-                                        "Opportunity": ["CampaignId": .string(programB)]]],
+            "OpportunityContactRole": [["Id": .string(roleB), "OpportunityId": .string(visitB), "ContactId": .string(contactOnVisitB), "Role": "Official",
+                                        "Opportunity": ["CampaignId": .string(programB), "Name": "Example Ministry 2027"],
+                                        "Contact": ["FirstName": "Alex", "LastName": "Example"]]],
             "Task": [["Id": .string(taskOnB), "Subject": "Book the bus", "WhatId": .string(programB), "WhoId": nil],
                      ["Id": .string(taskOnA), "Subject": "Old task", "WhatId": .string(visitA), "WhoId": nil],
                      ["Id": .string(auditOnB), "Subject": "Bill · Prompt: Which visits?", "WhatId": .string(programB), "WhoId": nil]],
@@ -165,7 +169,7 @@ private final class FakeSalesforce: SalesforceAPI, @unchecked Sendable {
     }
     func compositeDelete(_ ids: [String]) async throws -> [JSONValue] {
         lock.withLock { deleted += ids }
-        return ids.map { _ in ["success": false, "errors": [["message": "ENTITY_IS_DELETED"]]] }
+        return ids.map { ["id": .string($0), "success": true, "errors": []] }
     }
 }
 
@@ -464,6 +468,54 @@ final class SalesforceWriteToolTests: XCTestCase {
     func testBillHasNoDeleteTool() {
         let names = integration(FakeSalesforce()).tools.map(\.spec.name)
         XCTAssertFalse(names.contains { $0.contains("delete") }, "\(names)")
+        XCTAssertTrue(names.contains("salesforce_remove_relationship"), "\(names)")
+    }
+
+    // Removing relationships (program members, contact roles)
+
+    func testRemovingAMemberAndAContactRoleShowsNames() async throws {
+        let fake = FakeSalesforce()
+        let i = integration(fake)
+        let t = tool(i, "salesforce_remove_relationship")
+        let plan = try await t.makePlan(["ids": [.string(memberB), .string(roleB)]], scopeB)
+        XCTAssertEqual(plan.rows.map(\.record), ["Jane Doe", "Alex Example"])
+        XCTAssertEqual(plan.rows.map(\.old), ["2027.09 Brussels Study Tour", "Example Ministry 2027 (Official)"])
+        XCTAssertEqual(plan.rows.map(\.new), ["removed", "removed"])
+        XCTAssertFalse(plan.warnings.isEmpty)
+        let shown = plan.rows.flatMap { [$0.record, $0.old ?? "", $0.new ?? ""] }.joined(separator: " ")
+        XCTAssertTrue(RecordIdText.ids(in: shown).isEmpty, shown)
+        let v = try await i.scopeViolations(plan.targets, in: scopeB)
+        XCTAssertEqual(v, [])
+        let out = try await t.run(["ids": [.string(memberB), .string(roleB)]], plan)
+        XCTAssertEqual(fake.deleted, [memberB, roleB])
+        XCTAssertEqual(out.summary, "Removed 2 relationship records")
+        XCTAssertTrue(out.links.isEmpty)
+    }
+
+    func testMainRecordsCannotBeRemoved() async throws {
+        let fake = FakeSalesforce()
+        let t = tool(integration(fake), "salesforce_remove_relationship")
+        for id in [leadInB, contactOnVisitB, accountX, programB, visitB, taskOnB, auditOnB] {
+            do {
+                _ = try await t.makePlan(["ids": [.string(memberB), .string(id)]], scopeB)
+                XCTFail("expected refusal for \(id)")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains("Only program members"), "\(error)")
+            }
+        }
+        // even a plan put together by hand is refused before anything is deleted
+        let forged = ActionPlan(title: "x", targets: [.existing(system: "salesforce", object: "Lead", id: leadInB)],
+                                payload: ["ids": [.string(leadInB)]])
+        do { _ = try await t.run(["ids": [.string(leadInB)]], forged); XCTFail("expected refusal") } catch {}
+        XCTAssertEqual(fake.deleted, [])
+    }
+
+    func testRelationshipsOfAnotherProgramAreOutOfScope() async throws {
+        let i = integration(FakeSalesforce())
+        let plan = try await tool(i, "salesforce_remove_relationship").makePlan(["ids": [.string(memberA)]], scopeB)
+        let v = try await i.scopeViolations(plan.targets, in: scopeB)
+        XCTAssertEqual(v.count, 1)
+        XCTAssertFalse(v[0].contains(memberA), v[0])
     }
 
     // Scope rules (program B selected)
