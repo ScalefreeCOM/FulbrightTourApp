@@ -2,7 +2,7 @@ import Foundation
 
 /// Invitation letters: per host visit (Opportunity) a letter in which the host institution invites the study tour.
 ///
-/// Workflow: check the addressee (a VIP of the visit, currently in office) → create the Google Doc from the template
+/// Workflow: check the addressee (an official of the visit, currently in office) → create the Google Doc from the template
 /// in the tour folder's letters sub-folder (placeholders filled, sample text adapted) → team review in Google Docs →
 /// accept → PandaDoc for the two signers → signed PDF next to the Doc in Drive and attached to the Opportunity.
 /// The state lives on the Opportunity (fields `hostVisit.letter*`), so the whole team sees it.
@@ -41,7 +41,7 @@ public enum InvitationLetter {
 
     // MARK: People
 
-    /// A VIP contact of the visit who could receive the letter.
+    /// A contact of the visit with the contact role "Official" who could receive the letter.
     public struct Addressee: Identifiable, Hashable, Sendable {
         public var id: String            // Contact Id
         public var name: String
@@ -98,7 +98,7 @@ public enum InvitationLetter {
     static let provisionalPatterns = [#"\bacting\b"#, #"\binterim\b"#, #"\bdesignate\b"#, #"\bkommissarisch"#, #"\bdesigniert"#, #"\bdesignated\b"#]
 
     public enum Concern: Hashable, Sendable {
-        case noAddressee, severalVIPs(Int), formerTitle(String), provisionalTitle(String), noTitle, noGreeting
+        case noAddressee, severalOfficials(Int), formerTitle(String), provisionalTitle(String), noTitle, noGreeting
         case otherOrganization(String), stale(Date)
 
         /// Blocks creating the letter until resolved (others only need the user's confirmation).
@@ -108,8 +108,8 @@ public enum InvitationLetter {
 
         public var message: String {
             switch self {
-            case .noAddressee: return "No VIP contact is linked to this visit — add the official as contact role with VIP ticked."
-            case .severalVIPs(let n): return "\(n) VIP contacts on this visit — make sure you picked the person who should receive the letter."
+            case .noAddressee: return "No official is linked to this visit — add the person to the visit with the contact role “Official”."
+            case .severalOfficials(let n): return "\(n) officials on this visit — make sure you picked the person who should receive the letter."
             case .formerTitle(let t): return "The title “\(t)” suggests a former office holder — the letter must go to the person currently in office."
             case .provisionalTitle(let t): return "The title “\(t)” is acting/interim — check whether the letter should go to this person."
             case .noTitle: return "No title on the contact — the letter needs the official's current position."
@@ -120,12 +120,12 @@ public enum InvitationLetter {
         }
     }
 
-    /// Things to double-check before the letter goes to this person (e.g. a former ambassador still marked VIP).
-    public static func concerns(for a: Addressee?, vipCount: Int, visitAccountId: String?, now: Date = Date(),
+    /// Things to double-check before the letter goes to this person (e.g. a former ambassador still linked as official).
+    public static func concerns(for a: Addressee?, officialCount: Int, visitAccountId: String?, now: Date = Date(),
                                 staleAfterDays: Int = 365) -> [Concern] {
         guard let a else { return [.noAddressee] }
         var out: [Concern] = []
-        if vipCount > 1 { out.append(.severalVIPs(vipCount)) }
+        if officialCount > 1 { out.append(.severalOfficials(officialCount)) }
         let title = a.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let haystack = "\(title) \(a.salutation)".lowercased()
         if title.isEmpty { out.append(.noTitle) }
@@ -144,10 +144,10 @@ public enum InvitationLetter {
         return out
     }
 
-    /// The addressee proposed for a visit: the one saved on the Opportunity, else the primary VIP, else the first.
-    public static func proposedAddressee(_ vips: [Addressee], saved: String?) -> Addressee? {
-        if let saved, let a = vips.first(where: { $0.id.prefix(15) == saved.prefix(15) }) { return a }
-        return vips.first(where: \.isPrimary) ?? vips.first
+    /// The addressee proposed for a visit: the one saved on the Opportunity, else the primary official, else the first.
+    public static func proposedAddressee(_ officials: [Addressee], saved: String?) -> Addressee? {
+        if let saved, let a = officials.first(where: { $0.id.prefix(15) == saved.prefix(15) }) { return a }
+        return officials.first(where: \.isPrimary) ?? officials.first
     }
 
     /// The default signers: the ones chosen in Settings, else users whose name or email matches the config file's

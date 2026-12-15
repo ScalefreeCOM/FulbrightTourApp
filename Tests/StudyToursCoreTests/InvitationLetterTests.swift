@@ -38,31 +38,31 @@ final class InvitationLetterTests: XCTestCase {
     // MARK: Addressee check
 
     func testCurrentOfficialHasNoConcerns() {
-        XCTAssertEqual(InvitationLetter.concerns(for: addressee(), vipCount: 1, visitAccountId: "001000000000001"), [])
+        XCTAssertEqual(InvitationLetter.concerns(for: addressee(), officialCount: 1, visitAccountId: "001000000000001"), [])
     }
 
     func testFormerAmbassadorIsFlagged() {
         for t in ["Former Ambassador", "Ambassador (ret.) – retired", "Ehemaliger Botschafter", "Botschafter a. D.", "Ex-Minister", "Minister bis 2025"] {
-            let c = InvitationLetter.concerns(for: addressee(title: t), vipCount: 1, visitAccountId: nil)
+            let c = InvitationLetter.concerns(for: addressee(title: t), officialCount: 1, visitAccountId: nil)
             XCTAssertTrue(c.contains { if case .formerTitle = $0 { return true }; return false }, t)
         }
-        let acting = InvitationLetter.concerns(for: addressee(title: "Acting Director"), vipCount: 1, visitAccountId: nil)
+        let acting = InvitationLetter.concerns(for: addressee(title: "Acting Director"), officialCount: 1, visitAccountId: nil)
         XCTAssertTrue(acting.contains { if case .provisionalTitle = $0 { return true }; return false })
         // "Pastor" must not count as "past"
-        XCTAssertEqual(InvitationLetter.concerns(for: addressee(title: "Pastor"), vipCount: 1, visitAccountId: nil), [])
+        XCTAssertEqual(InvitationLetter.concerns(for: addressee(title: "Pastor"), officialCount: 1, visitAccountId: nil), [])
     }
 
     func testOtherConcerns() {
         let old = Calendar.current.date(byAdding: .day, value: -500, to: Date())!
         let c = InvitationLetter.concerns(for: addressee(title: "", greeting: "", modified: old, account: "001000000000999AAA"),
-                                          vipCount: 2, visitAccountId: "001000000000001")
+                                          officialCount: 2, visitAccountId: "001000000000001")
         XCTAssertTrue(c.contains(.noTitle))
         XCTAssertTrue(c.contains(.noGreeting))
-        XCTAssertTrue(c.contains(.severalVIPs(2)))
+        XCTAssertTrue(c.contains(.severalOfficials(2)))
         XCTAssertTrue(c.contains(.otherOrganization("Example Embassy")))
         XCTAssertTrue(c.contains(.stale(old)))
         XCTAssertFalse(c.contains(where: \.isBlocking))
-        XCTAssertEqual(InvitationLetter.concerns(for: nil, vipCount: 0, visitAccountId: nil), [.noAddressee])
+        XCTAssertEqual(InvitationLetter.concerns(for: nil, officialCount: 0, visitAccountId: nil), [.noAddressee])
         XCTAssertTrue(InvitationLetter.Concern.noAddressee.isBlocking)
     }
 

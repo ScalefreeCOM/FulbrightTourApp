@@ -18,7 +18,7 @@ extension F {
     }
 }
 
-/// Invitation letters: state on the Opportunity, VIP addressees, signers (Users), signed PDF as a file on the visit.
+/// Invitation letters: state on the Opportunity, addressees (contact role "Official"), signers (Users), signed PDF as a file on the visit.
 extension SalesforceClient {
 
     /// Letter fields of the mapping that are missing ("Object.Field"; empty = the workflow can store its state):
@@ -87,9 +87,9 @@ extension SalesforceClient {
         return out
     }
 
-    /// VIP contacts linked to the visits as contact roles — possible addressees, with what is needed to check them.
+    /// Contacts linked to the visits with the contact role "Official" — possible addressees, with what is needed to check them.
     public func letterAddressees(opportunityIds ids: [String]) async throws -> [String: [InvitationLetter.Addressee]] {
-        guard !ids.isEmpty, try await hasContactVIP() else { return [:] }
+        guard !ids.isEmpty else { return [:] }
         let contact = try await fieldNames(of: "Contact")
         let greeting = contact.contains(F.greeting) ? ", Contact.\(F.greeting)" : ""
         let list = ids.map { "'\(Self.esc($0))'" }.joined(separator: ",")
@@ -97,7 +97,7 @@ extension SalesforceClient {
         for r in try await query("""
             SELECT OpportunityId, IsPrimary, ContactId, Contact.Name, Contact.FirstName, Contact.LastName, Contact.Salutation, \
             Contact.Title, Contact.Email, Contact.AccountId, Contact.Account.Name, Contact.LastModifiedDate\(greeting) \
-            FROM OpportunityContactRole WHERE OpportunityId IN (\(list)) AND Contact.\(F.vip) = true \
+            FROM OpportunityContactRole WHERE OpportunityId IN (\(list)) AND Role = '\(Self.esc(F.officialRole))' \
             ORDER BY IsPrimary DESC, Contact.LastName
             """) {
             guard let oid = r["OpportunityId"] as? String, let cid = r["ContactId"] as? String,

@@ -121,7 +121,7 @@ public enum SFFieldCatalog {
                  description: "Google Doc of the invitation letter (in the tour folder's letters sub-folder)."),
             Spec(key: "hostVisit.letterAddressee", label: "Invitation Letter Addressee",
                  kind: .lookup(to: "Contact", relationshipName: "Invitation_Letters", relationshipLabel: "Invitation Letters (Study Tours)"),
-                 description: "VIP contact the invitation letter is addressed to."),
+                 description: "Official the invitation letter is addressed to."),
             Spec(key: "hostVisit.letterAddresseeChecked", label: "Invitation Letter Addressee Checked", kind: .dateTime,
                  description: "When a team member confirmed that the addressee currently holds the office."),
             Spec(key: "hostVisit.letterSigningId", label: "Invitation Letter Signing Id", kind: .text(64),
