@@ -13,6 +13,10 @@ await build({
   platform: 'neutral',
   legalComments: 'none',
   logLevel: 'info',
+  footer: { js: [
+    ['doGet', 'e'], ['callApi', 'name, argsJson'], ['installFirstAdmin', ''],
+    ['scanInboxTrigger', ''], ['installInboxTrigger', 'programId'], ['removeInboxTrigger', ''],
+  ].map(([fn, args]) => `function ${fn}(${args}) { return globalThis.__app.${fn}(${args}); }`).join('\n') },
 });
 
 const client = await build({

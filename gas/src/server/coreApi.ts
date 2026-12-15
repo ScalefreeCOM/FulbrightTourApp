@@ -1,6 +1,7 @@
 import { PROP, configProblems, loadConfig, saveConfig, saveLetterSampleText, letterSampleText, MAX_PROPERTY_CHARS } from '../core/config';
 import { AppError } from '../platform';
 import { need } from './registry';
+import { isVerified } from './access';
 import type { HandlerMap } from './registry';
 import { Mapping } from '../core/mapping';
 
@@ -13,15 +14,24 @@ function requireAdmin(isAdmin: boolean): void {
 /** Connection state, configuration and sign-in: what the page needs before anything else. */
 export const coreApi: HandlerMap = {
   /** The first call of the page. */
-  getState: (ctx) => ({
-    user: ctx.userEmail,
-    isAdmin: ctx.isAdmin,
-    configProblems: configProblems(ctx.config),
-    salesforce: { connected: ctx.sf.isConnected, instanceURL: ctx.sf.instanceURL, redirectURI: ctx.sf.redirectURI },
-    ai: { provider: ctx.config.aiProvider, configured: ctx.ai.isConfigured, name: ctx.ai.name },
-    secrets: Object.fromEntries(Object.entries(SECRETS).map(([k, prop]) => [k, ctx.platform.scriptProps.get(prop) !== null])),
-    desktopLinkScheme: 'fulbright-tours',
-  }),
+  getState: (ctx) => {
+    const authorized = isVerified(ctx.platform, ctx.sf, ctx.userEmail);
+    // Anyone with a Google account can open the page; only verified people (and administrators) get more than the sign-in screen.
+    if (!authorized && !ctx.isAdmin) {
+      return { user: ctx.userEmail, authorized: false, isAdmin: false, configProblems: [], salesforce: { connected: false, instanceURL: '', redirectURI: '' },
+        ai: { provider: '', configured: false, name: '' }, secrets: {}, desktopLinkScheme: 'fulbright-tours' };
+    }
+    return {
+      user: ctx.userEmail,
+      authorized,
+      isAdmin: ctx.isAdmin,
+      configProblems: configProblems(ctx.config),
+      salesforce: { connected: ctx.sf.isConnected, instanceURL: ctx.sf.instanceURL, redirectURI: ctx.sf.redirectURI },
+      ai: { provider: ctx.config.aiProvider, configured: ctx.ai.isConfigured, name: ctx.ai.name },
+      secrets: Object.fromEntries(Object.entries(SECRETS).map(([k, prop]) => [k, ctx.platform.scriptProps.get(prop) !== null])),
+      desktopLinkScheme: 'fulbright-tours',
+    };
+  },
 
   salesforceConnectUrl: (ctx) => ({ url: ctx.sf.authorizeUrl() }),
 

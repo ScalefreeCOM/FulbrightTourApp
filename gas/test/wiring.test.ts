@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { handlers } from '../src/server/handlers';
@@ -34,5 +34,14 @@ describe('wiring', () => {
   it('uses no BigInt literals (the Apps Script parser rejects them)', () => {
     const bad = files('src').filter((f) => /\b\d+n\b/.test(readFileSync(f, 'utf8').replace(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g, '')));
     expect(bad).toEqual([]);
+  });
+});
+
+describe.runIf(existsSync('dist/Code.js'))('built bundle', () => {
+  it('declares the Apps Script entry points as top-level functions', () => {
+    const code = readFileSync('dist/Code.js', 'utf8');
+    for (const fn of ['doGet', 'callApi', 'installFirstAdmin', 'scanInboxTrigger', 'installInboxTrigger', 'removeInboxTrigger']) {
+      expect(code).toMatch(new RegExp(`^function ${fn}\\(`, 'm'));
+    }
   });
 });

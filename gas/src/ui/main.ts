@@ -1,4 +1,4 @@
-import { api, clear, h, notice, state, toast, views } from './lib';
+import { act, api, clear, h, notice, state, toast, views } from './lib';
 import type { View } from './lib';
 import './views';
 
@@ -63,11 +63,23 @@ async function show(id: string): Promise<void> {
   try { await v.render(body); } catch (e) { body.appendChild(notice((e as Error).message, 'err')); }
 }
 
+/** Anyone with a Google account can open the page; they get nothing but this until Salesforce confirms them. */
+function signInScreen(): void {
+  clear(root);
+  const connect = h('button', { class: 'primary' }, 'Sign in with Salesforce') as HTMLButtonElement;
+  connect.addEventListener('click', () => void act(connect, () => api<{ url: string }>('salesforceConnectUrl'), (r) => { window.open(r.url, '_top'); }));
+  root.appendChild(h('div', { class: 'main' }, h('div', { class: 'card' },
+    h('h1', null, 'European Fulbright Study Tours'),
+    h('p', null, `You are signed in with Google as ${state.user || 'an unknown account'}. Only people who are active users in Salesforce with this same email address can use the app.`),
+    h('div', { class: 'row' }, connect))));
+}
+
 async function start(): Promise<void> {
   try {
     const s = await api<any>('getState');
     state.user = s.user; state.isAdmin = s.isAdmin; state.configProblems = s.configProblems;
-    state.salesforceConnected = s.salesforce.connected; state.aiConfigured = s.ai.configured; state.aiName = s.ai.name;
+    state.salesforceConnected = s.salesforce.connected && s.authorized; state.aiConfigured = s.ai.configured; state.aiName = s.ai.name;
+    if (!s.authorized && !s.isAdmin) { signInScreen(); return; }
     if (state.salesforceConnected && !state.configProblems.length) await loadPrograms();
     chrome();
     await show(state.configProblems.length || !state.salesforceConnected ? 'settings' : screenFromParams());

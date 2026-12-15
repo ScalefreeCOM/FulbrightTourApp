@@ -1,6 +1,7 @@
 import { createGasPlatform } from '../gasPlatform';
 import { AppError, HttpError } from '../platform';
 import { createCtx } from './registry';
+import { checkAccess, verifySalesforceUser } from './access';
 import { handlers } from './handlers';
 import { SalesforceClient } from '../services/salesforce';
 import { loadConfig, loadMapping } from '../core/config';
@@ -30,6 +31,7 @@ function doGet(e: GoogleAppsScript.Events.DoGet): GoogleAppsScript.HTML.HtmlOutp
     try {
       const sf = new SalesforceClient(platform, loadConfig(platform), loadMapping(platform));
       sf.completeAuth(params.code, params.state);
+      verifySalesforceUser(platform, sf);
       return page('Salesforce connected', `<h2>Salesforce is connected</h2><p>You can close this tab or <a href="${home}">go back to the app</a>.</p>`);
     } catch (err) {
       const msg = err instanceof AppError || err instanceof HttpError ? err.message : 'Unexpected error.';
@@ -52,7 +54,9 @@ function callApi(name: string, argsJson: string): string {
   try {
     if (!Object.prototype.hasOwnProperty.call(handlers, name)) return JSON.stringify({ ok: false, error: 'Unknown request.' });
     const args = argsJson ? JSON.parse(argsJson) : {};
-    const data = handlers[name](createCtx(platform), args);
+    const ctx = createCtx(platform);
+    checkAccess(ctx, name);
+    const data = handlers[name](ctx, args);
     return JSON.stringify({ ok: true, data: data === undefined ? null : data });
   } catch (err) {
     if (err instanceof AppError || err instanceof HttpError) return JSON.stringify({ ok: false, error: err.message });
@@ -73,4 +77,6 @@ function installFirstAdmin(): void {
   console.log('Administrator set.');
 }
 
-Object.assign(globalThis, { doGet, callApi, installFirstAdmin, scanInboxTrigger, installInboxTrigger, removeInboxTrigger });
+// The build (build.mjs) adds top-level `function doGet(e)` etc. that forward to this object: Apps Script only finds
+// entry points that are declared as top-level functions, not ones assigned to globalThis.
+Object.assign(globalThis, { __app: { doGet, callApi, installFirstAdmin, scanInboxTrigger, installInboxTrigger, removeInboxTrigger } });

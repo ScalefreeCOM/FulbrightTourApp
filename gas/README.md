@@ -7,17 +7,22 @@ app (host Excel forms, WhatsApp, LinkedIn) show "Do this step in the desktop app
 Concept and decisions: [`docs/plans/google-apps-script.md`](../docs/plans/google-apps-script.md).
 Developer conventions: [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
-## Which Google Workspace
+## Who can use it
 
-The web app belongs to the **Fulbright Google Workspace (`fulbrightmail.org`)**, not to any other organisation's
-Workspace. Everything it touches must be there: the Apps Script project, its Google Cloud project, the shared Drive
-folder with the tours, the templates, the calendar and the Chat space. The deployment setting `"access": "DOMAIN"`
-means "everyone in the domain of the account that owns the script", so the script **must be created and owned by a
-`fulbrightmail.org` account**; only then do `fulbrightmail.org` accounts get in and nobody else does.
-Do not sign `clasp` in with an account of another domain, and do not create the project from one.
+The web app belongs to the **Fulbright Google Workspace (`fulbrightmail.org`)**: the Apps Script project, its Google
+Cloud project, the shared Drive folder, the templates, the calendar and the Chat space all live there, and the script
+must be created and owned by a `fulbrightmail.org` account. Do not sign `clasp` in with an account of another domain.
+GitHub (this repository) is separate and unchanged.
 
-GitHub (this repository) is separate and unchanged. Nothing in the code or its settings refers to another
-organisation's domain.
+The deployment is open to **any Google account** (`"access": "ANYONE"`, run as the accessing user), and the app decides
+who gets in (`src/server/access.ts`):
+
+- A person gets data only after signing in to Salesforce, and only if the Salesforce user they signed in as is **active
+  and has the same email address as their Google account** (checked against the Salesforce user table, `User.Email`).
+  Otherwise the Salesforce connection is dropped again.
+- Until then the page shows only a sign-in button. Every request except the sign-in ones is refused on the server.
+- Administrators (Script Property `admins`) can also open Settings before they have signed in to Salesforce.
+- Someone who is deactivated in Salesforce loses access when their saved Salesforce sign-in next fails to refresh.
 
 ## Set up (once, by an administrator)
 

@@ -32,7 +32,15 @@ export function createGasPlatform(): Platform {
     scriptProps: store(PropertiesService.getScriptProperties()),
     googleToken: () => ScriptApp.getOAuthToken(),
     webAppUrl: () => ScriptApp.getService().getUrl(),
-    userEmail: () => Session.getActiveUser().getEmail(),
+    userEmail() {
+      // For people outside the script owner's domain Session may answer empty; then ask Google who the token belongs to.
+      const direct = Session.getActiveUser().getEmail();
+      if (direct) return direct;
+      const r = UrlFetchApp.fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${ScriptApp.getOAuthToken()}` }, muteHttpExceptions: true });
+      if (r.getResponseCode() !== 200) return '';
+      const info = JSON.parse(r.getContentText()) as { email?: string; email_verified?: boolean };
+      return info.email && info.email_verified !== false ? info.email : '';
+    },
     sha256Base64Url(text) {
       const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8);
       return Utilities.base64EncodeWebSafe(digest).replace(/=+$/, '');
