@@ -91,6 +91,7 @@ async function start(): Promise<void> {
 
 // Apps Script shows this page inside a sandbox iframe, where "load" may already have fired: start right away.
 function boot(): void {
+  (window as unknown as { __appStarted: boolean }).__appStarted = true;
   const loading = (): boolean => !!root.querySelector('p.muted') && root.children.length === 1;
   const fail = (text: string): void => { if (loading()) { clear(root); root.appendChild(h('div', { class: 'main' }, notice(text, 'err'))); } };
   window.addEventListener('error', (e) => fail(`The page could not start: ${e.message}`));
