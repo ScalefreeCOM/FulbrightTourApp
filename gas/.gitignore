@@ -1,0 +1,5 @@
+node_modules/
+dist/
+# clasp: the script id belongs to the deployment, not to the source
+.clasp.json
+.clasprc.json
