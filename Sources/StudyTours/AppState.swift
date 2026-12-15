@@ -46,6 +46,22 @@ enum SidebarItem: Hashable {
     case overview, phase(PhaseID), agenda, inbox, bill, settings
 }
 
+extension SidebarItem {
+    /// The screens that can be named from outside (web remote control, `fulbright-tours://` links):
+    /// `overview`, `agenda`, `inbox`, `phase0`…`phase6`. Bill and Settings are not reachable this way.
+    init?(screenName: String?) {
+        switch screenName {
+        case "overview": self = .overview
+        case "agenda": self = .agenda
+        case "inbox": self = .inbox
+        case let s? where s.hasPrefix("phase"):
+            guard let p = Int(s.dropFirst(5)).flatMap(PhaseID.init(rawValue:)) else { return nil }
+            self = .phase(p)
+        default: return nil
+        }
+    }
+}
+
 struct SignInPrompt: Identifiable, Equatable {
     let service: String
     let url: URL
@@ -58,6 +74,8 @@ struct SignInPrompt: Identifiable, Equatable {
 final class AppState {
     var data: AppData
     var selection: SidebarItem? = .overview
+    /// Program named by a `fulbright-tours://` link that arrived before the program list was loaded.
+    @ObservationIgnored private var pendingProgramId: String?
 
     // live, in-memory only (never written to disk — contains passport data)
     var participants: [Participant] = []
@@ -503,7 +521,33 @@ final class AppState {
         run("Loading programs…") {
             do { self.programsInOrg = try await self.salesforce.campaigns(); self.salesforceProblem = nil }
             catch { self.salesforceProblem = error.localizedDescription; throw error }
+            self.applyPendingProgram()
         }
+    }
+
+    // MARK: Links (`fulbright-tours://open?screen=…&program=…`)
+
+    /// Opens the screen and program a link names. Only selects what to show; it never starts work.
+    func open(_ link: DeepLink) {
+        if let item = SidebarItem(screenName: link.screen) { selection = item }
+        guard let id = link.programId else { return }
+        if selectLinkedProgram(id) { return }
+        guard salesforceConnected else { flash("Connect to Salesforce to open this program"); return }
+        pendingProgramId = id
+        loadPrograms()
+    }
+
+    /// Ids may arrive with 15 or 18 characters; the first 15 identify the record.
+    private func selectLinkedProgram(_ id: String) -> Bool {
+        guard let p = programsInOrg.first(where: { $0.id.prefix(15) == id.prefix(15) }) else { return false }
+        selectProgram(id: p.id, name: p.name)
+        return true
+    }
+
+    private func applyPendingProgram() {
+        guard let id = pendingProgramId else { return }
+        pendingProgramId = nil
+        if !selectLinkedProgram(id) { flash("This program is not available for your Salesforce user") }
     }
 
     /// Starts a fresh Salesforce session with the saved login and reloads programs, fields and users.
