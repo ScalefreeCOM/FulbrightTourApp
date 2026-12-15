@@ -1,0 +1,5370 @@
+{
+  "_comment" : "Shared by Tests/StudyToursCoreTests/CleansingFixtureTests.swift and gas/test/cleansing.test.ts. Swift is the reference. Expected values were produced by the Swift code (CLEANSING_FIXTURE_WRITE=1 swift test --filter CleansingFixtureTests). All people and addresses are fake.",
+  "cleansing" : [
+    {
+      "expected" : {
+        "changes" : [
+          {
+            "field" : "passportExpiry",
+            "newValue" : "2026-10-07",
+            "oldValue" : "07.10.2026",
+            "participantId" : "german-date",
+            "participantName" : "Jane Doe",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          },
+          {
+            "field" : "passportExpiry",
+            "newValue" : "2026-10-06",
+            "oldValue" : "2026-10-06T00:00:00.000Z",
+            "participantId" : "week-minus-one",
+            "participantName" : "Jane Doe",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          }
+        ],
+        "issues" : [
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "missing-all",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is not a valid date",
+            "participantId" : "unreadable-expiry",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "Passport/ID expired on 2026-05-01",
+            "participantId" : "old",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "Passport/ID expired on 2026-05-31",
+            "participantId" : "yesterday",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "Passport/ID expires on 2026-06-01 — must be valid until at least 2026-10-07 (one week after the tour)",
+            "participantId" : "today",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "Passport/ID expires on 2026-10-06 — must be valid until at least 2026-10-07 (one week after the tour)",
+            "participantId" : "short",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "Passport/ID expires on 2026-10-06 — must be valid until at least 2026-10-07 (one week after the tour)",
+            "participantId" : "week-minus-one",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "unreadable-expiry",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "german-date",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "missing-all",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "odd-number",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "ok",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "old",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "short",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "today",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "unreadable-expiry",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "week-minus-one",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "yesterday",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          }
+        ],
+        "passportProblems" : {
+          "german-date" : [
+
+          ],
+          "missing-all" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "odd-number" : [
+
+          ],
+          "ok" : [
+
+          ],
+          "old" : [
+            {
+              "date" : "2026-05-01",
+              "kind" : "expired"
+            }
+          ],
+          "short" : [
+            {
+              "date" : "2026-10-06",
+              "kind" : "notValidLongEnough"
+            }
+          ],
+          "today" : [
+            {
+              "date" : "2026-06-01",
+              "kind" : "notValidLongEnough"
+            }
+          ],
+          "unreadable-expiry" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "unreadable"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "week-minus-one" : [
+            {
+              "date" : "2026-10-06",
+              "kind" : "notValidLongEnough"
+            }
+          ],
+          "yesterday" : [
+            {
+              "date" : "2026-05-31",
+              "kind" : "expired"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "passport validity: one week after the tour",
+      "participants" : [
+        {
+          "id" : "ok",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2026-10-07",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "short",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2026-10-06",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "old",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2026-05-01",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "today",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2026-06-01",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "yesterday",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2026-05-31",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "odd-number",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2030-01-01",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "a-1"
+          }
+        },
+        {
+          "id" : "german-date",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "07.10.2026",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "unreadable-expiry",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "soon",
+            "passportIssuingCountry" : "",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "missing-all",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "week-minus-one",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2026-10-06T00:00:00.000Z",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        }
+      ],
+      "requiredFields" : [
+
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+          {
+            "field" : "firstName",
+            "newValue" : "Jane",
+            "oldValue" : "JANE",
+            "participantId" : "L1",
+            "participantName" : "JANE DOE",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "lastName",
+            "newValue" : "Doe",
+            "oldValue" : "DOE",
+            "participantId" : "L1",
+            "participantName" : "JANE DOE",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "email",
+            "newValue" : "jane.doe@example.com",
+            "oldValue" : " Jane.Doe@Example.com ",
+            "participantId" : "L1",
+            "participantName" : "JANE DOE",
+            "reason" : "Lower-case email"
+          },
+          {
+            "field" : "birthDate",
+            "newValue" : "1990-04-03",
+            "oldValue" : "03.04.1990",
+            "participantId" : "L1",
+            "participantName" : "JANE DOE",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          }
+        ],
+        "issues" : [
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          }
+        ],
+        "passportProblems" : {
+          "L1" : [
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "required fields and changes",
+      "participants" : [
+        {
+          "id" : "L1",
+          "values" : {
+            "birthDate" : "03.04.1990",
+            "email" : " Jane.Doe@Example.com ",
+            "firstName" : "JANE",
+            "lastName" : "DOE"
+          }
+        }
+      ],
+      "requiredFields" : [
+        "passportNumber"
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+          {
+            "field" : "lastName",
+            "newValue" : "Doe",
+            "oldValue" : "DOE",
+            "participantId" : "L2",
+            "participantName" : "Jäne DOE",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "email",
+            "newValue" : "jane@example.com",
+            "oldValue" : "JANE@example.com",
+            "participantId" : "L2",
+            "participantName" : "Jäne DOE",
+            "reason" : "Lower-case email"
+          }
+        ],
+        "issues" : [
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "L2",
+            "participantName" : "Jäne Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "L2",
+            "participantName" : "Jäne Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "L2",
+            "participantName" : "Jäne Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "L2",
+            "participantName" : "Jäne Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "L2",
+            "participantName" : "Jäne Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "L2",
+            "participantName" : "Jäne Doe",
+            "severity" : "error"
+          },
+          {
+            "message" : "Possible duplicate (same email) of member Jane Doe — merge in the database",
+            "participantId" : "L2",
+            "participantName" : "Jäne Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same email) of member Jäne Doe — merge in the database",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe — merge in the database",
+            "participantId" : "L2",
+            "participantName" : "Jäne Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jäne Doe — merge in the database",
+            "participantId" : "L1",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          }
+        ],
+        "passportProblems" : {
+          "L1" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "L2" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "duplicates by email and by name",
+      "participants" : [
+        {
+          "id" : "L1",
+          "values" : {
+            "email" : "jane@example.com",
+            "firstName" : "Jane",
+            "lastName" : "Doe"
+          }
+        },
+        {
+          "id" : "L2",
+          "values" : {
+            "email" : "JANE@example.com",
+            "firstName" : "Jäne",
+            "lastName" : "DOE"
+          }
+        }
+      ],
+      "requiredFields" : [
+
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+          {
+            "field" : "firstName",
+            "newValue" : "Max",
+            "oldValue" : "MAX",
+            "participantId" : "A2",
+            "participantName" : "MAX MUSTERMANN",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "lastName",
+            "newValue" : "Mustermann",
+            "oldValue" : "MUSTERMANN",
+            "participantId" : "A2",
+            "participantName" : "MAX MUSTERMANN",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "birthDate",
+            "newValue" : "1985-05-05",
+            "oldValue" : "05.05.1985",
+            "participantId" : "A2",
+            "participantName" : "MAX MUSTERMANN",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          }
+        ],
+        "issues" : [
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "A1",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "A2",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "A3",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "A4",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "A1",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "A2",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "A3",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "A4",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "A1",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "A2",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "A3",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "A4",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "A1",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "A2",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "A3",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "A4",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "A1",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "A2",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "A3",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "A4",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "message" : "Possible duplicate (same email) of member Max Mustermann — merge in the database",
+            "participantId" : "A1",
+            "participantName" : "Max Mustermann",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same email) of member Max Mustermann — merge in the database",
+            "participantId" : "A4",
+            "participantName" : "Max Mustermann",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Max Mustermann, Max Mustermann — merge in the database",
+            "participantId" : "A1",
+            "participantName" : "Max Mustermann",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Max Mustermann, Max Mustermann — merge in the database",
+            "participantId" : "A2",
+            "participantName" : "Max Mustermann",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Max Mustermann, Max Mustermann — merge in the database",
+            "participantId" : "A4",
+            "participantName" : "Max Mustermann",
+            "severity" : "warning"
+          }
+        ],
+        "passportProblems" : {
+          "A1" : [
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "A2" : [
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "A3" : [
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "A4" : [
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "duplicates by name and birth date",
+      "participants" : [
+        {
+          "id" : "A1",
+          "values" : {
+            "birthDate" : "1985-05-05",
+            "email" : "max1@example.com",
+            "firstName" : "Max",
+            "lastName" : "Mustermann"
+          }
+        },
+        {
+          "id" : "A2",
+          "values" : {
+            "birthDate" : "05.05.1985",
+            "email" : "max2@example.com",
+            "firstName" : "MAX",
+            "lastName" : "MUSTERMANN"
+          }
+        },
+        {
+          "id" : "A3",
+          "values" : {
+            "birthDate" : "1986-01-01",
+            "email" : "max3@example.com",
+            "firstName" : "Max",
+            "lastName" : "Mustermann"
+          }
+        },
+        {
+          "id" : "A4",
+          "values" : {
+            "birthDate" : "1985-05-05",
+            "email" : "max1@example.com",
+            "firstName" : "Max",
+            "lastName" : "Mustermann"
+          }
+        }
+      ],
+      "requiredFields" : [
+
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+          {
+            "field" : "firstName",
+            "newValue" : "Jane",
+            "oldValue" : "  jane ",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "lastName",
+            "newValue" : "Doe",
+            "oldValue" : "DOE ",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "email",
+            "newValue" : "janedoe@example.com",
+            "oldValue" : "Jane Doe@Example.com",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Lower-case email"
+          },
+          {
+            "field" : "phone",
+            "newValue" : "+4917612345678",
+            "oldValue" : "0176 123 45678",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "International phone format"
+          },
+          {
+            "field" : "organization",
+            "newValue" : "Example Org",
+            "oldValue" : "  Example   Org ",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "title",
+            "newValue" : "Dr.",
+            "oldValue" : " Dr. ",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "birthDate",
+            "newValue" : "1990-04-03",
+            "oldValue" : "3.4.1990",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          },
+          {
+            "field" : "nationality",
+            "newValue" : "Germany",
+            "oldValue" : "deutsch",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Standard country name"
+          },
+          {
+            "field" : "identificationType",
+            "newValue" : "Passport",
+            "oldValue" : "Reisepass",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Org picklist value"
+          },
+          {
+            "field" : "passportExpiry",
+            "newValue" : "2031-01-01",
+            "oldValue" : "01.01.2031",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "newValue" : "Germany",
+            "oldValue" : "DE",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Standard country name"
+          },
+          {
+            "field" : "dietary",
+            "newValue" : "vegetarian",
+            "oldValue" : " vegetarian ",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "emergencyContact",
+            "newValue" : "John Doe",
+            "oldValue" : "JOHN DOE",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "emergencyPhone",
+            "newValue" : "+4930123456",
+            "oldValue" : "+49 (0) 30 123456",
+            "participantId" : "M1",
+            "participantName" : "jane  DOE",
+            "reason" : "International phone format"
+          },
+          {
+            "field" : "identificationType",
+            "newValue" : "National/Personal ID card",
+            "oldValue" : "Personalausweis",
+            "participantId" : "M2",
+            "participantName" : "Max Mustermann",
+            "reason" : "Org picklist value"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "newValue" : "Türkiye",
+            "oldValue" : "Turkey",
+            "participantId" : "M2",
+            "participantName" : "Max Mustermann",
+            "reason" : "Standard country name"
+          },
+          {
+            "field" : "firstName",
+            "newValue" : "",
+            "oldValue" : "  ",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "phone",
+            "newValue" : "",
+            "oldValue" : "  ",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "organization",
+            "newValue" : "",
+            "oldValue" : "   ",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "birthDate",
+            "newValue" : "",
+            "oldValue" : "  ",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "nationality",
+            "newValue" : "",
+            "oldValue" : " ",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "identificationType",
+            "newValue" : "",
+            "oldValue" : "  ",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "passportExpiry",
+            "newValue" : "",
+            "oldValue" : "  ",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "newValue" : "",
+            "oldValue" : " ",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "reason" : "Whitespace"
+          },
+          {
+            "field" : "firstName",
+            "newValue" : "Élodie",
+            "oldValue" : "ÉLODIE",
+            "participantId" : "M4",
+            "participantName" : "ÉLODIE van der berg",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "lastName",
+            "newValue" : "Van der Berg",
+            "oldValue" : "van der berg",
+            "participantId" : "M4",
+            "participantName" : "ÉLODIE van der berg",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "email",
+            "newValue" : "élodie@example.org",
+            "oldValue" : "Élodie@Example.org",
+            "participantId" : "M4",
+            "participantName" : "ÉLODIE van der berg",
+            "reason" : "Lower-case email"
+          },
+          {
+            "field" : "phone",
+            "newValue" : "+36301234567",
+            "oldValue" : "+36 30 123 4567",
+            "participantId" : "M4",
+            "participantName" : "ÉLODIE van der berg",
+            "reason" : "International phone format"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "newValue" : "Hungary",
+            "oldValue" : "HU",
+            "participantId" : "M4",
+            "participantName" : "ÉLODIE van der berg",
+            "reason" : "Standard country name"
+          },
+          {
+            "field" : "birthDate",
+            "newValue" : "1990-04-03",
+            "oldValue" : "1990-04-03T00:00:00.000Z",
+            "participantId" : "M5",
+            "participantName" : "Zoe Example",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          },
+          {
+            "field" : "nationality",
+            "newValue" : "United States of America",
+            "oldValue" : "USA",
+            "participantId" : "M5",
+            "participantName" : "Zoe Example",
+            "reason" : "Standard country name"
+          },
+          {
+            "field" : "identificationType",
+            "newValue" : "National/Personal ID card",
+            "oldValue" : "ID",
+            "participantId" : "M5",
+            "participantName" : "Zoe Example",
+            "reason" : "Org picklist value"
+          },
+          {
+            "field" : "passportExpiry",
+            "newValue" : "2030-12-31",
+            "oldValue" : "31.12.2030",
+            "participantId" : "M5",
+            "participantName" : "Zoe Example",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "newValue" : "United States of America",
+            "oldValue" : "Vereinigte Staaten",
+            "participantId" : "M5",
+            "participantName" : "Zoe Example",
+            "reason" : "Standard country name"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "newValue" : "Kosovo",
+            "oldValue" : "XK",
+            "participantId" : "M6",
+            "participantName" : "Nameless Member",
+            "reason" : "Standard country name"
+          }
+        ],
+        "issues" : [
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "M6",
+            "participantName" : "Nameless Member",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Unusual age (15) — check date of birth",
+            "participantId" : "M2",
+            "participantName" : "Max Mustermann",
+            "severity" : "warning"
+          },
+          {
+            "field" : "dietary",
+            "message" : "Dietary needs is missing (required by a host)",
+            "participantId" : "M2",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "dietary",
+            "message" : "Dietary needs is missing (required by a host)",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "dietary",
+            "message" : "Dietary needs is missing (required by a host)",
+            "participantId" : "M4",
+            "participantName" : "Élodie Van der Berg",
+            "severity" : "error"
+          },
+          {
+            "field" : "dietary",
+            "message" : "Dietary needs is missing (required by a host)",
+            "participantId" : "M5",
+            "participantName" : "Zoe Example",
+            "severity" : "error"
+          },
+          {
+            "field" : "dietary",
+            "message" : "Dietary needs is missing (required by a host)",
+            "participantId" : "M6",
+            "participantName" : "Nameless Member",
+            "severity" : "error"
+          },
+          {
+            "field" : "email",
+            "message" : "Email address looks invalid",
+            "participantId" : "M2",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "email",
+            "message" : "Email address looks invalid",
+            "participantId" : "M4",
+            "participantName" : "Élodie Van der Berg",
+            "severity" : "error"
+          },
+          {
+            "field" : "email",
+            "message" : "Email is missing (required by a host)",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "email",
+            "message" : "Email is missing (required by a host)",
+            "participantId" : "M6",
+            "participantName" : "Nameless Member",
+            "severity" : "error"
+          },
+          {
+            "field" : "firstName",
+            "message" : "First name is missing (required by a host)",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "lastName",
+            "message" : "Last name is missing (required by a host)",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Unknown country \"Atlantis\"",
+            "participantId" : "M2",
+            "participantName" : "Max Mustermann",
+            "severity" : "warning"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "M6",
+            "participantName" : "Nameless Member",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "M2",
+            "participantName" : "Max Mustermann",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "M5",
+            "participantName" : "Zoe Example",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "M6",
+            "participantName" : "Nameless Member",
+            "severity" : "error"
+          },
+          {
+            "field" : "phone",
+            "message" : "Phone is missing (required by a host)",
+            "participantId" : "M3",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "phone",
+            "message" : "Phone is missing (required by a host)",
+            "participantId" : "M6",
+            "participantName" : "Nameless Member",
+            "severity" : "error"
+          },
+          {
+            "field" : "phone",
+            "message" : "Phone number could not be converted to international format",
+            "participantId" : "M2",
+            "participantName" : "Max Mustermann",
+            "severity" : "warning"
+          },
+          {
+            "field" : "phone",
+            "message" : "Phone number could not be converted to international format",
+            "participantId" : "M5",
+            "participantName" : "Zoe Example",
+            "severity" : "warning"
+          }
+        ],
+        "passportProblems" : {
+          "M1" : [
+
+          ],
+          "M2" : [
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            }
+          ],
+          "M3" : [
+            {
+              "field" : "birthDate",
+              "kind" : "unreadable"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "unreadable"
+            }
+          ],
+          "M4" : [
+
+          ],
+          "M5" : [
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            }
+          ],
+          "M6" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "messy registration data",
+      "participants" : [
+        {
+          "id" : "M1",
+          "values" : {
+            "birthDate" : "3.4.1990",
+            "dietary" : " vegetarian ",
+            "email" : "Jane Doe@Example.com",
+            "emergencyContact" : "JOHN DOE",
+            "emergencyPhone" : "+49 (0) 30 123456",
+            "firstName" : "  jane ",
+            "identificationType" : "Reisepass",
+            "lastName" : "DOE ",
+            "nationality" : "deutsch",
+            "organization" : "  Example   Org ",
+            "passportExpiry" : "01.01.2031",
+            "passportIssuingCountry" : "DE",
+            "passportNumber" : " c01x00t47 ",
+            "phone" : "0176 123 45678",
+            "title" : " Dr. "
+          }
+        },
+        {
+          "id" : "M2",
+          "values" : {
+            "birthDate" : "2010-10-01",
+            "email" : "max@example",
+            "firstName" : "Max",
+            "identificationType" : "Personalausweis",
+            "lastName" : "Mustermann",
+            "nationality" : "Atlantis",
+            "passportExpiry" : "2026-10-07",
+            "passportIssuingCountry" : "Turkey",
+            "passportNumber" : "",
+            "phone" : "123"
+          }
+        },
+        {
+          "id" : "M3",
+          "values" : {
+            "birthDate" : "  ",
+            "email" : "",
+            "firstName" : "  ",
+            "identificationType" : "  ",
+            "lastName" : "",
+            "nationality" : " ",
+            "organization" : "   ",
+            "passportExpiry" : "  ",
+            "passportIssuingCountry" : " ",
+            "passportNumber" : "  ",
+            "phone" : "  "
+          }
+        },
+        {
+          "id" : "M4",
+          "values" : {
+            "birthDate" : "1940-02-29",
+            "email" : "Élodie@Example.org",
+            "firstName" : "ÉLODIE",
+            "identificationType" : "National/Personal ID card",
+            "lastName" : "van der berg",
+            "nationality" : "Hungary",
+            "passportExpiry" : "2027-12-31",
+            "passportIssuingCountry" : "HU",
+            "passportNumber" : "AB123456",
+            "phone" : "+36 30 123 4567"
+          }
+        },
+        {
+          "id" : "M5",
+          "values" : {
+            "birthDate" : "1990-04-03T00:00:00.000Z",
+            "email" : "zoe@example.com",
+            "emergencyPhone" : "555",
+            "firstName" : "Zoe",
+            "identificationType" : "ID",
+            "lastName" : "Example",
+            "nationality" : "USA",
+            "passportExpiry" : "31.12.2030",
+            "passportIssuingCountry" : "Vereinigte Staaten",
+            "phone" : "abc"
+          }
+        },
+        {
+          "id" : "M6",
+          "values" : {
+            "firstName" : "Nameless",
+            "identificationType" : "something else",
+            "lastName" : "Member",
+            "nationality" : "Kosovo",
+            "passportIssuingCountry" : "XK"
+          }
+        }
+      ],
+      "requiredFields" : [
+        "lastName",
+        "firstName",
+        "birthDate",
+        "nationality",
+        "passportNumber",
+        "email",
+        "phone",
+        "dietary"
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+          {
+            "field" : "phone",
+            "newValue" : "+363012345678",
+            "oldValue" : "0301 2345678",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "reason" : "International phone format"
+          },
+          {
+            "field" : "phone",
+            "newValue" : "+436641234567",
+            "oldValue" : "+43 664 1234567",
+            "participantId" : "C2",
+            "participantName" : "Ben Beispiel",
+            "reason" : "International phone format"
+          },
+          {
+            "field" : "phone",
+            "newValue" : "+49301234567",
+            "oldValue" : "0049 30 1234567",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "reason" : "International phone format"
+          },
+          {
+            "field" : "emergencyPhone",
+            "newValue" : "+36301234567",
+            "oldValue" : "030 1234567",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "reason" : "International phone format"
+          }
+        ],
+        "issues" : [
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "C2",
+            "participantName" : "Ben Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "email",
+            "message" : "Email is missing (required by a host)",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "emergencyContact",
+            "message" : "Emergency contact is missing (required by a host)",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "emergencyContact",
+            "message" : "Emergency contact is missing (required by a host)",
+            "participantId" : "C2",
+            "participantName" : "Ben Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "emergencyContact",
+            "message" : "Emergency contact is missing (required by a host)",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "C2",
+            "participantName" : "Ben Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "C2",
+            "participantName" : "Ben Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "organization",
+            "message" : "Organization is missing (required by a host)",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "organization",
+            "message" : "Organization is missing (required by a host)",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "C2",
+            "participantName" : "Ben Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "C2",
+            "participantName" : "Ben Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "C2",
+            "participantName" : "Ben Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "title",
+            "message" : "Position is missing (required by a host)",
+            "participantId" : "C1",
+            "participantName" : "Anna Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "title",
+            "message" : "Position is missing (required by a host)",
+            "participantId" : "C2",
+            "participantName" : "Ben Beispiel",
+            "severity" : "error"
+          },
+          {
+            "field" : "title",
+            "message" : "Position is missing (required by a host)",
+            "participantId" : "C3",
+            "participantName" : "Cleo Beispiel",
+            "severity" : "error"
+          }
+        ],
+        "passportProblems" : {
+          "C1" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "C2" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "C3" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "different calling code and required fields",
+      "participants" : [
+        {
+          "id" : "C1",
+          "values" : {
+            "email" : "anna@example.com",
+            "firstName" : "Anna",
+            "lastName" : "Beispiel",
+            "organization" : "",
+            "phone" : "0301 2345678"
+          }
+        },
+        {
+          "id" : "C2",
+          "values" : {
+            "email" : "ben@example.com",
+            "firstName" : "Ben",
+            "lastName" : "Beispiel",
+            "organization" : "Example GmbH",
+            "phone" : "+43 664 1234567"
+          }
+        },
+        {
+          "id" : "C3",
+          "values" : {
+            "emergencyPhone" : "030 1234567",
+            "firstName" : "Cleo",
+            "lastName" : "Beispiel",
+            "phone" : "0049 30 1234567"
+          }
+        }
+      ],
+      "requiredFields" : [
+        "lastName",
+        "email",
+        "phone",
+        "organization",
+        "title",
+        "emergencyContact"
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+36"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+          {
+            "field" : "birthDate",
+            "newValue" : "2000-04-03",
+            "oldValue" : "3.4.00",
+            "participantId" : "two-digit-00",
+            "participantName" : "Jane Doe",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          },
+          {
+            "field" : "birthDate",
+            "newValue" : "0090-04-03",
+            "oldValue" : "03.04.90",
+            "participantId" : "quirk-year-90",
+            "participantName" : "Jane Doe",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          },
+          {
+            "field" : "birthDate",
+            "newValue" : "2010-09-30",
+            "oldValue" : "30.09.2010",
+            "participantId" : "german",
+            "participantName" : "Jane Doe",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          },
+          {
+            "field" : "birthDate",
+            "newValue" : "2010-09-30",
+            "oldValue" : "30 September 2010",
+            "participantId" : "names",
+            "participantName" : "Jane Doe",
+            "reason" : "ISO date (YYYY-MM-DD)"
+          }
+        ],
+        "issues" : [
+          {
+            "field" : "birthDate",
+            "message" : "Unusual age (-3) — check date of birth",
+            "participantId" : "future",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Unusual age (0) — check date of birth",
+            "participantId" : "after",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Unusual age (101) — check date of birth",
+            "participantId" : "a101",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Unusual age (15) — check date of birth",
+            "participantId" : "a15",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Unusual age (1936) — check date of birth",
+            "participantId" : "quirk-year-90",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "a100",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "a101",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "a15",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "a16",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "after",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "future",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "german",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "names",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "quirk-year-90",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "two-digit-00",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "a16",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "german",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "names",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          }
+        ],
+        "passportProblems" : {
+          "a15" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "a16" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "a100" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "a101" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "after" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "future" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "german" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "names" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "quirk-year-90" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "two-digit-00" : [
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "ages at the end of the tour",
+      "participants" : [
+        {
+          "id" : "a16",
+          "values" : {
+            "birthDate" : "2010-09-30",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "a15",
+          "values" : {
+            "birthDate" : "2010-10-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "a100",
+          "values" : {
+            "birthDate" : "1926-09-30",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "a101",
+          "values" : {
+            "birthDate" : "1925-09-30",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "future",
+          "values" : {
+            "birthDate" : "2030-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "after",
+          "values" : {
+            "birthDate" : "2027-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "two-digit-00",
+          "values" : {
+            "birthDate" : "3.4.00",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "quirk-year-90",
+          "values" : {
+            "birthDate" : "03.04.90",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "german",
+          "values" : {
+            "birthDate" : "30.09.2010",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "names",
+          "values" : {
+            "birthDate" : "30 September 2010",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        }
+      ],
+      "requiredFields" : [
+
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+
+        ],
+        "issues" : [
+
+        ],
+        "passportProblems" : {
+          "leap" : [
+
+          ],
+          "leap-exact" : [
+
+          ],
+          "leap-next" : [
+
+          ]
+        },
+        "passportValidUntil" : "2026-03-07"
+      },
+      "name" : "leap day birthday at the end of the tour",
+      "participants" : [
+        {
+          "id" : "leap",
+          "values" : {
+            "birthDate" : "1992-02-29",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2030-01-01",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "leap-next",
+          "values" : {
+            "birthDate" : "1992-03-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2030-01-01",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        },
+        {
+          "id" : "leap-exact",
+          "values" : {
+            "birthDate" : "2008-02-29",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2030-01-01",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "x"
+          }
+        }
+      ],
+      "requiredFields" : [
+
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-01-15",
+      "tourEnd" : "2026-02-28"
+    },
+    {
+      "expected" : {
+        "changes" : [
+          {
+            "field" : "email",
+            "newValue" : "alsobad",
+            "oldValue" : "also bad",
+            "participantId" : "S2",
+            "participantName" : "Sam Same",
+            "reason" : "Lower-case email"
+          }
+        ],
+        "issues" : [
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "S1",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "S2",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "S3",
+            "participantName" : "Alex Alpha",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "S4",
+            "participantName" : "Zed Zulu",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "S5",
+            "participantName" : "Only",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "S6",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "email",
+            "message" : "Email address looks invalid",
+            "participantId" : "S1",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "email",
+            "message" : "Email address looks invalid",
+            "participantId" : "S2",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "email",
+            "message" : "Email address looks invalid",
+            "participantId" : "S3",
+            "participantName" : "Alex Alpha",
+            "severity" : "error"
+          },
+          {
+            "field" : "firstName",
+            "message" : "First name is missing (required by a host)",
+            "participantId" : "S5",
+            "participantName" : "Only",
+            "severity" : "error"
+          },
+          {
+            "field" : "firstName",
+            "message" : "First name is missing (required by a host)",
+            "participantId" : "S6",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "S1",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "S2",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "S3",
+            "participantName" : "Alex Alpha",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "S4",
+            "participantName" : "Zed Zulu",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "S5",
+            "participantName" : "Only",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "S6",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "S1",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "S2",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "S3",
+            "participantName" : "Alex Alpha",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "S4",
+            "participantName" : "Zed Zulu",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "S5",
+            "participantName" : "Only",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "S6",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "S1",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "S2",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "S3",
+            "participantName" : "Alex Alpha",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "S4",
+            "participantName" : "Zed Zulu",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "S5",
+            "participantName" : "Only",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "S6",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "S1",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "S2",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "S3",
+            "participantName" : "Alex Alpha",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "S4",
+            "participantName" : "Zed Zulu",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "S5",
+            "participantName" : "Only",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "S6",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "S1",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "S2",
+            "participantName" : "Sam Same",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "S3",
+            "participantName" : "Alex Alpha",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "S4",
+            "participantName" : "Zed Zulu",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "S5",
+            "participantName" : "Only",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "S6",
+            "participantName" : "(no name)",
+            "severity" : "error"
+          },
+          {
+            "field" : "phone",
+            "message" : "Phone number could not be converted to international format",
+            "participantId" : "S4",
+            "participantName" : "Zed Zulu",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Sam Same — merge in the database",
+            "participantId" : "S1",
+            "participantName" : "Sam Same",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Sam Same — merge in the database",
+            "participantId" : "S2",
+            "participantName" : "Sam Same",
+            "severity" : "warning"
+          }
+        ],
+        "passportProblems" : {
+          "S1" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "S2" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "S3" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "S4" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "S5" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "S6" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "issue order: same name, same severity",
+      "participants" : [
+        {
+          "id" : "S1",
+          "values" : {
+            "email" : "bad",
+            "firstName" : "Sam",
+            "lastName" : "Same"
+          }
+        },
+        {
+          "id" : "S2",
+          "values" : {
+            "email" : "also bad",
+            "firstName" : "Sam",
+            "lastName" : "Same"
+          }
+        },
+        {
+          "id" : "S3",
+          "values" : {
+            "email" : "bad@@",
+            "firstName" : "Alex",
+            "lastName" : "Alpha"
+          }
+        },
+        {
+          "id" : "S4",
+          "values" : {
+            "firstName" : "Zed",
+            "lastName" : "Zulu",
+            "phone" : "1"
+          }
+        },
+        {
+          "id" : "S5",
+          "values" : {
+            "lastName" : "Only"
+          }
+        },
+        {
+          "id" : "S6",
+          "values" : {
+
+          }
+        }
+      ],
+      "requiredFields" : [
+        "firstName"
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+
+        ],
+        "issues" : [
+
+        ],
+        "passportProblems" : {
+          "clean-1" : [
+
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "no changes needed",
+      "participants" : [
+        {
+          "id" : "clean-1",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "dietary" : "vegan",
+            "email" : "jane.doe@example.com",
+            "emergencyContact" : "John Doe",
+            "emergencyPhone" : "+4930123456",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "organization" : "Example Org",
+            "passportExpiry" : "2031-05-05",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "C01X00T47",
+            "phone" : "+4917612345678",
+            "title" : "Professor"
+          }
+        }
+      ],
+      "requiredFields" : [
+        "lastName",
+        "firstName",
+        "email"
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+          {
+            "field" : "passportIssuingCountry",
+            "newValue" : "Côte d'Ivoire",
+            "oldValue" : "Cote d'Ivoire",
+            "participantId" : "U1",
+            "participantName" : "Café Zoë",
+            "reason" : "Standard country name"
+          },
+          {
+            "field" : "firstName",
+            "newValue" : "Σωκρατησ",
+            "oldValue" : "ΣΩΚΡΑΤΗΣ",
+            "participantId" : "U2",
+            "participantName" : "ΣΩΚΡΑΤΗΣ ΠΑΝΑΓΙΩΤΗΣ",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "lastName",
+            "newValue" : "Παναγιωτησ",
+            "oldValue" : "ΠΑΝΑΓΙΩΤΗΣ",
+            "participantId" : "U2",
+            "participantName" : "ΣΩΚΡΑΤΗΣ ΠΑΝΑΓΙΩΤΗΣ",
+            "reason" : "Capitalisation"
+          },
+          {
+            "field" : "email",
+            "newValue" : "σ@example.com",
+            "oldValue" : "Σ@example.com",
+            "participantId" : "U2",
+            "participantName" : "ΣΩΚΡΑΤΗΣ ΠΑΝΑΓΙΩΤΗΣ",
+            "reason" : "Lower-case email"
+          }
+        ],
+        "issues" : [
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "U1",
+            "participantName" : "Café Zoë",
+            "severity" : "error"
+          },
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "U2",
+            "participantName" : "Σωκρατησ Παναγιωτησ",
+            "severity" : "error"
+          },
+          {
+            "field" : "email",
+            "message" : "Email address looks invalid",
+            "participantId" : "U2",
+            "participantName" : "Σωκρατησ Παναγιωτησ",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "U1",
+            "participantName" : "Café Zoë",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "U2",
+            "participantName" : "Σωκρατησ Παναγιωτησ",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "U2",
+            "participantName" : "Σωκρατησ Παναγιωτησ",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "U1",
+            "participantName" : "Café Zoë",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "U2",
+            "participantName" : "Σωκρατησ Παναγιωτησ",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "U2",
+            "participantName" : "Σωκρατησ Παναγιωτησ",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "U1",
+            "participantName" : "Café Zoë",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "U2",
+            "participantName" : "Σωκρατησ Παναγιωτησ",
+            "severity" : "error"
+          }
+        ],
+        "passportProblems" : {
+          "U1" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            }
+          ],
+          "U2" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "unicode and canonical equivalence",
+      "participants" : [
+        {
+          "id" : "U1",
+          "values" : {
+            "firstName" : "Café",
+            "lastName" : "Zoë",
+            "nationality" : "Côte d'Ivoire",
+            "passportIssuingCountry" : "Cote d'Ivoire"
+          }
+        },
+        {
+          "id" : "U2",
+          "values" : {
+            "email" : "Σ@example.com",
+            "firstName" : "ΣΩΚΡΑΤΗΣ",
+            "lastName" : "ΠΑΝΑΓΙΩΤΗΣ"
+          }
+        }
+      ],
+      "requiredFields" : [
+
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    },
+    {
+      "expected" : {
+        "changes" : [
+
+        ],
+        "issues" : [
+          {
+            "field" : "passportExpiry",
+            "message" : "Passport/ID expires on 2026-08-06 — must be valid until at least 2026-08-07 (one week after the tour)",
+            "participantId" : "m2",
+            "participantName" : "Jane Doe",
+            "severity" : "error"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "m1",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "m2",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          },
+          {
+            "message" : "Possible duplicate (same name and birth date) of member Jane Doe, Jane Doe — merge in the database",
+            "participantId" : "m3",
+            "participantName" : "Jane Doe",
+            "severity" : "warning"
+          }
+        ],
+        "passportProblems" : {
+          "m1" : [
+
+          ],
+          "m2" : [
+            {
+              "date" : "2026-08-06",
+              "kind" : "notValidLongEnough"
+            }
+          ],
+          "m3" : [
+
+          ]
+        },
+        "passportValidUntil" : "2026-08-07"
+      },
+      "name" : "another tour: seven days cross a month end",
+      "participants" : [
+        {
+          "id" : "m1",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2026-08-07",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "m2",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2026-08-06",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        },
+        {
+          "id" : "m3",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Jane",
+            "identificationType" : "Passport",
+            "lastName" : "Doe",
+            "nationality" : "Germany",
+            "passportExpiry" : "2026-08-08",
+            "passportIssuingCountry" : "Germany",
+            "passportNumber" : "X"
+          }
+        }
+      ],
+      "requiredFields" : [
+
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-07-01",
+      "tourEnd" : "2026-07-31"
+    },
+    {
+      "expected" : {
+        "changes" : [
+
+        ],
+        "issues" : [
+          {
+            "field" : "birthDate",
+            "message" : "Date of birth is missing",
+            "participantId" : "Q2",
+            "participantName" : "Quinn Partial",
+            "severity" : "error"
+          },
+          {
+            "field" : "identificationType",
+            "message" : "ID type is missing",
+            "participantId" : "Q1",
+            "participantName" : "Pat Partial",
+            "severity" : "error"
+          },
+          {
+            "field" : "nationality",
+            "message" : "Citizenship is missing",
+            "participantId" : "Q1",
+            "participantName" : "Pat Partial",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is missing",
+            "participantId" : "Q1",
+            "participantName" : "Pat Partial",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportExpiry",
+            "message" : "ID expiry date is not a valid date",
+            "participantId" : "Q2",
+            "participantName" : "Quinn Partial",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportIssuingCountry",
+            "message" : "Issuing country is missing",
+            "participantId" : "Q1",
+            "participantName" : "Pat Partial",
+            "severity" : "error"
+          },
+          {
+            "field" : "passportNumber",
+            "message" : "Passport / ID number is missing",
+            "participantId" : "Q2",
+            "participantName" : "Quinn Partial",
+            "severity" : "error"
+          }
+        ],
+        "passportProblems" : {
+          "Q1" : [
+            {
+              "field" : "nationality",
+              "kind" : "missing"
+            },
+            {
+              "field" : "identificationType",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportIssuingCountry",
+              "kind" : "missing"
+            }
+          ],
+          "Q2" : [
+            {
+              "field" : "birthDate",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportNumber",
+              "kind" : "missing"
+            },
+            {
+              "field" : "passportExpiry",
+              "kind" : "unreadable"
+            }
+          ]
+        },
+        "passportValidUntil" : "2026-10-07"
+      },
+      "name" : "passport data only partly filled",
+      "participants" : [
+        {
+          "id" : "Q1",
+          "values" : {
+            "birthDate" : "1990-01-01",
+            "firstName" : "Pat",
+            "lastName" : "Partial",
+            "passportNumber" : "X1"
+          }
+        },
+        {
+          "id" : "Q2",
+          "values" : {
+            "firstName" : "Quinn",
+            "identificationType" : "Passport",
+            "lastName" : "Partial",
+            "nationality" : "Germany",
+            "passportExpiry" : "nope",
+            "passportIssuingCountry" : "Germany"
+          }
+        }
+      ],
+      "requiredFields" : [
+
+      ],
+      "settings" : {
+        "defaultCountryCallingCode" : "+49"
+      },
+      "today" : "2026-06-01",
+      "tourEnd" : "2026-09-30"
+    }
+  ],
+  "countries" : [
+    {
+      "code" : "DE",
+      "in" : "Deutschland",
+      "normalized" : "Germany"
+    },
+    {
+      "code" : "DE",
+      "in" : "german",
+      "normalized" : "Germany"
+    },
+    {
+      "code" : "HU",
+      "in" : "HU",
+      "normalized" : "Hungary"
+    },
+    {
+      "code" : "US",
+      "in" : "USA",
+      "normalized" : "United States of America"
+    },
+    {
+      "code" : "TR",
+      "in" : "Turkey",
+      "normalized" : "Türkiye"
+    },
+    {
+      "code" : "CZ",
+      "in" : "Tschechien",
+      "normalized" : "Czechia"
+    },
+    {
+      "code" : "GB",
+      "in" : "UK",
+      "normalized" : "United Kingdom of Great Britain and Northern Ireland"
+    },
+    {
+      "code" : "GB",
+      "in" : "Großbritannien",
+      "normalized" : "United Kingdom of Great Britain and Northern Ireland"
+    },
+    {
+      "code" : "VN",
+      "in" : "Vietnam",
+      "normalized" : "Viet Nam"
+    },
+    {
+      "code" : "KR",
+      "in" : "South Korea",
+      "normalized" : "Republic of Korea"
+    },
+    {
+      "code" : "RU",
+      "in" : "Russia",
+      "normalized" : "Russian Federation"
+    },
+    {
+      "code" : "BA",
+      "in" : "Bosnia & Herzegovina",
+      "normalized" : "Bosnia and Herzegovina"
+    },
+    {
+      "code" : "CI",
+      "in" : "Ivory Coast",
+      "normalized" : "Côte d'Ivoire"
+    },
+    {
+      "code" : null,
+      "in" : "Atlantis",
+      "normalized" : null
+    },
+    {
+      "code" : "CI",
+      "in" : "côte d'ivoire",
+      "normalized" : "Côte d'Ivoire"
+    },
+    {
+      "code" : "CI",
+      "in" : "COTE D'IVOIRE",
+      "normalized" : "Côte d'Ivoire"
+    },
+    {
+      "code" : "TR",
+      "in" : "Türkiye",
+      "normalized" : "Türkiye"
+    },
+    {
+      "code" : "TR",
+      "in" : "türkei",
+      "normalized" : "Türkiye"
+    },
+    {
+      "code" : "AT",
+      "in" : "Österreich",
+      "normalized" : "Austria"
+    },
+    {
+      "code" : "CH",
+      "in" : "Schweiz",
+      "normalized" : "Switzerland"
+    },
+    {
+      "code" : "CH",
+      "in" : "Switzerland",
+      "normalized" : "Switzerland"
+    },
+    {
+      "code" : "XK",
+      "in" : "Kosovo",
+      "normalized" : "Kosovo"
+    },
+    {
+      "code" : "XK",
+      "in" : "XK",
+      "normalized" : "Kosovo"
+    },
+    {
+      "code" : "EU",
+      "in" : "EU",
+      "normalized" : "European Union"
+    },
+    {
+      "code" : "EU",
+      "in" : "European Union",
+      "normalized" : "European Union"
+    },
+    {
+      "code" : "MM",
+      "in" : "Myanmar",
+      "normalized" : "Myanmar"
+    },
+    {
+      "code" : null,
+      "in" : "Burma",
+      "normalized" : null
+    },
+    {
+      "code" : "CZ",
+      "in" : "Czech Republic",
+      "normalized" : "Czechia"
+    },
+    {
+      "code" : null,
+      "in" : "Holland",
+      "normalized" : null
+    },
+    {
+      "code" : "NL",
+      "in" : "Netherlands",
+      "normalized" : "Netherlands"
+    },
+    {
+      "code" : null,
+      "in" : "The Netherlands",
+      "normalized" : null
+    },
+    {
+      "code" : "NL",
+      "in" : "Niederlande",
+      "normalized" : "Netherlands"
+    },
+    {
+      "code" : null,
+      "in" : "Brasil",
+      "normalized" : null
+    },
+    {
+      "code" : "MX",
+      "in" : "México",
+      "normalized" : "Mexico"
+    },
+    {
+      "code" : "MX",
+      "in" : "Mexiko",
+      "normalized" : "Mexico"
+    },
+    {
+      "code" : "JP",
+      "in" : "Japan",
+      "normalized" : "Japan"
+    },
+    {
+      "code" : null,
+      "in" : "",
+      "normalized" : null
+    },
+    {
+      "code" : "DE",
+      "in" : "  germany  ",
+      "normalized" : "Germany"
+    },
+    {
+      "code" : "DE",
+      "in" : "GERMANY",
+      "normalized" : "Germany"
+    },
+    {
+      "code" : "DE",
+      "in" : "deutsch",
+      "normalized" : "Germany"
+    },
+    {
+      "code" : "US",
+      "in" : "USA ",
+      "normalized" : "United States of America"
+    },
+    {
+      "code" : "US",
+      "in" : "u.s.a.",
+      "normalized" : "United States of America"
+    },
+    {
+      "code" : "US",
+      "in" : "United States",
+      "normalized" : "United States of America"
+    },
+    {
+      "code" : "US",
+      "in" : "Vereinigte Staaten",
+      "normalized" : "United States of America"
+    },
+    {
+      "code" : null,
+      "in" : "Macedonia",
+      "normalized" : null
+    },
+    {
+      "code" : "MK",
+      "in" : "North Macedonia",
+      "normalized" : "North Macedonia"
+    },
+    {
+      "code" : "MK",
+      "in" : "Nordmazedonien",
+      "normalized" : "North Macedonia"
+    },
+    {
+      "code" : "SZ",
+      "in" : "Eswatini",
+      "normalized" : "Eswatini"
+    },
+    {
+      "code" : null,
+      "in" : "Swaziland",
+      "normalized" : null
+    },
+    {
+      "code" : "CV",
+      "in" : "Cabo Verde",
+      "normalized" : "Cabo Verde"
+    },
+    {
+      "code" : "CV",
+      "in" : "Cape Verde",
+      "normalized" : "Cabo Verde"
+    },
+    {
+      "code" : "CZ",
+      "in" : "Czechia",
+      "normalized" : "Czechia"
+    },
+    {
+      "code" : "TL",
+      "in" : "Timor-Leste",
+      "normalized" : "Timor-Leste"
+    },
+    {
+      "code" : null,
+      "in" : "East Timor",
+      "normalized" : null
+    },
+    {
+      "code" : null,
+      "in" : "Palestine",
+      "normalized" : null
+    },
+    {
+      "code" : null,
+      "in" : "Palästina",
+      "normalized" : null
+    },
+    {
+      "code" : "TW",
+      "in" : "Taiwan",
+      "normalized" : "Taiwan"
+    },
+    {
+      "code" : "HK",
+      "in" : "Hong Kong",
+      "normalized" : "Hong Kong"
+    },
+    {
+      "code" : "HK",
+      "in" : "Hongkong",
+      "normalized" : "Hong Kong"
+    },
+    {
+      "code" : null,
+      "in" : "Korea",
+      "normalized" : null
+    },
+    {
+      "code" : "MD",
+      "in" : "Moldova",
+      "normalized" : "Republic of Moldova"
+    },
+    {
+      "code" : "LA",
+      "in" : "Laos",
+      "normalized" : "Lao People's Democratic Republic"
+    },
+    {
+      "code" : "IR",
+      "in" : "Iran",
+      "normalized" : "Iran (Islamic Republic of)"
+    },
+    {
+      "code" : "SY",
+      "in" : "Syria",
+      "normalized" : "Syrian Arab Republic"
+    },
+    {
+      "code" : "TZ",
+      "in" : "Tanzania",
+      "normalized" : "United Republic of Tanzania"
+    },
+    {
+      "code" : "VE",
+      "in" : "Venezuela",
+      "normalized" : "Venezuela (Bolivarian Republic of)"
+    },
+    {
+      "code" : "BO",
+      "in" : "Bolivia",
+      "normalized" : "Bolivia (Plurinational State of)"
+    },
+    {
+      "code" : "CG",
+      "in" : "Congo",
+      "normalized" : "Congo"
+    },
+    {
+      "code" : null,
+      "in" : "DR Congo",
+      "normalized" : null
+    },
+    {
+      "code" : "BN",
+      "in" : "Brunei",
+      "normalized" : "Brunei Darussalam"
+    },
+    {
+      "code" : "FM",
+      "in" : "Micronesia",
+      "normalized" : "Micronesia (Federated States of)"
+    },
+    {
+      "code" : null,
+      "in" : "Groß",
+      "normalized" : null
+    },
+    {
+      "code" : "DE",
+      "in" : "de",
+      "normalized" : "Germany"
+    },
+    {
+      "code" : "DE",
+      "in" : "DE",
+      "normalized" : "Germany"
+    },
+    {
+      "code" : "DE",
+      "in" : "de ",
+      "normalized" : "Germany"
+    },
+    {
+      "code" : null,
+      "in" : "d.e.",
+      "normalized" : null
+    },
+    {
+      "code" : null,
+      "in" : "Germany (Deutschland)",
+      "normalized" : null
+    },
+    {
+      "code" : null,
+      "in" : "Français",
+      "normalized" : null
+    },
+    {
+      "code" : "FR",
+      "in" : "French",
+      "normalized" : "France"
+    },
+    {
+      "code" : "FR",
+      "in" : "französisch",
+      "normalized" : "France"
+    },
+    {
+      "code" : "AT",
+      "in" : "ÖSTERREICH",
+      "normalized" : "Austria"
+    },
+    {
+      "code" : "AT",
+      "in" : "osterreich",
+      "normalized" : "Austria"
+    },
+    {
+      "code" : "TR",
+      "in" : "Turkiye",
+      "normalized" : "Türkiye"
+    },
+    {
+      "code" : "CW",
+      "in" : "Curaçao",
+      "normalized" : "Curaçao"
+    },
+    {
+      "code" : "CW",
+      "in" : "Curacao",
+      "normalized" : "Curaçao"
+    },
+    {
+      "code" : null,
+      "in" : "Åland",
+      "normalized" : null
+    },
+    {
+      "code" : "AX",
+      "in" : "Aland Islands",
+      "normalized" : "Åland Islands"
+    },
+    {
+      "code" : "ST",
+      "in" : "São Tomé and Príncipe",
+      "normalized" : "Sao Tome and Principe"
+    },
+    {
+      "code" : "ST",
+      "in" : "Sao Tome and Principe",
+      "normalized" : "Sao Tome and Principe"
+    },
+    {
+      "code" : "LC",
+      "in" : "Saint Lucia",
+      "normalized" : "Saint Lucia"
+    },
+    {
+      "code" : "LC",
+      "in" : "St. Lucia",
+      "normalized" : "Saint Lucia"
+    },
+    {
+      "code" : "AG",
+      "in" : "Antigua and Barbuda",
+      "normalized" : "Antigua and Barbuda"
+    },
+    {
+      "code" : "CD",
+      "in" : "Congo - Kinshasa",
+      "normalized" : "Democratic Republic of the Congo"
+    },
+    {
+      "code" : null,
+      "in" : "Congo (DRC)",
+      "normalized" : null
+    },
+    {
+      "code" : "CD",
+      "in" : "Democratic Republic of the Congo",
+      "normalized" : "Democratic Republic of the Congo"
+    },
+    {
+      "code" : "KR",
+      "in" : "Republic of Korea",
+      "normalized" : "Republic of Korea"
+    },
+    {
+      "code" : "KP",
+      "in" : "North Korea",
+      "normalized" : "Democratic People's Republic of Korea"
+    },
+    {
+      "code" : "GB",
+      "in" : "Great Britain",
+      "normalized" : "United Kingdom of Great Britain and Northern Ireland"
+    },
+    {
+      "code" : "GB",
+      "in" : "England",
+      "normalized" : "United Kingdom of Great Britain and Northern Ireland"
+    },
+    {
+      "code" : null,
+      "in" : "Scotland",
+      "normalized" : null
+    },
+    {
+      "code" : "GB",
+      "in" : "United Kingdom",
+      "normalized" : "United Kingdom of Great Britain and Northern Ireland"
+    },
+    {
+      "code" : "GB",
+      "in" : "Vereinigtes Königreich",
+      "normalized" : "United Kingdom of Great Britain and Northern Ireland"
+    },
+    {
+      "code" : "UA",
+      "in" : "Ukraine",
+      "normalized" : "Ukraine"
+    },
+    {
+      "code" : "UA",
+      "in" : "ukrainisch",
+      "normalized" : "Ukraine"
+    },
+    {
+      "code" : "UA",
+      "in" : "ukrainian",
+      "normalized" : "Ukraine"
+    },
+    {
+      "code" : "XK",
+      "in" : "kosovar",
+      "normalized" : "Kosovo"
+    },
+    {
+      "code" : "RS",
+      "in" : "Serbia",
+      "normalized" : "Serbia"
+    },
+    {
+      "code" : "RS",
+      "in" : "serbian",
+      "normalized" : "Serbia"
+    },
+    {
+      "code" : "ME",
+      "in" : "Montenegro",
+      "normalized" : "Montenegro"
+    },
+    {
+      "code" : "UN",
+      "in" : "UN",
+      "normalized" : "United Nations"
+    },
+    {
+      "code" : "UN",
+      "in" : "United Nations",
+      "normalized" : "United Nations"
+    },
+    {
+      "code" : null,
+      "in" : "ZZ",
+      "normalized" : null
+    },
+    {
+      "code" : null,
+      "in" : "??",
+      "normalized" : null
+    },
+    {
+      "code" : null,
+      "in" : "1",
+      "normalized" : null
+    },
+    {
+      "code" : "AC",
+      "in" : "Ascension Island",
+      "normalized" : "Ascension Island"
+    },
+    {
+      "code" : "VA",
+      "in" : "Vatican City",
+      "normalized" : "Vatican City"
+    },
+    {
+      "code" : null,
+      "in" : "Holy See",
+      "normalized" : null
+    },
+    {
+      "code" : "VA",
+      "in" : "Vatikanstadt",
+      "normalized" : "Vatican City"
+    },
+    {
+      "code" : "LK",
+      "in" : "Sri Lanka",
+      "normalized" : "Sri Lanka"
+    },
+    {
+      "code" : null,
+      "in" : "Ceylon",
+      "normalized" : null
+    },
+    {
+      "code" : "CI",
+      "in" : "Cote d’Ivoire",
+      "normalized" : "Côte d'Ivoire"
+    },
+    {
+      "code" : "CI",
+      "in" : "CÔTE D'IVOIRE",
+      "normalized" : "Côte d'Ivoire"
+    },
+    {
+      "code" : "CI",
+      "in" : "Cote d'Ivoire",
+      "normalized" : "Côte d'Ivoire"
+    }
+  ],
+  "dates" : [
+    {
+      "display" : "03.04.1990",
+      "in" : "1990-04-03",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "1990-4-3",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "03.04.1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "3.4.1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "03/04/1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "3/4/1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "03-04-1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "1990/04/03",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "1990.04.03",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.0090",
+      "in" : "03.04.90",
+      "iso" : "0090-04-03"
+    },
+    {
+      "display" : "03.04.2000",
+      "in" : "3.4.00",
+      "iso" : "2000-04-03"
+    },
+    {
+      "display" : "03.04.0090",
+      "in" : "03.04.0090",
+      "iso" : "0090-04-03"
+    },
+    {
+      "display" : "01.01.0001",
+      "in" : "0001-01-01",
+      "iso" : "0001-01-01"
+    },
+    {
+      "display" : "0000-01-01",
+      "in" : "0000-01-01",
+      "iso" : null
+    },
+    {
+      "display" : "-1990-01-01",
+      "in" : "-1990-01-01",
+      "iso" : null
+    },
+    {
+      "display" : "1990-02-30",
+      "in" : "1990-02-30",
+      "iso" : null
+    },
+    {
+      "display" : "1900-02-29",
+      "in" : "1900-02-29",
+      "iso" : null
+    },
+    {
+      "display" : "29.02.2000",
+      "in" : "2000-02-29",
+      "iso" : "2000-02-29"
+    },
+    {
+      "display" : "29.02.1900",
+      "in" : "29.02.1900",
+      "iso" : null
+    },
+    {
+      "display" : "29.02.2004",
+      "in" : "29.02.2004",
+      "iso" : "2004-02-29"
+    },
+    {
+      "display" : "31.04.1990",
+      "in" : "31.04.1990",
+      "iso" : null
+    },
+    {
+      "display" : "1990-13-01",
+      "in" : "1990-13-01",
+      "iso" : null
+    },
+    {
+      "display" : "1990-00-10",
+      "in" : "1990-00-10",
+      "iso" : null
+    },
+    {
+      "display" : "1990-01-00",
+      "in" : "1990-01-00",
+      "iso" : null
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "3 April 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "3 april 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "3 APRIL 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "3 Apr 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "3 apr. 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.03.1990",
+      "in" : "3 März 1990",
+      "iso" : "1990-03-03"
+    },
+    {
+      "display" : "03.03.1990",
+      "in" : "3 märz 1990",
+      "iso" : "1990-03-03"
+    },
+    {
+      "display" : "3 Mär 1990",
+      "in" : "3 Mär 1990",
+      "iso" : null
+    },
+    {
+      "display" : "3 Mrz 1990",
+      "in" : "3 Mrz 1990",
+      "iso" : null
+    },
+    {
+      "display" : "03.09.1990",
+      "in" : "3 Sept 1990",
+      "iso" : "1990-09-03"
+    },
+    {
+      "display" : "03.09.1990",
+      "in" : "3 Sep 1990",
+      "iso" : "1990-09-03"
+    },
+    {
+      "display" : "03.09.1990",
+      "in" : "3 Sept. 1990",
+      "iso" : "1990-09-03"
+    },
+    {
+      "display" : "03.12.1990",
+      "in" : "3. Dezember 1990",
+      "iso" : "1990-12-03"
+    },
+    {
+      "display" : "03.03.1990",
+      "in" : "03. März 1990",
+      "iso" : "1990-03-03"
+    },
+    {
+      "display" : "03.12.1990",
+      "in" : "3 Dez 1990",
+      "iso" : "1990-12-03"
+    },
+    {
+      "display" : "03.12.1990",
+      "in" : "3 Dez. 1990",
+      "iso" : "1990-12-03"
+    },
+    {
+      "display" : "03.10.1990",
+      "in" : "3 Okt. 1990",
+      "iso" : "1990-10-03"
+    },
+    {
+      "display" : "03.05.1990",
+      "in" : "3 Mai 1990",
+      "iso" : "1990-05-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "April 3, 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "April 3 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "april 3, 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "Apr 3, 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.05.1990",
+      "in" : "Mai 3, 1990",
+      "iso" : "1990-05-03"
+    },
+    {
+      "display" : "03.12.1990",
+      "in" : "Dezember 3, 1990",
+      "iso" : "1990-12-03"
+    },
+    {
+      "display" : "April 3,1990",
+      "in" : "April 3,1990",
+      "iso" : null
+    },
+    {
+      "display" : "April 3rd, 1990",
+      "in" : "April 3rd, 1990",
+      "iso" : null
+    },
+    {
+      "display" : "3rd April 1990",
+      "in" : "3rd April 1990",
+      "iso" : null
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "1990-04-03T00:00:00.000+0000",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "04.04.1990",
+      "in" : "1990-04-03T23:00:00.000-0500",
+      "iso" : "1990-04-04"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "1990-04-03T00:00:00.000Z",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "02.04.1990",
+      "in" : "1990-04-03T00:00:00.000+02:00",
+      "iso" : "1990-04-02"
+    },
+    {
+      "display" : "1990-04-03T00:00:00Z",
+      "in" : "1990-04-03T00:00:00Z",
+      "iso" : null
+    },
+    {
+      "display" : "1990-04-03T00:00:00",
+      "in" : "1990-04-03T00:00:00",
+      "iso" : null
+    },
+    {
+      "display" : "1990-04-03 00:00:00",
+      "in" : "1990-04-03 00:00:00",
+      "iso" : null
+    },
+    {
+      "display" : "1990-04-03t00:00:00.000Z",
+      "in" : "1990-04-03t00:00:00.000Z",
+      "iso" : null
+    },
+    {
+      "display" : "01.01.12345",
+      "in" : "12345-01-01",
+      "iso" : "12345-01-01"
+    },
+    {
+      "display" : "31.12.144683",
+      "in" : "144683-12-31",
+      "iso" : "144683-12-31"
+    },
+    {
+      "display" : "144684-01-01",
+      "in" : "144684-01-01",
+      "iso" : null
+    },
+    {
+      "display" : "03.04.1990 12:00",
+      "in" : "03.04.1990 12:00",
+      "iso" : null
+    },
+    {
+      "display" : "03.04.1990x",
+      "in" : "03.04.1990x",
+      "iso" : null
+    },
+    {
+      "display" : "not a date",
+      "in" : "not a date",
+      "iso" : null
+    },
+    {
+      "display" : "",
+      "in" : "",
+      "iso" : null
+    },
+    {
+      "display" : "   ",
+      "in" : "   ",
+      "iso" : null
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "  03.04.1990  ",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "‪03.04.1990‬",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "03,04,1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "03 04 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "03 - 04 - 1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "03..04..1990",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03:04:1990",
+      "in" : "03:04:1990",
+      "iso" : null
+    },
+    {
+      "display" : "03.04.1990.",
+      "in" : "03.04.1990.",
+      "iso" : null
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "٣.٤.١٩٩٠",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "03.04.1990",
+      "in" : "３.４.１９９０",
+      "iso" : "1990-04-03"
+    },
+    {
+      "display" : "01.01.1000",
+      "in" : "1e3-01-01",
+      "iso" : "1000-01-01"
+    },
+    {
+      "display" : "24.10.1582",
+      "in" : "14 Oktober 1582",
+      "iso" : "1582-10-24"
+    },
+    {
+      "display" : "04.10.1582",
+      "in" : "4 October 1582",
+      "iso" : "1582-10-04"
+    },
+    {
+      "display" : "15.10.1582",
+      "in" : "5 October 1582",
+      "iso" : "1582-10-15"
+    },
+    {
+      "display" : "15.10.1582",
+      "in" : "15 October 1582",
+      "iso" : "1582-10-15"
+    },
+    {
+      "display" : "29.02.1500",
+      "in" : "29.02.1500",
+      "iso" : "1500-02-29"
+    },
+    {
+      "display" : "29.02.1600",
+      "in" : "29.02.1600",
+      "iso" : "1600-02-29"
+    },
+    {
+      "display" : "29.02.1700",
+      "in" : "29.02.1700",
+      "iso" : null
+    },
+    {
+      "display" : "29.02.1582",
+      "in" : "29.02.1582",
+      "iso" : null
+    },
+    {
+      "display" : "04.10.1582",
+      "in" : "1582-10-15T00:00:00.000+02:00",
+      "iso" : "1582-10-04"
+    },
+    {
+      "display" : "31.12.2026",
+      "in" : "2026-12-31",
+      "iso" : "2026-12-31"
+    },
+    {
+      "display" : "01.06.2026",
+      "in" : "2026-06-01",
+      "iso" : "2026-06-01"
+    },
+    {
+      "display" : "07.10.2026",
+      "in" : "2026-10-07",
+      "iso" : "2026-10-07"
+    },
+    {
+      "display" : "19900403",
+      "in" : "19900403",
+      "iso" : null
+    },
+    {
+      "display" : "010101",
+      "in" : "010101",
+      "iso" : null
+    },
+    {
+      "display" : "01.01.2000",
+      "in" : "1.1.2000",
+      "iso" : "2000-01-01"
+    },
+    {
+      "display" : "01.01.2000",
+      "in" : "01.01.2000",
+      "iso" : "2000-01-01"
+    },
+    {
+      "display" : "01.01.2000",
+      "in" : "2000.1.1",
+      "iso" : "2000-01-01"
+    },
+    {
+      "display" : "31.12.1999",
+      "in" : "31.12.1999",
+      "iso" : "1999-12-31"
+    },
+    {
+      "display" : "01.01.2000",
+      "in" : "1999-12-31T23:30:00.000-0100",
+      "iso" : "2000-01-01"
+    },
+    {
+      "display" : "31.12.1999",
+      "in" : "1999-12-31T23:30:00.000+0100",
+      "iso" : "1999-12-31"
+    },
+    {
+      "display" : "31.12.1999",
+      "in" : "1999-12-31T23:30:00.000GMT+2",
+      "iso" : "1999-12-31"
+    },
+    {
+      "display" : "09.09.9999",
+      "in" : "9.9.9999",
+      "iso" : "9999-09-09"
+    },
+    {
+      "display" : "10.10.10000",
+      "in" : "10.10.10000",
+      "iso" : "10000-10-10"
+    }
+  ],
+  "emailHeaders" : [
+    {
+      "address" : "jane.doe@example.com",
+      "addresses" : [
+        "jane.doe@example.com"
+      ],
+      "displayName" : "Jane Doe",
+      "in" : "\"Jane Doe\" <jane.doe@example.com>"
+    },
+    {
+      "address" : "jane.doe@example.com",
+      "addresses" : [
+        "jane.doe@example.com"
+      ],
+      "displayName" : "Jane Doe",
+      "in" : "Jane Doe <JANE.DOE@example.com>"
+    },
+    {
+      "address" : "jane.doe@example.com",
+      "addresses" : [
+        "jane.doe@example.com"
+      ],
+      "displayName" : "jane.doe@example.com",
+      "in" : "jane.doe@example.com"
+    },
+    {
+      "address" : "jane@example.com",
+      "addresses" : [
+        "jane@example.com"
+      ],
+      "displayName" : "jane@example.com",
+      "in" : "  Jane@Example.com  "
+    },
+    {
+      "address" : "max@example.com",
+      "addresses" : [
+        "jane@example.com",
+        "max@example.com"
+      ],
+      "displayName" : "Doe, Jane\" <jane@example.com>, Max Mustermann",
+      "in" : "\"Doe, Jane\" <jane@example.com>, Max Mustermann <max@example.com>"
+    },
+    {
+      "address" : "j@y.example.org",
+      "addresses" : [
+        "a@x.example.org",
+        "j@y.example.org"
+      ],
+      "displayName" : "A <a@x.example.org>, \"Doe, Jane",
+      "in" : "A <a@x.example.org>, \"Doe, Jane\" <j@y.example.org>"
+    },
+    {
+      "address" : "jane@example.com",
+      "addresses" : [
+        "jane@example.com"
+      ],
+      "displayName" : "jane@example.com",
+      "in" : "<jane@example.com>"
+    },
+    {
+      "address" : "not an address",
+      "addresses" : [
+
+      ],
+      "displayName" : "Jane",
+      "in" : "Jane <not an address>"
+    },
+    {
+      "address" : "jane@example.com",
+      "addresses" : [
+        "jane@example.com"
+      ],
+      "displayName" : "jane@example.com",
+      "in" : "\"\" <jane@example.com>"
+    },
+    {
+      "address" : "b@example.com",
+      "addresses" : [
+        "b@example.com"
+      ],
+      "displayName" : "Jane\" <a@example.com>",
+      "in" : "\"Jane\" <a@example.com> <b@example.com>"
+    },
+    {
+      "address" : "a@example.com, b@example.com, , c@example.com",
+      "addresses" : [
+        "a@example.com",
+        "b@example.com",
+        "c@example.com"
+      ],
+      "displayName" : "a@example.com, b@example.com, , c@example.com",
+      "in" : "a@example.com, b@example.com, , c@example.com"
+    },
+    {
+      "address" : "jane <jane@example.com",
+      "addresses" : [
+
+      ],
+      "displayName" : "Jane",
+      "in" : "Jane <jane@example.com"
+    },
+    {
+      "address" : "jane jane@example.com>",
+      "addresses" : [
+
+      ],
+      "displayName" : "jane jane@example.com>",
+      "in" : "Jane jane@example.com>"
+    },
+    {
+      "address" : "jane@example.com",
+      "addresses" : [
+        "jane@example.com"
+      ],
+      "displayName" : "Unclosed",
+      "in" : "\"Unclosed <jane@example.com>, max@example.com"
+    },
+    {
+      "address" : "",
+      "addresses" : [
+
+      ],
+      "displayName" : "",
+      "in" : ""
+    },
+    {
+      "address" : "jane@example.com",
+      "addresses" : [
+        "max@example.com",
+        "jane@example.com"
+      ],
+      "displayName" : "Max <max@example.com>, broken, Jane",
+      "in" : "Max <max@example.com>, broken, Jane <jane@example.com>"
+    }
+  ],
+  "emails" : [
+    {
+      "in" : "jane.doe@example.com",
+      "valid" : true
+    },
+    {
+      "in" : "Jane.Doe@Example.COM",
+      "valid" : true
+    },
+    {
+      "in" : "jane@example",
+      "valid" : false
+    },
+    {
+      "in" : "jane@@example.com",
+      "valid" : false
+    },
+    {
+      "in" : "jane doe@example.com",
+      "valid" : false
+    },
+    {
+      "in" : "jane.doe@example.c",
+      "valid" : false
+    },
+    {
+      "in" : "jane.doe@example.co.uk",
+      "valid" : true
+    },
+    {
+      "in" : "o'neil@example.org",
+      "valid" : true
+    },
+    {
+      "in" : "a+tag@example.com",
+      "valid" : true
+    },
+    {
+      "in" : "a%b@example.com",
+      "valid" : true
+    },
+    {
+      "in" : "jäne@example.com",
+      "valid" : false
+    },
+    {
+      "in" : "jane@exa_mple.com",
+      "valid" : false
+    },
+    {
+      "in" : "jane@-example.com",
+      "valid" : true
+    },
+    {
+      "in" : "jane@example..com",
+      "valid" : true
+    },
+    {
+      "in" : "@example.com",
+      "valid" : false
+    },
+    {
+      "in" : "jane@.com",
+      "valid" : false
+    },
+    {
+      "in" : "jane@example.com\n",
+      "valid" : true
+    },
+    {
+      "in" : " jane@example.com",
+      "valid" : false
+    },
+    {
+      "in" : "jane@example.com ",
+      "valid" : false
+    },
+    {
+      "in" : "jane@127.0.0.1",
+      "valid" : false
+    },
+    {
+      "in" : "jane@example.c0m",
+      "valid" : false
+    },
+    {
+      "in" : "jane@example.travel",
+      "valid" : true
+    },
+    {
+      "in" : "",
+      "valid" : false
+    },
+    {
+      "in" : "a@b.cc",
+      "valid" : true
+    },
+    {
+      "in" : "a@b.c",
+      "valid" : false
+    }
+  ],
+  "names" : [
+    {
+      "in" : "  JANE   DOE ",
+      "out" : "Jane Doe"
+    },
+    {
+      "in" : "anna von der heide",
+      "out" : "Anna von der Heide"
+    },
+    {
+      "in" : "MARIE-CLAIRE O'NEIL",
+      "out" : "Marie-Claire O'Neil"
+    },
+    {
+      "in" : "McDonald",
+      "out" : "McDonald"
+    },
+    {
+      "in" : "jean-luc picard",
+      "out" : "Jean-Luc Picard"
+    },
+    {
+      "in" : "ÉLODIE DUPONT",
+      "out" : "Élodie Dupont"
+    },
+    {
+      "in" : "émile zola",
+      "out" : "Émile Zola"
+    },
+    {
+      "in" : "o'brien",
+      "out" : "O'Brien"
+    },
+    {
+      "in" : "D'ARTAGNAN",
+      "out" : "D'Artagnan"
+    },
+    {
+      "in" : "van der berg",
+      "out" : "Van der Berg"
+    },
+    {
+      "in" : "JOHN VON NEUMANN",
+      "out" : "John von Neumann"
+    },
+    {
+      "in" : "ΣΩΚΡΑΤΗΣ",
+      "out" : "Σωκρατησ"
+    },
+    {
+      "in" : "ΣΩΚΡΑΤΗΣ ΑΣ",
+      "out" : "Σωκρατησ Ασ"
+    },
+    {
+      "in" : "",
+      "out" : ""
+    },
+    {
+      "in" : "   ",
+      "out" : ""
+    },
+    {
+      "in" : "12345",
+      "out" : "12345"
+    },
+    {
+      "in" : "J.R.R. TOLKIEN",
+      "out" : "J.r.r. Tolkien"
+    },
+    {
+      "in" : "mary-jane o'connor-smith",
+      "out" : "Mary-Jane O'Connor-Smith"
+    },
+    {
+      "in" : "İSTANBUL",
+      "out" : "İstanbul"
+    },
+    {
+      "in" : "ÄÖÜ",
+      "out" : "Äöü"
+    },
+    {
+      "in" : "anne-marie",
+      "out" : "Anne-Marie"
+    },
+    {
+      "in" : "'",
+      "out" : "'"
+    },
+    {
+      "in" : "-",
+      "out" : "-"
+    },
+    {
+      "in" : "a-",
+      "out" : "A-"
+    },
+    {
+      "in" : "jean--luc",
+      "out" : "Jean--Luc"
+    },
+    {
+      "in" : "‪Jane‬ DOE",
+      "out" : "Jane DOE"
+    },
+    {
+      "in" : "JANE DOE",
+      "out" : "Jane Doe"
+    },
+    {
+      "in" : "DeLuca",
+      "out" : "DeLuca"
+    },
+    {
+      "in" : "de luca",
+      "out" : "De Luca"
+    },
+    {
+      "in" : "MAX MUSTERMANN-ERIKSSON",
+      "out" : "Max Mustermann-Eriksson"
+    },
+    {
+      "in" : "ZU GUTTENBERG",
+      "out" : "Zu Guttenberg"
+    },
+    {
+      "in" : "émilé zola",
+      "out" : "Émilé Zola"
+    },
+    {
+      "in" : "STRASSE",
+      "out" : "Strasse"
+    },
+    {
+      "in" : "maße",
+      "out" : "Maße"
+    },
+    {
+      "in" : "ǅx",
+      "out" : "ǅx"
+    },
+    {
+      "in" : "ØYSTEIN",
+      "out" : "Øystein"
+    },
+    {
+      "in" : "ol' dirty bastard",
+      "out" : "Ol' Dirty Bastard"
+    },
+    {
+      "in" : "TER STEEGEN",
+      "out" : "Ter Steegen"
+    },
+    {
+      "in" : "Jane Doe-",
+      "out" : "Jane Doe-"
+    },
+    {
+      "in" : "中文 名前",
+      "out" : "中文 名前"
+    },
+    {
+      "in" : "АННА ИВАНОВА",
+      "out" : "Анна Иванова"
+    },
+    {
+      "in" : "anna-lena",
+      "out" : "Anna-Lena"
+    },
+    {
+      "in" : "LE BLANC",
+      "out" : "Le Blanc"
+    },
+    {
+      "in" : "d'angelo",
+      "out" : "D'Angelo"
+    },
+    {
+      "in" : "  ",
+      "out" : ""
+    },
+    {
+      "in" : "jOHN",
+      "out" : "jOHN"
+    },
+    {
+      "in" : "Jane2 DOE",
+      "out" : "Jane2 DOE"
+    }
+  ],
+  "passports" : [
+    {
+      "in" : "C01X00T47",
+      "normalized" : "C01X00T47",
+      "plausible" : true
+    },
+    {
+      "in" : "c01 x00-t47",
+      "normalized" : "C01X00T47",
+      "plausible" : true
+    },
+    {
+      "in" : "  ab 12 34 56  ",
+      "normalized" : "AB123456",
+      "plausible" : false
+    },
+    {
+      "in" : "123456",
+      "normalized" : "123456",
+      "plausible" : true
+    },
+    {
+      "in" : "12345",
+      "normalized" : "12345",
+      "plausible" : false
+    },
+    {
+      "in" : "1234567890123",
+      "normalized" : "1234567890123",
+      "plausible" : false
+    },
+    {
+      "in" : "AB1234567890",
+      "normalized" : "AB1234567890",
+      "plausible" : true
+    },
+    {
+      "in" : "ABCDEFGH",
+      "normalized" : "ABCDEFGH",
+      "plausible" : false
+    },
+    {
+      "in" : "12345678",
+      "normalized" : "12345678",
+      "plausible" : true
+    },
+    {
+      "in" : "äb123456",
+      "normalized" : "ÄB123456",
+      "plausible" : false
+    },
+    {
+      "in" : "กข123456",
+      "normalized" : "กข123456",
+      "plausible" : false
+    },
+    {
+      "in" : "",
+      "normalized" : "",
+      "plausible" : false
+    },
+    {
+      "in" : "a-1",
+      "normalized" : "A1",
+      "plausible" : false
+    },
+    {
+      "in" : "X",
+      "normalized" : "X",
+      "plausible" : false
+    },
+    {
+      "in" : "L898902C3",
+      "normalized" : "L898902C3",
+      "plausible" : true
+    },
+    {
+      "in" : "l898902c3 ",
+      "normalized" : "L898902C3",
+      "plausible" : true
+    },
+    {
+      "in" : "‪C01X00T47‬",
+      "normalized" : "C01X00T47",
+      "plausible" : false
+    }
+  ],
+  "phones" : [
+    {
+      "defaultCode" : "+49",
+      "in" : "‪+49 1522 0000000‬",
+      "out" : "+4915220000000"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "0176 123 45678",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "0036 30 123 4567",
+      "out" : "+36301234567"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "123",
+      "out" : null
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "+49 (0) 176 123 456 78",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "0049 176 12345678",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "(0176) 123-456-78",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "+1 (555) 010-9999",
+      "out" : "+15550109999"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "00 1 555 0109999",
+      "out" : "+15550109999"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "1234567",
+      "out" : "+491234567"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "+49",
+      "out" : null
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "",
+      "out" : null
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "abc",
+      "out" : null
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "+49 176 1234 5678 9012 3",
+      "out" : null
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "+++49 176 12345678",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "49 176 12345678",
+      "out" : "+494917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "0",
+      "out" : null
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "+ 49 176 12345678",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "tel: +49 176 12345678",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+36",
+      "in" : "176 12345678",
+      "out" : "+3617612345678"
+    },
+    {
+      "defaultCode" : "+1",
+      "in" : "0176 12345678",
+      "out" : "+117612345678"
+    },
+    {
+      "defaultCode" : "49",
+      "in" : "0176 12345678",
+      "out" : null
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "0176/123 456 78",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "+49 176 12345678 ext. 12",
+      "out" : "+491761234567812"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "+4917612345678",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "00",
+      "out" : null
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "0049",
+      "out" : null
+    },
+    {
+      "defaultCode" : "+43",
+      "in" : "+49 176-12345678",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+43",
+      "in" : "0664 1234567",
+      "out" : "+436641234567"
+    },
+    {
+      "defaultCode" : "+43",
+      "in" : "12345678",
+      "out" : "+4312345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "٠١٧٦١٢٣٤٥٦٧٨",
+      "out" : "+49٠١٧٦١٢٣٤٥٦٧٨"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "+49 (0)176 / 123 45678",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+49",
+      "in" : "(0)176 12345678",
+      "out" : "+4917612345678"
+    },
+    {
+      "defaultCode" : "+1",
+      "in" : "+1 555 0109999 x",
+      "out" : "+15550109999"
+    }
+  ],
+  "text" : [
+    {
+      "clean" : "Jane Doe",
+      "fold" : "jane doe",
+      "in" : "  Jane   Doe  "
+    },
+    {
+      "clean" : "Jane Doe",
+      "fold" : "jane doe",
+      "in" : "‪Jane‬ Doe"
+    },
+    {
+      "clean" : "Jane Doe",
+      "fold" : "jane doe",
+      "in" : "Jane Doe"
+    },
+    {
+      "clean" : "Jane",
+      "fold" : "jane",
+      "in" : "Jane"
+    },
+    {
+      "clean" : "JaneDoe",
+      "fold" : "janedoe",
+      "in" : "Jane​Doe"
+    },
+    {
+      "clean" : "Jane Doe",
+      "fold" : "jane doe",
+      "in" : "Jane\tDoe\n"
+    },
+    {
+      "clean" : "",
+      "fold" : "",
+      "in" : ""
+    },
+    {
+      "clean" : "",
+      "fold" : "",
+      "in" : "   "
+    },
+    {
+      "clean" : "Jane Doe",
+      "fold" : "jane doe",
+      "in" : "JaneDoe"
+    },
+    {
+      "clean" : "Jane Doe",
+      "fold" : "jane doe",
+      "in" : "Jane Doe"
+    },
+    {
+      "clean" : "Straße",
+      "fold" : "strasse",
+      "in" : "Straße"
+    },
+    {
+      "clean" : "Cote d'Ivoire",
+      "fold" : "cote d'ivoire",
+      "in" : "Cote d'Ivoire"
+    },
+    {
+      "clean" : "Côte d’Ivoire",
+      "fold" : "cote d’ivoire",
+      "in" : "Côte d’Ivoire"
+    },
+    {
+      "clean" : "ÄÖÜ",
+      "fold" : "aou",
+      "in" : "ÄÖÜ"
+    },
+    {
+      "clean" : "Türkiye",
+      "fold" : "turkiye",
+      "in" : "Türkiye"
+    },
+    {
+      "clean" : "İstanbul",
+      "fold" : "istanbul",
+      "in" : "İstanbul"
+    },
+    {
+      "clean" : "ı İ",
+      "fold" : "ı i",
+      "in" : "ı İ"
+    },
+    {
+      "clean" : "ΣΩΚΡΑΤΗΣ",
+      "fold" : "σωκρατησ",
+      "in" : "ΣΩΚΡΑΤΗΣ"
+    },
+    {
+      "clean" : "ς",
+      "fold" : "σ",
+      "in" : "ς"
+    },
+    {
+      "clean" : "Café",
+      "fold" : "cafe",
+      "in" : "Café"
+    },
+    {
+      "clean" : "Øre",
+      "fold" : "øre",
+      "in" : "Øre"
+    },
+    {
+      "clean" : "ﬁnland",
+      "fold" : "finland",
+      "in" : "ﬁnland"
+    },
+    {
+      "clean" : "Ｗien",
+      "fold" : "ｗien",
+      "in" : "Ｗien"
+    }
+  ]
+}

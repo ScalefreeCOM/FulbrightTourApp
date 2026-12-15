@@ -38,7 +38,8 @@ npm run build       # dist/Code.js, dist/index.html, dist/appsscript.json
 - **Tests.** Vitest in `test/`. Port the matching Swift tests from `../Tests/StudyToursCoreTests` where there are
   any. Test data is fake: Jane Doe, `example.com`, ids like `00Q000000000001AAA`. No real people, hosts or addresses.
 - **No secrets** in code or tests. Keys live in Script Properties (`PROP` in `src/core/config.ts`).
-- **No Scalefree branding, domains or addresses** anywhere (code, comments, test data, styles).
+- **No branding, domains or addresses of other organisations** anywhere (code, comments, test data, styles). The Google Workspace of
+  the web app is the Fulbright one (`fulbrightmail.org`); GitHub stays where it is. Test data uses `example.com`.
 - Match the desktop app's behavior and wording where it is user-visible.
 
 ## Files and ownership

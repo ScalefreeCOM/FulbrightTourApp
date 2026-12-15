@@ -16,6 +16,9 @@ using the Mac app.
 - **Web app UI** (`HtmlService`), not a Sheets-based workflow.
 - **Domain users** use the web app, deployed as "execute as user accessing the web app" and restricted to the
   Google domain. Everyone else uses the Mac app.
+- **The Google domain is the Fulbright Workspace (`fulbrightmail.org`)**, not any other organisation's. `access: DOMAIN`
+  means the domain of the account that owns the script, so the Apps Script project, its Google Cloud project and
+  the shared Drive content must all be created and owned by `fulbrightmail.org` accounts. GitHub is unaffected.
 - **Out of scope** (stay Mac-only): the hosts' Excel (XLSX) registration forms, the WhatsApp integration itself
   (reading WhatsApp's local database), **all LinkedIn support** (posts, pictures, captions from posts), the web
   remote control and the iPad app.

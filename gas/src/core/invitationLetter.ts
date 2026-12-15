@@ -1,0 +1,453 @@
+import { extractJson } from '../services/ai';
+import type { HostVisit } from './types';
+
+/**
+ * Invitation letters: pure logic (no network). Port of Logic/InvitationLetter.swift as committed.
+ * Everything is JSON-safe: points in time are ISO 8601 strings, days are "YYYY-MM-DD".
+ *
+ * Workflow: check the addressee (a VIP of the visit, currently in office) -> create the Google Doc from the template
+ * in the tour folder's letters sub-folder (placeholders filled, sample text adapted) -> team review in Google Docs ->
+ * accept -> PandaDoc for the two signers (desktop app). The state lives on the Opportunity, so the whole team sees it.
+ */
+
+// MARK: Status
+
+export type LetterStatus = 'none' | 'draft' | 'inReview' | 'accepted' | 'sentForSignature' | 'signed';
+
+export const LETTER_STATUSES: LetterStatus[] = ['none', 'draft', 'inReview', 'accepted', 'sentForSignature', 'signed'];
+
+/** Steps shown on the card, in order. */
+export const LETTER_STEPS: LetterStatus[] = ['draft', 'inReview', 'accepted', 'sentForSignature', 'signed'];
+
+const STATUS_VALUE: Record<LetterStatus, string> = {
+  none: '', draft: 'Draft', inReview: 'In review', accepted: 'Accepted', sentForSignature: 'Sent for signature', signed: 'Signed',
+};
+
+/** Picklist value on the Opportunity ("" = no letter yet). */
+export const statusSalesforceValue = (s: LetterStatus): string => STATUS_VALUE[s];
+
+export const STATUS_PICKLIST_VALUES: string[] = LETTER_STEPS.map((s) => STATUS_VALUE[s]);
+
+export function statusFromSalesforce(value: string | null | undefined): LetterStatus {
+  const t = (value ?? '').trim().toLowerCase();
+  if (!t) return 'none';
+  return LETTER_STEPS.find((s) => STATUS_VALUE[s].toLowerCase() === t) ?? 'none';
+}
+
+export const statusLabel = (s: LetterStatus): string => (s === 'none' ? 'No letter yet' : STATUS_VALUE[s]);
+
+export const statusStepIndex = (s: LetterStatus): number => LETTER_STEPS.indexOf(s);
+
+// MARK: People
+
+/** A VIP contact of the visit who could receive the letter. */
+export interface Addressee {
+  /** Contact Id. */
+  id: string;
+  name: string;
+  firstName: string;
+  lastName: string;
+  salutation: string;
+  title: string;
+  greeting: string;
+  email: string;
+  accountId?: string;
+  accountName: string;
+  /** ISO 8601 */
+  lastModified?: string;
+  isPrimary: boolean;
+}
+
+export function newAddressee(id: string, name: string, rest: Partial<Addressee> = {}): Addressee {
+  return { id, name, firstName: '', lastName: '', salutation: '', title: '', greeting: '', email: '', accountName: '', isPrimary: false, ...rest };
+}
+
+/** A teammate who signs: role and sponsoring organization come from the User record. */
+export interface Signer {
+  /** User Id. */
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  organization: string;
+}
+
+export function newSigner(id: string, name: string, email: string, role = '', organization = ''): Signer {
+  return { id, name, email, role, organization };
+}
+
+export function signerFirstName(s: Signer): string {
+  const parts = s.name.split(' ').filter(Boolean);
+  return parts.length > 1 ? parts.slice(0, -1).join(' ') : s.name;
+}
+
+export function signerLastName(s: Signer): string {
+  const parts = s.name.split(' ').filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 1] : '';
+}
+
+/** Letter state stored on the Opportunity. */
+export interface LetterRecord {
+  status: LetterStatus;
+  documentUrl: string;
+  addresseeId?: string;
+  signingId: string;
+  /** ISO 8601 */
+  addresseeCheckedAt?: string;
+}
+
+export const emptyRecord = (): LetterRecord => ({ status: 'none', documentUrl: '', signingId: '' });
+
+const same15 = (a: string, b: string): boolean => a.slice(0, 15) === b.slice(0, 15);
+
+// MARK: Addressee check
+
+/** Words that suggest the person no longer holds the office (English and German). */
+const FORMER_PATTERNS: RegExp[] = [
+  /\bformer\b/, /\bex[- ]/, /\bretired\b/, /\bemerit/, /\bpast\b/, /\buntil\b/, /\bthen\b/,
+  /\behemalig/, /\bfrüher/, /\bvormalig/, /\ba\.\s?d\./, /\bi\.\s?r\./, /\bbis\s+\d{4}/, /\bausgeschieden/,
+];
+
+/** Words that suggest a temporary or not yet official role. */
+const PROVISIONAL_PATTERNS: RegExp[] = [/\bacting\b/, /\binterim\b/, /\bdesignate\b/, /\bkommissarisch/, /\bdesigniert/, /\bdesignated\b/];
+
+export type ConcernKind = 'noAddressee' | 'severalVIPs' | 'formerTitle' | 'provisionalTitle' | 'noTitle' | 'noGreeting' | 'otherOrganization' | 'stale';
+
+export interface Concern {
+  kind: ConcernKind;
+  message: string;
+  /** Blocks creating the letter until resolved (others only need the user's confirmation). */
+  blocking: boolean;
+}
+
+const concern = (kind: ConcernKind, message: string): Concern => ({ kind, message, blocking: kind === 'noAddressee' });
+
+/** "12 Feb 2026" for messages (English, UTC). */
+function shortDay(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getUTCDate()} ${MONTHS_EN[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
+}
+
+/** Things to double-check before the letter goes to this person (e.g. a former ambassador still marked VIP). */
+export function concerns(a: Addressee | null | undefined, vipCount: number, visitAccountId: string | undefined, now: Date, staleAfterDays = 365): Concern[] {
+  if (!a) return [concern('noAddressee', 'No VIP contact is linked to this visit: add the official as contact role with VIP ticked.')];
+  const out: Concern[] = [];
+  if (vipCount > 1) out.push(concern('severalVIPs', `${vipCount} VIP contacts on this visit: make sure you picked the person who should receive the letter.`));
+  const title = a.title.trim();
+  const haystack = `${title} ${a.salutation}`.toLowerCase();
+  if (title === '') out.push(concern('noTitle', "No title on the contact: the letter needs the official's current position."));
+  if (FORMER_PATTERNS.some((r) => r.test(haystack))) {
+    out.push(concern('formerTitle', `The title “${title === '' ? a.salutation : title}” suggests a former office holder: the letter must go to the person currently in office.`));
+  } else if (PROVISIONAL_PATTERNS.some((r) => r.test(haystack))) {
+    out.push(concern('provisionalTitle', `The title “${title}” is acting/interim: check whether the letter should go to this person.`));
+  }
+  if (a.greeting.trim() === '') out.push(concern('noGreeting', 'No greeting (salutation) on the contact.'));
+  if (visitAccountId && a.accountId && !same15(visitAccountId, a.accountId)) {
+    out.push(concern('otherOrganization', `The contact belongs to “${a.accountName}”, not to the visited organization.`));
+  }
+  if (a.lastModified) {
+    const limit = now.getTime() - staleAfterDays * 86400000;
+    if (new Date(a.lastModified).getTime() < limit) {
+      out.push(concern('stale', `Contact not updated since ${shortDay(a.lastModified)}: positions change; check that it is still current.`));
+    }
+  }
+  return out;
+}
+
+/** The addressee proposed for a visit: the one saved on the Opportunity, else the primary VIP, else the first. */
+export function proposedAddressee(vips: Addressee[], saved?: string | null): Addressee | undefined {
+  if (saved) {
+    const a = vips.find((v) => same15(v.id, saved));
+    if (a) return a;
+  }
+  return vips.find((v) => v.isPrimary) ?? vips[0];
+}
+
+/** Lower-cased, without diacritics ("Gyorgy" = "gyorgy"). */
+export function fold(s: string): string {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+}
+
+/**
+ * The default signers: the ones chosen on the program (or in the user's settings), else users whose name or email
+ * matches the config's default signers (in that order), else nobody.
+ */
+export function defaultSigners(users: Signer[], preferredIds: string[], names: string[]): Signer[] {
+  const out: Signer[] = [];
+  for (const id of preferredIds) {
+    if (!id) continue;
+    const u = users.find((x) => same15(x.id, id));
+    if (u && !out.includes(u)) out.push(u);
+  }
+  if (out.length < 2) {
+    for (const n of names) {
+      const key = fold(n);
+      if (!key) continue;
+      const u = users.find((x) => fold(x.email) === key || fold(x.name) === key || fold(x.name).startsWith(key + ' '));
+      if (!u || out.includes(u)) continue;
+      out.push(u);
+      if (out.length === 2) break;
+    }
+  }
+  return out.slice(0, 2);
+}
+
+// MARK: AI prompts
+
+export interface AiCheck {
+  /** "current", "former" or "unclear". */
+  status: string;
+  explanation: string;
+  currentHolder?: string;
+  isCurrent: boolean;
+}
+
+export function checkPrompt(a: Addressee, organization: string, today: Date): { system: string; prompt: string } {
+  const system = 'You help a study tour team address official invitation letters correctly. Answer only from what you know; '
+    + 'say "unclear" if you are not sure. Never guess a name. Reply with JSON only: '
+    + '{"status": "current" | "former" | "unclear", "explanation": "one or two sentences", "current_holder": "name or empty"}';
+  const prompt = `Today is ${isoDay(today)}. Does this person currently hold this position?\n`
+    + `Name: ${a.name}\n`
+    + `Position: ${a.title === '' ? '(unknown)' : a.title}\n`
+    + `Organization: ${organization === '' ? a.accountName : organization}\n`
+    + 'If someone else holds the position now (e.g. a new ambassador or minister), say "former" and name the current holder.';
+  return { system, prompt };
+}
+
+export function parseCheck(text: string): AiCheck | null {
+  const o = extractJson<Record<string, unknown>>(text);
+  if (!o || typeof o !== 'object' || typeof o.status !== 'string') return null;
+  const holder = typeof o.current_holder === 'string' ? o.current_holder.trim() : '';
+  return {
+    status: o.status,
+    explanation: typeof o.explanation === 'string' ? o.explanation : '',
+    currentHolder: holder === '' ? undefined : holder,
+    isCurrent: o.status.toLowerCase() === 'current',
+  };
+}
+
+/** Adapts the sample text to one visit. Placeholders ({{...}}) are kept so they are filled afterwards. */
+export function bodyPrompt(sample: string, vals: Record<string, string>, notes = ''): { system: string; prompt: string } {
+  const system = 'You adapt the sample text of a formal letter requesting a meeting. The sponsoring organizations of a study '
+    + 'tour respectfully request that the addressee (often an ambassador or senior official of an embassy or public '
+    + 'institution) receive the study tour group; the letter is signed by two representatives of the sponsoring '
+    + 'organizations. Write in a formal, courteous diplomatic register: no contractions, no colloquialisms, no '
+    + 'exclamation marks, the request phrased with deference (e.g. "we would be most grateful if ..."). Keep the '
+    + 'language, structure and length of the sample. Change what must fit this visit: the institution, the '
+    + 'addressee, the city, the dates and the purpose. The program has a guiding topic (fact "topic"): build the '
+    + 'letter around it. Replace the sample\'s theme with this topic and draw a clear, specific connection between '
+    + 'this host (its role and mandate, from the facts and generally known public information), the study group '
+    + '(Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic '
+    + 'matters to this group. Do not attribute positions, quotes or events to the host that are not generally '
+    + 'known, and do not invent facts, names, numbers or promises that are not given. Keep every '
+    + 'placeholder in double curly braces (e.g. {{organization}}) exactly as written. No greeting line and no '
+    + 'signature (the template has them). Reply with JSON only: {"body": "the adapted text"}, paragraphs separated by \\n\\n.';
+  const facts = Object.entries(vals)
+    .filter(([k, v]) => v !== '' && !k.startsWith('signature') && k !== 'body')
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `${k}: ${v}`).join('\n');
+  let prompt = `FACTS ABOUT THIS VISIT:\n${facts}\n\nSAMPLE TEXT:\n${sample.slice(0, 8000)}`;
+  if (notes.trim() !== '') prompt += `\n\nNOTES FROM THE TEAM:\n${notes.slice(0, 2000)}`;
+  return { system, prompt };
+}
+
+export function parseBody(text: string): string | null {
+  const o = extractJson<Record<string, unknown>>(text);
+  if (!o || typeof o !== 'object' || typeof o.body !== 'string') return null;
+  const b = o.body.trim();
+  return b === '' ? null : b;
+}
+
+// MARK: Placeholders
+
+export interface LetterContext {
+  tourName: string;
+  city: string;
+  /** "YYYY-MM-DD" */
+  tourStart: string;
+  tourEnd: string;
+  visit: HostVisit;
+  addressee: Addressee;
+  address: string;
+  signers: Signer[];
+  body: string;
+  date: Date;
+  /** Guiding theme of the program; the letter connects host, group and topic. */
+  topic: string;
+  /** Time zone for the visit time (default: the script's, Europe/Brussels). */
+  timeZone?: string;
+}
+
+/** PandaDoc recipient roles (no underscores allowed when the file uses field tags). */
+export const SIGNER_ROLES = ['signer1', 'signer2'];
+
+/** PandaDoc field tag for a signature: PandaDoc puts the signature box where this text is in the PDF. */
+export const signatureTag = (index: number): string => `[signature:${SIGNER_ROLES[index]}________________________]`;
+
+const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+export const DEFAULT_TIME_ZONE = 'Europe/Brussels';
+
+interface Parts { y: number; m: number; d: number; hh: number; mm: number }
+
+/** Calendar fields of a point in time in a time zone (falls back to UTC if the runtime lacks the zone). */
+export function zonedParts(date: Date, timeZone: string = DEFAULT_TIME_ZONE): Parts {
+  try {
+    const f = new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+    const get = (t: string): number => Number(f.formatToParts(date).find((p) => p.type === t)?.value);
+    const p = { y: get('year'), m: get('month'), d: get('day'), hh: get('hour'), mm: get('minute') };
+    if (Object.values(p).every(Number.isFinite)) return p;
+  } catch { /* fall through */ }
+  return { y: date.getUTCFullYear(), m: date.getUTCMonth() + 1, d: date.getUTCDate(), hh: date.getUTCHours(), mm: date.getUTCMinutes() };
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+const en = (p: Parts): string => `${p.d} ${MONTHS_EN[p.m - 1]} ${p.y}`;
+const de = (p: Parts): string => `${p.d}. ${MONTHS_DE[p.m - 1]} ${p.y}`;
+const hhmm = (p: Parts): string => `${pad2(p.hh)}:${pad2(p.mm)}`;
+
+export function isoDay(d: Date): string {
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+}
+
+function dayParts(day: string): Parts {
+  const m = day.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return { y: 0, m: 1, d: 0, hh: 0, mm: 0 };
+  return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]), hh: 0, mm: 0 };
+}
+
+/** "12-15 May 2027" / "30 April - 3 May 2027" (days as "YYYY-MM-DD"). */
+export function dateRange(a: string, b: string): string {
+  const x = dayParts(a), y = dayParts(b);
+  if (x.y === y.y && x.m === y.m && x.d === y.d) return en(x);
+  if (x.y === y.y && x.m === y.m) return `${x.d}–${en(y)}`;
+  if (x.y === y.y) return `${x.d} ${MONTHS_EN[x.m - 1]} – ${y.d} ${MONTHS_EN[y.m - 1]} ${y.y}`;
+  return `${en(x)} – ${en(y)}`;
+}
+
+/** Placeholder -> value. Keys without braces. */
+export function values(c: LetterContext): Record<string, string> {
+  const tz = c.timeZone ?? DEFAULT_TIME_ZONE;
+  const today = zonedParts(c.date, tz);
+  const start = c.visit.visitStart ? zonedParts(new Date(c.visit.visitStart), tz) : undefined;
+  const end = c.visit.visitEnd ? zonedParts(new Date(c.visit.visitEnd), tz) : undefined;
+  const v: Record<string, string> = {
+    date: en(today), date_de: de(today),
+    tour: c.tourName, city: c.city, topic: c.topic, dates: dateRange(c.tourStart, c.tourEnd),
+    organization: c.visit.organization === '' ? c.addressee.accountName : c.visit.organization,
+    address: c.address,
+    recipient_name: c.addressee.name, recipient_first_name: c.addressee.firstName,
+    recipient_last_name: c.addressee.lastName, recipient_salutation: c.addressee.salutation,
+    recipient_title: c.addressee.title, greeting: c.addressee.greeting,
+    visit_date: start ? en(start) : '',
+    visit_date_de: start ? de(start) : '',
+    visit_time: start ? hhmm(start) + (end ? '–' + hhmm(end) : '') : '',
+    visit_location: c.visit.location,
+    body: c.body,
+  };
+  for (let i = 0; i < 2; i++) {
+    const s = c.signers[i];
+    v[`signer${i + 1}_name`] = s?.name ?? '';
+    v[`signer${i + 1}_role`] = s?.role ?? '';
+    v[`signer${i + 1}_organization`] = s?.organization ?? '';
+    v[`signature${i + 1}`] = signatureTag(i);
+  }
+  return v;
+}
+
+/** Placeholders still in the text after filling (e.g. typos in the template). */
+export function unfilledPlaceholders(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of text.matchAll(/\{\{\s*[A-Za-z0-9_]+\s*\}\}/g)) {
+    if (!seen.has(m[0])) { seen.add(m[0]); out.push(m[0]); }
+  }
+  return out;
+}
+
+/** Signature block appended when the template has no {{signature1}} placeholder. */
+export function signatureBlock(): string {
+  let s = '\n\n';
+  for (let i = 1; i <= 2; i++) s += `{{signature${i}}}\n{{signer${i}_name}}\n{{signer${i}_role}}\n{{signer${i}_organization}}\n\n`;
+  return s;
+}
+
+export type DocsRequest = Record<string, unknown>;
+
+/** Google Docs batchUpdate requests: optional signature block, then {{body}} first (it may contain placeholders itself), then every other placeholder. */
+export function fillRequests(vals: Record<string, string>, documentText: string): DocsRequest[] {
+  const r: DocsRequest[] = [];
+  if (!documentText.includes('{{signature1}}')) {
+    r.push({ insertText: { endOfSegmentLocation: {}, text: signatureBlock() } });
+  }
+  const replace = (key: string, value: string): DocsRequest => ({ replaceAllText: { containsText: { text: `{{${key}}}`, matchCase: true }, replaceText: value } });
+  if (vals.body !== undefined) r.push(replace('body', vals.body));
+  for (const k of Object.keys(vals).sort()) if (k !== 'body') r.push(replace(k, vals[k]));
+  return r;
+}
+
+// MARK: Reading a Google Doc
+
+type Json = Record<string, any>;
+
+/** Text runs of a Google Doc (body, tables) with their start index. Docs indexes count UTF-16 code units. */
+export function textRuns(doc: Json): { start: number; text: string }[] {
+  const out: { start: number; text: string }[] = [];
+  const walk = (content: Json[] | undefined): void => {
+    for (const el of content ?? []) {
+      for (const e of (el.paragraph?.elements as Json[] | undefined) ?? []) {
+        const t = e.textRun?.content;
+        if (typeof t === 'string' && typeof e.startIndex === 'number') out.push({ start: e.startIndex, text: t });
+      }
+      for (const row of (el.table?.tableRows as Json[] | undefined) ?? []) {
+        for (const cell of (row.tableCells as Json[] | undefined) ?? []) walk(cell.content);
+      }
+    }
+  };
+  const body = doc.body ?? doc.tabs?.[0]?.documentTab?.body;
+  walk(body?.content);
+  return out;
+}
+
+/** Plain text of a Doc (from its runs). */
+export const plainText = (doc: Json): string => textRuns(doc).map((r) => r.text).join('');
+
+/** Makes the PandaDoc signature tags white, so they are invisible in the Doc and the PDF but still read by PandaDoc. */
+export function hideTagRequests(doc: Json): DocsRequest[] {
+  const out: DocsRequest[] = [];
+  for (const run of textRuns(doc)) {
+    for (const m of run.text.matchAll(/\[signature:[a-z0-9]+_*\]/g)) {
+      const start = run.start + (m.index ?? 0); // JS string indexes are UTF-16 code units, like Docs
+      out.push({
+        updateTextStyle: {
+          range: { startIndex: start, endIndex: start + m[0].length },
+          textStyle: { foregroundColor: { color: { rgbColor: { red: 1, green: 1, blue: 1 } } } },
+          fields: 'foregroundColor',
+        },
+      });
+    }
+  }
+  return out;
+}
+
+/** Roles whose signature tag is missing in the text (someone deleted it during review). */
+export const missingSignatureTags = (text: string): string[] => SIGNER_ROLES.filter((r) => !text.includes(`[signature:${r}`));
+
+// MARK: Names and addresses
+
+export const documentName = (program: string, organization: string): string => `${program} – Invitation letter – ${organization}`;
+
+export const DEFAULT_LETTER_FOLDER = 'Invitation letters';
+
+/** Multi-line postal address from Account billing fields. */
+export function postalAddress(street: string, postalCode: string, city: string, country: string): string {
+  const cityLine = [postalCode, city].map((s) => s.trim()).filter(Boolean).join(' ');
+  return [street.trim(), cityLine, country.trim()].filter(Boolean).join('\n');
+}
+
+/** "Street, Postal code City, Country" from an Account's billing address (one line, for the agenda). */
+export function oneLineAddress(street: string, postalCode: string, city: string, country: string): string {
+  const cityLine = [postalCode, city].map((s) => s.trim()).filter(Boolean).join(' ');
+  return [street.trim().replace(/\r?\n/g, ', '), cityLine, country.trim()].filter(Boolean).join(', ');
+}

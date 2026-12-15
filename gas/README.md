@@ -7,12 +7,27 @@ app (host Excel forms, WhatsApp, LinkedIn) show "Do this step in the desktop app
 Concept and decisions: [`docs/plans/google-apps-script.md`](../docs/plans/google-apps-script.md).
 Developer conventions: [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
+## Which Google Workspace
+
+The web app belongs to the **Fulbright Google Workspace (`fulbrightmail.org`)**, not to any other organisation's
+Workspace. Everything it touches must be there: the Apps Script project, its Google Cloud project, the shared Drive
+folder with the tours, the templates, the calendar and the Chat space. The deployment setting `"access": "DOMAIN"`
+means "everyone in the domain of the account that owns the script", so the script **must be created and owned by a
+`fulbrightmail.org` account**; only then do `fulbrightmail.org` accounts get in and nobody else does.
+Do not sign `clasp` in with an account of another domain, and do not create the project from one.
+
+GitHub (this repository) is separate and unchanged. Nothing in the code or its settings refers to another
+organisation's domain.
+
 ## Set up (once, by an administrator)
 
-1. **Apps Script project.** Create a standalone Apps Script project owned by a shared account. Copy
-   `.clasp.example.json` to `.clasp.json` and put the project's script id in it. Then `npm install`, `npx clasp login`.
-2. **Google Cloud project** (Project settings → Google Cloud Platform project): link a Cloud project in which the
-   Google Chat API (team chat) is enabled. Without it, only the team chat stops working.
+1. **Apps Script project.** Signed in with a **`fulbrightmail.org`** account, create a standalone Apps Script
+   project (a shared team account of that domain is best, so the project does not depend on one person). Copy
+   `.clasp.example.json` to `.clasp.json` and put the project's script id in it. Then `npm install` and
+   `npx clasp login` (again with the `fulbrightmail.org` account).
+2. **Google Cloud project** (Project settings → Google Cloud Platform project): link a Cloud project **of the
+   `fulbrightmail.org` organisation** in which the Google Chat API (team chat) is enabled. Without it, only the team
+   chat stops working.
 3. **Deploy:** `npm run deploy`. The web app runs "as the user accessing the web app" and is limited to the
    Google domain (see `appsscript.json`). First visit: every member authorizes the Google scopes once.
 4. **Salesforce External Client App:** add the web app's address (`https://script.google.com/macros/s/<deployment>/exec`,
@@ -33,3 +48,24 @@ Script Properties can be read by everyone who can edit the script: keep the edit
 - One execution may run 6 minutes; long jobs are chunked.
 - `UrlFetchApp` quota: about 20,000 calls a day (consumer) or 100,000 (Workspace).
 - Member data is never written to properties, caches, sheets or logs.
+
+## Status and known limits
+
+Phases 0 to 5 of [the plan](../docs/plans/google-apps-script.md) are implemented and covered by unit tests against a
+fake platform (`npm test`). **Nothing has been run against real services yet**: no deployed Apps Script, no Salesforce
+sandbox sign-in, no real Google, Claude, Gemini, Stripe or PandaDoc calls, and the screens have not been opened in a
+browser. Expect request-shape fixes during the first real run; start with the sandbox checklist in the plan (Phase 0).
+
+Not in the web app (use the desktop app, the pages show an "Open desktop app" link): hosts' Excel forms, ask-by-email for
+missing data, sending letters for signature (PandaDoc), follow-up campaigns, creating missing Salesforce fields,
+Salesforce lead conversion, logging mail as Tasks, LinkedIn and WhatsApp.
+
+Cleansing is shared with the desktop app through `test-fixtures/cleansing.json`, which both test suites read
+(`gas/test/cleansing.test.ts` and `Tests/StudyToursCoreTests/CleansingFixtureTests.swift`).
+
+Bill: the read-only switch and the approval cards are enforced in the page. The server checks scope and the plan hash,
+but a caller of the handler can switch read-only off. A caller can only do what their own Salesforce, Stripe and
+PandaDoc access allows. Conversations live only in the page and are never stored on the server.
+
+The invitation-letter and addressee rules were ported from the committed desktop code; later desktop changes
+(for example addressees by role) need to be mirrored in `src/core/invitationLetter.ts`.

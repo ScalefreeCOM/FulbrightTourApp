@@ -4,6 +4,7 @@ import { createCtx } from './registry';
 import { handlers } from './handlers';
 import { SalesforceClient } from '../services/salesforce';
 import { loadConfig, loadMapping } from '../core/config';
+import { scanInboxTrigger, installInboxTrigger, removeInboxTrigger } from './triggers';
 
 /**
  * Apps Script entry points. The page itself is one HTML file; all server work goes through `callApi(name, json)`,
@@ -72,4 +73,4 @@ function installFirstAdmin(): void {
   console.log('Administrator set.');
 }
 
-Object.assign(globalThis, { doGet, callApi, installFirstAdmin });
+Object.assign(globalThis, { doGet, callApi, installFirstAdmin, scanInboxTrigger, installInboxTrigger, removeInboxTrigger });
