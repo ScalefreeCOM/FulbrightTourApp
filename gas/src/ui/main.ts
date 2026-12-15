@@ -89,4 +89,13 @@ async function start(): Promise<void> {
   }
 }
 
-window.addEventListener('load', () => void start());
+// Apps Script shows this page inside a sandbox iframe, where "load" may already have fired: start right away.
+function boot(): void {
+  const loading = (): boolean => !!root.querySelector('p.muted') && root.children.length === 1;
+  const fail = (text: string): void => { if (loading()) { clear(root); root.appendChild(h('div', { class: 'main' }, notice(text, 'err'))); } };
+  window.addEventListener('error', (e) => fail(`The page could not start: ${e.message}`));
+  window.addEventListener('unhandledrejection', (e) => fail(`The page could not start: ${(e.reason as Error)?.message ?? e.reason}`));
+  setTimeout(() => fail('The server did not answer within 30 seconds. Reload the page; if this repeats, an administrator can look at the failed runs under Executions in the Apps Script editor.'), 30000);
+  void start();
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
