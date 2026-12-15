@@ -70,9 +70,9 @@ export function minorUnits(v: unknown, currency: string): number {
   if (Number(raw) > MAX_ITEM_AMOUNT) throw new AppError(`Amounts above ${MAX_ITEM_AMOUNT} per item are not accepted; use the Stripe dashboard.`);
   const digits = ZERO_DECIMAL.has(currency) ? 0 : 2;
   const frac = (m[2] ?? '').padEnd(digits + 1, '0');
-  let n = BigInt(m[1] + frac.slice(0, digits));
-  if (Number(frac[digits] ?? '0') >= 5) n += 1n;
-  return Number(n);
+  let n = Number(m[1] + frac.slice(0, digits)); // capped by MAX_ITEM_AMOUNT, so exact
+  if (Number(frac[digits] ?? '0') >= 5) n += 1;
+  return n;
 }
 
 export function displayAmount(minor: number, currency: string): string {

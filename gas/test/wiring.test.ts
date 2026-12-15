@@ -30,4 +30,9 @@ describe('wiring', () => {
     const ids = files('src/ui/views').flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/registerView\(\{\s*id:\s*'([a-z0-9]+)'/g)].map((m) => m[1]));
     for (const id of ['settings', 'overview', 'phase0', 'phase1', 'phase2', 'phase3', 'phase4', 'phase5', 'phase6', 'agenda', 'inbox', 'bill']) expect(ids).toContain(id);
   });
+
+  it('uses no BigInt literals (the Apps Script parser rejects them)', () => {
+    const bad = files('src').filter((f) => /\b\d+n\b/.test(readFileSync(f, 'utf8').replace(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g, '')));
+    expect(bad).toEqual([]);
+  });
 });
