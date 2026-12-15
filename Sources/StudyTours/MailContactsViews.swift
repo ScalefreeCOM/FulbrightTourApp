@@ -49,7 +49,7 @@ struct MailContactsCard: View {
             Text("Not in the database — add as leads (\(r.newPeople.count))").bold()
             Spacer()
             if privateCount > 0 {
-                Toggle("Private addresses (\(privateCount))", isOn: $showPrivate).toggleStyle(.checkbox).font(.caption)
+                Toggle("Private addresses (\(privateCount))", isOn: $showPrivate).checkboxToggleStyle().font(.caption)
                     .help("Addresses at gmail.com, gmx.de, … — usually members or private contacts")
             }
             let selected = rows.filter(\.selected).count
@@ -148,7 +148,7 @@ struct NewPersonRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Toggle("", isOn: $candidate.selected).toggleStyle(.checkbox).labelsHidden()
+            Toggle("", isOn: $candidate.selected).checkboxToggleStyle().labelsHidden()
                 .help("Include in “Add selected”")
             VStack(alignment: .leading, spacing: 4) {
                 MailSummary(candidate: candidate)

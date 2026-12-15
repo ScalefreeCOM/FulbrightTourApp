@@ -732,7 +732,7 @@ Logos and the background artwork are trademarks of their owners and are not incl
 - Every attendee list sent to a host leaves a "data shared with …" record on each member.
 - The web remote control serves no passport/ID data and no mail texts, only over HTTPS, and only to the Mac user
   who runs the app (see *Web remote control*). Turn it off in Settings if the Mac is in an untrusted network.
-- Secrets (refresh tokens, API keys, Google client secret) are stored in the Keychain (macOS / iPadOS) as one item,
+- Secrets (refresh tokens, API keys, Google client secret) are stored in the Keychain (macOS / iPadOS) as one item that syncs through iCloud Keychain to the user's other devices on the same Apple Account (a build without the iCloud Keychain entitlement, such as an ad-hoc signed Mac build, keeps it on that device only),
   so an ad-hoc signed build asks for the Keychain password once after a rebuild (not once per secret); the shared
   keys are handed to team members only as an encrypted team key file.
 

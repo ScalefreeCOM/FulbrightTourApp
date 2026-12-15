@@ -145,6 +145,17 @@ struct SplitPane<Content: View>: View {
     }
 }
 
+extension View {
+    /// Checkbox toggle on the Mac; the default switch on the iPad (which has no checkbox style).
+    @ViewBuilder func checkboxToggleStyle() -> some View {
+        #if os(macOS)
+        self.toggleStyle(.checkbox)
+        #else
+        self
+        #endif
+    }
+}
+
 #if os(iOS)
 /// Sign-in on the iPad: the provider's page opens in an in-app browser sheet, so the app stays active and its
 /// loopback receiver (http://localhost:<port>/callback — the same redirect the Mac app uses) gets the code.
