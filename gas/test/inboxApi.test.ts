@@ -39,7 +39,7 @@ function setup(opts: { ai?: boolean; salesforce?: boolean; mails?: Mail[] } = {}
     salesforceURL: 'https://org.example.my.salesforce.com', salesforceConsumerKey: 'KEY', driveParentFolderId: 'D', agendaTemplateId: 'A',
     knowledgeBaseURL: KB_URL, googleChatSpace: 'spaces/AAAA',
   }));
-  if (opts.ai !== false) p.scriptProps.set('secret.geminiKey', 'gemini-test-key');
+  if (opts.ai !== false) p.userProps.set('key.gemini', 'gemini-test-key');
   if (opts.salesforce !== false) { p.userProps.set(SF_PROP.refresh, 'R'); p.userProps.set(SF_PROP.access, 'A'); p.userProps.set(SF_PROP.instance, 'https://inst.example.my.salesforce.com'); }
   const s: Setup = { p, gemini: [], modifications: [], drafts: [], mails: opts.mails ?? MAILS, pages: {}, sent: [] };
   s.pages[''] = { ids: s.mails.map((m) => m.id) };
@@ -356,7 +356,7 @@ describe('contactsFromEmails and addContactFromEmail', () => {
 
   it('works without an AI key (names from the headers)', () => {
     const s = contactsSetup();
-    s.p.scriptProps.remove('secret.geminiKey');
+    s.p.userProps.remove('key.gemini');
     const r = inboxApi.contactsFromEmails(ctxOf(s), { programId: '701A' }) as any;
     expect(r.aiRead).toBe(0);
     expect(r.newPeople[0]).toMatchObject({ firstName: 'New', lastName: 'Person', organization: 'Example', selected: true });

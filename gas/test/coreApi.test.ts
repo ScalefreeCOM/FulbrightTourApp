@@ -11,36 +11,50 @@ function ctxFor(email: string, admins = 'admin@example.com') {
 }
 
 describe('coreApi', () => {
-  it('getState reports the user, admin flag and missing configuration, without secret values', () => {
+  it('getState reports the user, admin flag and missing configuration, and only whether the person has their own keys', () => {
     const { p, ctx } = ctxFor('admin@example.com');
-    p.scriptProps.set(PROP.geminiKey, 'SECRET-VALUE');
-    const s = coreApi.getState(ctx, {}) as any;
+    p.userProps.set('key.gemini', 'SECRET-VALUE');
+    const s = coreApi.getState(createCtx(p), {}) as any;
     expect(s.isAdmin).toBe(true);
     expect(s.configProblems.length).toBeGreaterThan(0);
-    expect(s.secrets.gemini).toBe(true);
-    expect(s.secrets.claude).toBe(false);
+    expect(s.secrets).toEqual({ gemini: true, claude: false, stripe: false, pandadoc: false });
     expect(JSON.stringify(s)).not.toContain('SECRET-VALUE');
+    expect(ctx.isAdmin).toBe(true);
   });
 
-  it('only administrators change settings and secrets', () => {
+  it('only administrators change the organisation settings', () => {
     const { ctx } = ctxFor('member@example.com');
     expect(ctx.isAdmin).toBe(false);
     expect(() => coreApi.saveSettings(ctx, { config: {} })).toThrow(/administrators/);
-    expect(() => coreApi.saveSecret(ctx, { name: 'gemini', value: 'x' })).toThrow(/administrators/);
     expect(() => coreApi.getSettings(ctx, {})).toThrow(/administrators/);
   });
 
-  it('admin saves settings, a letter text and a secret; the secret is never returned', () => {
+  it('admin saves settings and a letter text', () => {
     const { p, ctx } = ctxFor('Admin@Example.com');
     const r = coreApi.saveSettings(ctx, { config: { salesforceURL: 'https://org.example.my.salesforce.com' }, letterSampleText: 'Dear …' }) as any;
     expect(r.config.salesforceURL).toBe('https://org.example.my.salesforce.com');
     expect(p.scriptProps.get(PROP.letterSampleText)).toBe('Dear …');
-    const out = coreApi.saveSecret(ctx, { name: 'claude', value: ' KEY ' }) as any;
-    expect(out).toEqual({ name: 'claude', set: true });
-    expect(p.scriptProps.get(PROP.claudeKey)).toBe('KEY');
-    expect(() => coreApi.saveSecret(ctx, { name: 'unknown', value: 'x' })).toThrow(/Unknown secret/);
-    coreApi.saveSecret(ctx, { name: 'claude', value: '' });
+  });
+
+  it('every person keeps their own keys in their own User Properties, and Script Properties are never used for keys', () => {
+    const { p, ctx } = ctxFor('member@example.com');
+    expect(coreApi.saveMyKey(ctx, { name: 'claude', value: ' KEY ' })).toEqual({ name: 'claude', set: true });
+    expect(p.userProps.get('key.claude')).toBe('KEY');
+    expect(createCtx(p).platform.scriptProps.get(PROP.claudeKey)).toBe('KEY');
     expect(p.scriptProps.get(PROP.claudeKey)).toBeNull();
+    // a key left in the shared Script Properties is ignored
+    p.scriptProps.set(PROP.geminiKey, 'SHARED');
+    expect(createCtx(p).platform.scriptProps.get(PROP.geminiKey)).toBeNull();
+    expect(() => coreApi.saveMyKey(ctx, { name: 'unknown', value: 'x' })).toThrow(/Unknown key/);
+    expect(() => coreApi.saveMyKey(ctx, { name: 'claude', value: 'x'.repeat(501) })).toThrow(/too long/);
+    coreApi.saveMyKey(ctx, { name: 'claude', value: '' });
+    expect(p.userProps.get('key.claude')).toBeNull();
+  });
+
+  it("one person's key is not visible to another person's requests", () => {
+    const a = ctxFor('a@example.com'); const b = ctxFor('b@example.com');
+    coreApi.saveMyKey(a.ctx, { name: 'stripe', value: 'A-KEY' });
+    expect(createCtx(b.p).platform.scriptProps.get(PROP.stripeKey)).toBeNull();
   });
 
   it('mapping override must be valid JSON and can be removed', () => {

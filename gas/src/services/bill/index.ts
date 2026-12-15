@@ -25,9 +25,9 @@ export function integrationStatus(ctx: Ctx): { id: string; name: string; connect
   const detail: Record<string, [string, string]> = {
     salesforce: ['Connected', 'Not connected (Settings → Connect Salesforce)'],
     google: ['Connected (your Google account)', 'Not connected'],
-    stripe: ['API key set', 'No API key (Settings → Stripe)'],
-    pandadoc: ['API key set', 'No API key (Settings → PandaDoc)'],
-    web: [`Through ${ctx.ai.name}`, `Needs the ${ctx.ai.name} API key (Settings → AI)`],
+    stripe: ['API key set', 'No API key of yours (Settings → My API keys)'],
+    pandadoc: ['API key set', 'No API key of yours (Settings → My API keys)'],
+    web: [`Through ${ctx.ai.name}`, `Needs the ${ctx.ai.name} API key (Settings → My API keys)`],
   };
   return registry.integrations.map((i) => ({
     id: i.id, name: i.displayName, connected: i.isConnected,

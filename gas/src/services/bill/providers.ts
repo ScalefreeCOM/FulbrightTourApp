@@ -93,7 +93,7 @@ export function createClaudeProvider(p: Platform, config: AppConfig): ChatProvid
     name: 'Claude',
     send(system, messages, tools) {
       const key = p.scriptProps.get(PROP.claudeKey) ?? '';
-      if (!key) throw new AppError('No Claude API key is set up for the team (Settings → AI).');
+      if (!key) throw new AppError('No Claude API key is set up for you (Settings → My API keys).');
       const r = post(p, 'Claude', 'https://api.anthropic.com/v1/messages', { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, claudeBody(config.claudeModel, system, messages, tools));
       return claudeTurn(r);
     },
@@ -200,7 +200,7 @@ export function createGeminiProvider(p: Platform, config: AppConfig): ChatProvid
     name: 'Gemini',
     send(system, messages, tools) {
       const key = p.scriptProps.get(PROP.geminiKey) ?? '';
-      if (!key) throw new AppError('No Gemini API key is set up for the team (Settings → AI).');
+      if (!key) throw new AppError('No Gemini API key is set up for you (Settings → My API keys).');
       const r = post(p, 'Gemini', `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent`,
         { 'x-goog-api-key': key }, geminiBody(system, messages, tools));
       return geminiTurn(r, () => 'call_' + p.uuid());

@@ -31,7 +31,7 @@ export class StripeApi {
   get isTestMode(): boolean { return this.key.includes('_test_'); }
 
   private call(method: 'get' | 'post', path: string, query: FormPairs, form: FormPairs, idempotencyKey?: string): Json {
-    if (!this.key) throw new AppError('No Stripe API key is set up for the team (Settings → Stripe).');
+    if (!this.key) throw new AppError('No Stripe API key is set up for you (Settings → My API keys).');
     const headers: Record<string, string> = { Authorization: `Bearer ${this.key}` };
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     const url = BASE + path + (query.length ? '?' + formEncode(query) : '');

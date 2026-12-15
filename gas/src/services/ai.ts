@@ -35,7 +35,7 @@ export function createGemini(p: Platform, model: string): AiClient {
     name: 'Gemini',
     get isConfigured() { return key() !== ''; },
     generate(req) {
-      if (!key()) throw new AppError('No Gemini API key is set up for the team (Settings → AI).');
+      if (!key()) throw new AppError('No Gemini API key is set up for you (Settings → My API keys).');
       const parts: Json[] = [{ text: req.prompt }];
       for (const img of req.images ?? []) parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
       const body: Json = { contents: [{ role: 'user', parts }] };
@@ -63,7 +63,7 @@ export function createClaude(p: Platform, model: string): AiClient {
     name: 'Claude',
     get isConfigured() { return key() !== ''; },
     generate(req) {
-      if (!key()) throw new AppError('No Claude API key is set up for the team (Settings → AI).');
+      if (!key()) throw new AppError('No Claude API key is set up for you (Settings → My API keys).');
       const content: Json[] = [];
       for (const img of req.images ?? []) content.push({ type: 'image', source: { type: 'base64', media_type: img.mimeType, data: img.base64 } });
       content.push({ type: 'text', text: req.json ? `${req.prompt}\n\nAnswer with JSON only.` : req.prompt });

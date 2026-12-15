@@ -49,7 +49,7 @@ function ctxWith(setup: (p: ReturnType<typeof fakePlatform>) => void = () => {})
 
 describe('billStatus', () => {
   it('lists the integrations without revealing keys', () => {
-    const { ctx, p } = ctxWith((x) => { x.scriptProps.set(PROP.stripeKey, 'sk_test_SECRETVALUE'); x.scriptProps.set(PROP.claudeKey, 'claude-SECRET'); });
+    const { ctx, p } = ctxWith((x) => { x.userProps.set('key.stripe', 'sk_test_SECRETVALUE'); x.userProps.set('key.claude', 'claude-SECRET'); });
     const s: any = assistantApi.billStatus(ctx, {});
     expect(s.integrations.map((i: any) => i.id)).toEqual(['salesforce', 'google', 'stripe', 'pandadoc', 'web']);
     expect(s.integrations.find((i: any) => i.id === 'stripe')).toMatchObject({ connected: true });
@@ -73,7 +73,7 @@ describe('billSend', () => {
   });
 
   it('answers a plain question and returns messages for the page to keep', () => {
-    const { ctx, p } = ctxWith((x) => { x.scriptProps.set(PROP.claudeKey, 'k'); x.respond((r) => (r.url.includes('anthropic.com') ? claude([{ type: 'text', text: 'Good morning, Jane.' }]) : undefined)); });
+    const { ctx, p } = ctxWith((x) => { x.userProps.set('key.claude', 'k'); x.respond((r) => (r.url.includes('anthropic.com') ? claude([{ type: 'text', text: 'Good morning, Jane.' }]) : undefined)); });
     const r: any = assistantApi.billSend(ctx, { conversationId: 'c1', text: 'Hello' });
     expect(r).toMatchObject({ done: true, end: 'completed', pendingApprovals: [] });
     expect(r.items).toEqual([{ kind: 'bill', text: 'Good morning, Jane.' }]);
@@ -91,7 +91,7 @@ describe('billSend', () => {
     const lead = '00Q000000000001AAA';
     let n = 0;
     const { ctx } = ctxWith((x) => {
-      x.scriptProps.set(PROP.claudeKey, 'k');
+      x.userProps.set('key.claude', 'k');
       x.userProps.set(SF_PROP.refresh, 'R'); x.userProps.set(SF_PROP.access, 'A'); x.userProps.set(SF_PROP.instance, 'https://inst.example.my.salesforce.com');
       x.respond((r) => {
         if (r.url.includes('anthropic.com')) {
@@ -113,7 +113,7 @@ describe('billSend', () => {
   it('shows an approval card for a change, and runs nothing until it is answered', () => {
     let n = 0;
     const { ctx, p } = ctxWith((x) => {
-      x.scriptProps.set(PROP.claudeKey, 'k'); x.scriptProps.set(PROP.stripeKey, 'sk_test_X');
+      x.userProps.set('key.claude', 'k'); x.userProps.set('key.stripe', 'sk_test_X');
       x.respond((r) => (r.url.includes('anthropic.com')
         ? (++n === 1 ? claude([{ type: 'tool_use', id: 'toolu_p', name: 'stripe_create_payment_link', input: { name: 'Fee', amount: 100 } }], 'tool_use') : claude([{ type: 'text', text: 'Done.' }]))
         : undefined));
@@ -127,7 +127,7 @@ describe('billSend', () => {
   it('keeps the page-sent read-only switch on by default', () => {
     let n = 0;
     const { ctx } = ctxWith((x) => {
-      x.scriptProps.set(PROP.claudeKey, 'k');
+      x.userProps.set('key.claude', 'k');
       x.userProps.set(SF_PROP.refresh, 'R'); x.userProps.set(SF_PROP.access, 'A'); x.userProps.set(SF_PROP.instance, 'https://inst.example.my.salesforce.com');
       x.respond((r) => (r.url.includes('anthropic.com')
         ? (++n === 1 ? claude([{ type: 'tool_use', id: 'toolu_w', name: 'salesforce_update', input: { object: 'Opportunity', updates: [] } }], 'tool_use') : claude([{ type: 'text', text: 'I cannot change that.' }]))
@@ -139,7 +139,7 @@ describe('billSend', () => {
   });
 
   it('reports a failing provider as an error without losing the conversation', () => {
-    const { ctx } = ctxWith((x) => { x.scriptProps.set(PROP.claudeKey, 'k'); x.respond((r) => (r.url.includes('anthropic.com') ? { status: 400, body: '{"error":{"message":"bad request"}}' } : undefined)); });
+    const { ctx } = ctxWith((x) => { x.userProps.set('key.claude', 'k'); x.respond((r) => (r.url.includes('anthropic.com') ? { status: 400, body: '{"error":{"message":"bad request"}}' } : undefined)); });
     const r: any = assistantApi.billSend(ctx, { conversationId: 'c1', text: 'Hi' });
     expect(r.end).toBe('failed');
     expect(r.error).toContain('bad request');

@@ -23,7 +23,7 @@ export class PandaDocApi {
   get isConfigured(): boolean { return this.key !== ''; }
 
   private call(method: 'get' | 'post', path: string, body?: Json): Json {
-    if (!this.key) throw new AppError('No PandaDoc API key is set up for the team (Settings → PandaDoc).');
+    if (!this.key) throw new AppError('No PandaDoc API key is set up for you (Settings → My API keys).');
     const r = this.p.http({
       url: BASE + path, method, headers: { Authorization: `API-Key ${this.key}`, Accept: 'application/json' },
       ...(body !== undefined ? { contentType: 'application/json', body: JSON.stringify(body) } : {}),

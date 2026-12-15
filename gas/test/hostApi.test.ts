@@ -34,7 +34,7 @@ function setup(o: Opts = {}) {
     invitationLetterSigners: o.configSigners === false ? [] : ['jane.doe@example.com', 'john.doe@example.com'],
   }));
   if (o.sample !== '') p.scriptProps.set(PROP.letterSampleText, o.sample ?? 'We would be delighted to welcome {{tour}} to {{organization}}.\n\n{{body}}');
-  if (o.ai !== false) p.scriptProps.set(PROP.geminiKey, 'TEST-KEY');
+  if (o.ai !== false) p.userProps.set('key.gemini', 'TEST-KEY');
 
   // Salesforce state
   const opp: Record<string, any> = {

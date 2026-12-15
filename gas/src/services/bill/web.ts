@@ -78,7 +78,7 @@ function post(p: Platform, service: string, url: string, headers: Record<string,
 export function searchWeb(p: Platform, config: AppConfig, question: string, today: string): WebSearchResult {
   if (config.aiProvider === 'claude') {
     const key = p.scriptProps.get(PROP.claudeKey) ?? '';
-    if (!key) throw new AppError('No Claude API key is set up for the team (Settings → AI).');
+    if (!key) throw new AppError('No Claude API key is set up for you (Settings → My API keys).');
     const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
     const history: Json[] = [];
     const blocks: Json[] = [];
@@ -100,7 +100,7 @@ export function searchWeb(p: Platform, config: AppConfig, question: string, toda
     return result;
   }
   const key = p.scriptProps.get(PROP.geminiKey) ?? '';
-  if (!key) throw new AppError('No Gemini API key is set up for the team (Settings → AI).');
+  if (!key) throw new AppError('No Gemini API key is set up for you (Settings → My API keys).');
   const r = post(p, 'Gemini', `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent`, { 'x-goog-api-key': key }, {
     systemInstruction: { parts: [{ text: SYSTEM }] },
     contents: [{ role: 'user', parts: [{ text: prompt(question, today) }] }],
