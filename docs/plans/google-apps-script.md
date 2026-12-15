@@ -14,8 +14,14 @@ using the Mac app.
 - **Runs alongside the Mac app.** Salesforce stays the shared memory; both apps read and write the same records.
   Neither app is a copy of the other's data.
 - **Web app UI** (`HtmlService`), not a Sheets-based workflow.
-- **Domain users** use the web app, deployed as "execute as user accessing the web app" and restricted to the
-  Google domain. Everyone else uses the Mac app.
+- **Domain users** use the web app, deployed as "execute as user accessing the web app" with access limited by the
+  Salesforce user table (see below). Everyone else uses the Mac app.
+- **The Google Workspace is the Fulbright one (`fulbrightmail.org`)**, not any other organisation's: the Apps Script
+  project, its Google Cloud project and the shared Drive content are created and owned by `fulbrightmail.org`
+  accounts. GitHub is unaffected.
+- **Access** is open to any Google account at the deployment level, but the app only lets in people who are active
+  users in the Salesforce user table with the same email address as their Google account (checked after the
+  Salesforce sign-in); everyone else sees only a sign-in screen.
 - **Out of scope** (stay Mac-only): the hosts' Excel (XLSX) registration forms, the WhatsApp integration itself
   (reading WhatsApp's local database), **all LinkedIn support** (posts, pictures, captions from posts), the web
   remote control and the iPad app.
@@ -49,7 +55,7 @@ using the Mac app.
   the source.
 - **Passport and ID data.** The app promises that member data lives in memory only. In Apps Script this means: no
   `CacheService`, no Sheets, and no member data in `Logger` or execution logs.
-- **Per-user state.** Web app deployment uses "execute as user accessing the web app", restricted to the domain.
+- **Per-user state.** Web app deployment uses "execute as user accessing the web app", limited by the Salesforce user table (see Access above).
 
 ## Working alongside the Mac app
 
@@ -141,7 +147,7 @@ This is a separate small task in the Swift app; it should be done before Phase 3
 
 ```
 gas/
-  appsscript.json        # scopes, webapp: USER_ACCESSING + domain-restricted
+  appsscript.json        # scopes, webapp: USER_ACCESSING + ANYONE (gated by access.ts)
   src/core/              # pure TS, ported from StudyToursCore (no GAS globals, unit-testable)
   src/services/          # salesforce.ts, google.ts, ai.ts (thin wrappers over UrlFetchApp / GAS services)
   src/server/            # doGet, functions for google.script.run, triggers

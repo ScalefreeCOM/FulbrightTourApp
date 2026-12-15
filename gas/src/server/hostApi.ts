@@ -1,0 +1,311 @@
+import { AppError } from '../platform';
+import { googleId, letterSampleText } from '../core/config';
+import type { HostVisit, ProgramRecord } from '../core/types';
+import {
+  bodyPrompt, checkPrompt, concerns, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
+  statusLabel, statusSalesforceValue, statusStepIndex, values, DEFAULT_LETTER_FOLDER,
+} from '../core/invitationLetter';
+import type { Addressee, Concern, LetterRecord, LetterStatus, Signer } from '../core/invitationLetter';
+import { Drive } from '../services/drive';
+import { createLetterDocument, documentText, openComments } from '../services/docsLetters';
+import { loadProgram } from '../services/salesforceProgram';
+import {
+  accountPostalAddress, hostVisits, invitationLetters, isDeclined, letterAddressees, letterSigners, setStage, missingLetterFields,
+  saveSignerDefaults, setProgramLetterSigners, setProgramTopic, stageLabel, updateLetter, updateVisitTime,
+} from '../services/salesforceHosts';
+import { need } from './registry';
+import type { Ctx, HandlerMap } from './registry';
+
+/** Phase 1 (host outreach) and the invitation letters. Letters end as Google Docs; signing stays in the desktop app. */
+
+const same15 = (a: string, b: string): boolean => a.slice(0, 15) === b.slice(0, 15);
+
+/** A Salesforce id from the page (15 or 18 characters), checked before it goes into a URL or a query. */
+function sfId(args: unknown, key: string): string {
+  const v = need(args, key);
+  if (!/^[A-Za-z0-9]{15,18}$/.test(v)) throw new Error(`Missing or invalid argument "${key}"`);
+  return v;
+}
+
+export interface HostVisitRow extends HostVisit { stageLabel: string; declined: boolean }
+
+export interface LetterItem {
+  visitId: string;
+  name: string;
+  organization: string;
+  visitStart?: string;
+  status: LetterStatus;
+  statusLabel: string;
+  stepIndex: number;
+  documentUrl: string;
+  /** All VIP contacts of the visit (candidates). */
+  addressees: Addressee[];
+  /** The proposal: saved on the visit, else the primary VIP, else the first. */
+  addressee: Addressee | null;
+  concerns: Concern[];
+  /** The person above was confirmed as currently in office. */
+  confirmed: boolean;
+  checkedAt?: string;
+}
+
+export interface LetterOverview {
+  programId: string;
+  topic: string;
+  /** The program's signers, else the configured defaults (empty = nobody found). */
+  signers: Signer[];
+  /** The two signers are saved on the program. */
+  signersSaved: boolean;
+  /** "Object.Field" names the org lacks (the state cannot be saved until deployed). */
+  missingFields: string[];
+  templateConfigured: boolean;
+  folderConfigured: boolean;
+  folderName: string;
+  sampleTextSet: boolean;
+  aiConfigured: boolean;
+  aiName: string;
+  items: LetterItem[];
+}
+
+/** The two signers of all letters of a program: those saved on it, else the configured defaults. */
+function resolveSigners(ctx: Ctx, program: ProgramRecord, users: Signer[]): { signers: Signer[]; saved: boolean } {
+  const pick = (id?: string): Signer | undefined => (id ? users.find((u) => same15(u.id, id)) : undefined);
+  const a = pick(program.letterSigner1), b = pick(program.letterSigner2);
+  if (a && b) return { signers: [a, b], saved: true };
+  return { signers: defaultSigners(users, [program.letterSigner1 ?? '', program.letterSigner2 ?? ''], ctx.config.invitationLetterSigners), saved: false };
+}
+
+function makeItem(visit: HostVisit, record: LetterRecord, vips: Addressee[], now: Date): LetterItem {
+  const addressee = proposedAddressee(vips, record.addresseeId) ?? null;
+  const confirmed = !!(record.addresseeCheckedAt && record.addresseeId && addressee && same15(record.addresseeId, addressee.id));
+  return {
+    visitId: visit.id, name: visit.name, organization: visit.organization, visitStart: visit.visitStart,
+    status: record.status, statusLabel: statusLabel(record.status), stepIndex: statusStepIndex(record.status),
+    documentUrl: record.documentUrl, addressees: vips, addressee,
+    concerns: concerns(addressee, vips.length, visit.accountId, now), confirmed, checkedAt: record.addresseeCheckedAt,
+  };
+}
+
+/** One visit with its program id (the handlers get only the visit id). */
+function loadVisit(ctx: Ctx, visitId: string): { visit: HostVisit; programId: string } {
+  const rows = ctx.sf.query(`SELECT Id, CampaignId FROM Opportunity WHERE Id = '${ctx.sf.esc(visitId)}' LIMIT 1`);
+  const programId = typeof rows[0]?.CampaignId === 'string' ? (rows[0].CampaignId as string) : '';
+  if (!rows[0]) throw new AppError('The host visit was not found in the database (it may have been deleted).');
+  if (!programId) throw new AppError('This host visit is not linked to a program.');
+  const visit = hostVisits(ctx.sf, programId, { extras: false }).find((v) => v.id === visitId);
+  if (!visit) throw new AppError('The host visit was not found in the database (it may have been deleted).');
+  return { visit, programId };
+}
+
+function itemFor(ctx: Ctx, visit: HostVisit): LetterItem {
+  const record = invitationLetters(ctx.sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
+  return makeItem(visit, record, letterAddressees(ctx.sf, [visit.id])[visit.id] ?? [], ctx.platform.now());
+}
+
+/** The VIP to act on: the one the page picked, else the proposal. */
+function chosenAddressee(vips: Addressee[], record: LetterRecord, contactId: string | undefined): Addressee | undefined {
+  if (contactId) {
+    const a = vips.find((v) => same15(v.id, contactId));
+    if (!a) throw new AppError('This contact is not a VIP linked to the visit.');
+    return a;
+  }
+  return proposedAddressee(vips, record.addresseeId);
+}
+
+function requireLetter(record: LetterRecord): void {
+  if (record.status === 'none' || record.documentUrl === '') throw new AppError('There is no letter for this visit yet. Create it first.');
+}
+
+export const hostApi: HandlerMap = {
+  // MARK: Host visits
+
+  listHostVisits: (ctx, args): HostVisitRow[] => {
+    const programId = sfId(args, 'programId');
+    return hostVisits(ctx.sf, programId).map((v) => ({ ...v, stageLabel: stageLabel(ctx.sf, v.stage), declined: isDeclined(ctx.sf, v) }));
+  },
+
+  /** Time and meeting address back to the host visit, so the database stays the truth. */
+  updateVisitTime: (ctx, args) => {
+    updateVisitTime(ctx.sf, sfId(args, 'visitId'), need(args, 'start'), need(args, 'end'), typeof args.location === 'string' ? args.location : '');
+    ctx.platform.log('host: visit time updated');
+    return { updated: true };
+  },
+
+  // MARK: Invitation letters: overview
+
+  letterOverview: (ctx, args): LetterOverview => {
+    const programId = sfId(args, 'programId');
+    const program = loadProgram(ctx.sf, programId);
+    const visits = hostVisits(ctx.sf, programId, { extras: false }).filter((v) => !isDeclined(ctx.sf, v));
+    const ids = visits.map((v) => v.id);
+    const records = invitationLetters(ctx.sf, ids);
+    const vips = letterAddressees(ctx.sf, ids);
+    const { signers, saved } = resolveSigners(ctx, program, letterSigners(ctx.sf));
+    const now = ctx.platform.now();
+    return {
+      programId, topic: program.topic, signers, signersSaved: saved,
+      missingFields: missingLetterFields(ctx.sf),
+      templateConfigured: ctx.config.invitationLetterTemplateId !== '',
+      folderConfigured: !!program.driveFolder,
+      folderName: DEFAULT_LETTER_FOLDER,
+      sampleTextSet: letterSampleText(ctx.platform).trim() !== '',
+      aiConfigured: ctx.ai.isConfigured, aiName: ctx.ai.name,
+      items: visits.map((v) => makeItem(v, records[v.id] ?? { status: 'none', documentUrl: '', signingId: '' }, vips[v.id] ?? [], now)),
+    };
+  },
+
+  /** Active users who can sign, and the signers of the program (or the defaults). */
+  listSigners: (ctx, args) => {
+    const programId = sfId(args, 'programId');
+    const users = letterSigners(ctx.sf);
+    const { signers, saved } = resolveSigners(ctx, loadProgram(ctx.sf, programId), users);
+    return { users, signers, saved };
+  },
+
+  // MARK: 1 Addressee check
+
+  /** Asks the AI whether the addressee still holds the office. From the AI's knowledge only: may be outdated. */
+  checkAddressee: (ctx, args) => {
+    const { visit } = loadVisit(ctx, sfId(args, 'visitId'));
+    const record = invitationLetters(ctx.sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
+    const a = chosenAddressee(letterAddressees(ctx.sf, [visit.id])[visit.id] ?? [], record, typeof args.contactId === 'string' ? args.contactId : undefined);
+    if (!a) throw new AppError('No VIP contact is linked to this visit.');
+    if (!ctx.ai.isConfigured) throw new AppError('No AI key is set up for the team (Settings, AI).');
+    const p = checkPrompt(a, visit.organization, ctx.platform.now());
+    const check = parseCheck(ctx.ai.generate({ system: p.system, prompt: p.prompt, json: true }));
+    if (!check) throw new AppError(`${ctx.ai.name} gave no usable answer. Check the person yourself.`);
+    return {
+      contactId: a.id, provider: ctx.ai.name,
+      status: check.status, isCurrent: check.isCurrent, explanation: check.explanation, currentHolder: check.currentHolder ?? '',
+      note: `${ctx.ai.name} answers from its own knowledge, which may be outdated. Check the person yourself before you confirm.`,
+    };
+  },
+
+  /** The user confirmed that the picked VIP currently holds the office: who and when are saved on the visit. */
+  confirmAddressee: (ctx, args) => {
+    const { visit } = loadVisit(ctx, sfId(args, 'visitId'));
+    const record = invitationLetters(ctx.sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
+    const a = chosenAddressee(letterAddressees(ctx.sf, [visit.id])[visit.id] ?? [], record, typeof args.contactId === 'string' ? args.contactId : undefined);
+    if (!a) throw new AppError('No VIP contact is linked to this visit: add the official as contact role with VIP ticked.');
+    updateLetter(ctx.sf, visit.id, { letterAddressee: a.id, letterAddresseeChecked: ctx.platform.now().toISOString() });
+    ctx.platform.log('host: letter addressee confirmed');
+    return itemFor(ctx, visit);
+  },
+
+  // MARK: 2 Signers and topic
+
+  saveLetterSigners: (ctx, args) => {
+    const programId = sfId(args, 'programId'), s1 = sfId(args, 'signer1Id'), s2 = sfId(args, 'signer2Id');
+    if (same15(s1, s2)) throw new AppError('Choose two different signers.');
+    setProgramLetterSigners(ctx.sf, programId, [s1, s2]);
+    const { signers, saved } = resolveSigners(ctx, loadProgram(ctx.sf, programId), letterSigners(ctx.sf));
+    return { signers, saved };
+  },
+
+  /** Role and sponsoring organization on the user record (used as default for all letters). */
+  saveSignerDetails: (ctx, args) => {
+    saveSignerDefaults(ctx.sf, sfId(args, 'userId'), typeof args.role === 'string' ? args.role : '', typeof args.organization === 'string' ? args.organization : '');
+    return { saved: true };
+  },
+
+  saveProgramTopic: (ctx, args) => {
+    const topic = setProgramTopic(ctx.sf, sfId(args, 'programId'), typeof args.topic === 'string' ? args.topic : '');
+    return { topic };
+  },
+
+  // MARK: 3 Create the Google Doc
+
+  /**
+   * Copies the template into '<tour folder>/Invitation letters' and fills it. Needs a confirmed addressee, the
+   * topic and two signers. Idempotent: when the visit already has a letter, that one is returned (unless `recreate`).
+   */
+  createLetter: (ctx, args) => {
+    const { visit, programId } = loadVisit(ctx, sfId(args, 'visitId'));
+    const sf = ctx.sf;
+    const missing = missingLetterFields(sf);
+    if (missing.length > 0) throw new AppError(`Deploy the invitation-letter fields in Salesforce first (missing: ${missing.join(', ')}).`);
+    const record = invitationLetters(sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
+    if (record.status !== 'none' && record.documentUrl !== '' && args.recreate !== true) {
+      return { created: false, documentUrl: record.documentUrl, unfilled: [] as string[], warning: '', item: itemFor(ctx, visit) };
+    }
+    const vips = letterAddressees(sf, [visit.id])[visit.id] ?? [];
+    const addressee = proposedAddressee(vips, record.addresseeId);
+    if (!addressee || !record.addresseeCheckedAt || !record.addresseeId || !same15(record.addresseeId, addressee.id)) {
+      throw new AppError('Confirm the addressee first: it must be the person currently in office.');
+    }
+    const templateId = googleId(ctx.config.invitationLetterTemplateId);
+    if (templateId === '') throw new AppError('No letter template is set up (Settings, Organisation: invitation letter template).');
+    const program = loadProgram(sf, programId);
+    const tourFolderId = googleId(program.driveFolder ?? '');
+    if (tourFolderId === '') throw new AppError('Create the tour folder in Drive first (Setup phase).');
+    if (program.topic.trim() === '') throw new AppError("Enter the program's topic first: every letter is written around it.");
+    const { signers, saved } = resolveSigners(ctx, program, letterSigners(sf));
+    if (signers.length !== 2 || same15(signers[0].id, signers[1].id)) throw new AppError("Choose the program's two signers (different people).");
+    if (!saved) setProgramLetterSigners(sf, programId, signers.map((s) => s.id));
+
+    const sample = letterSampleText(ctx.platform).trim();
+    const templateText = documentText(ctx.platform, templateId);
+    if (sample !== '' && !templateText.includes('{{body}}')) {
+      throw new AppError('The template has no {{body}} placeholder: add it where the letter text goes (or clear the sample text in Settings).');
+    }
+    const address = visit.accountId ? accountPostalAddress(sf, visit.accountId) : '';
+    const context = {
+      tourName: program.name, city: program.city, tourStart: program.start, tourEnd: program.end, visit, addressee,
+      address, signers, body: sample, date: ctx.platform.now(), topic: program.topic.trim(),
+    };
+    let warning = '';
+    if (sample !== '' && ctx.ai.isConfigured) {
+      try {
+        const notes = typeof args.notes === 'string' ? args.notes : '';
+        const p = bodyPrompt(sample, values(context), notes);
+        const body = parseBody(ctx.ai.generate({ system: p.system, prompt: p.prompt, json: true }));
+        if (body) context.body = body; else warning = `${ctx.ai.name} gave no usable text: the sample text is used; adjust it in Google Docs.`;
+      } catch {
+        warning = `${ctx.ai.name} could not adapt the text: the sample text is used; adjust it in Google Docs.`;
+      }
+    } else if (sample !== '') {
+      warning = 'No AI key is set up: the sample text is used as it is; adjust it in Google Docs.';
+    }
+    const name = documentName(program.name, visit.organization === '' ? visit.name : visit.organization);
+    const created = createLetterDocument(ctx.platform, {
+      templateId, templateText, tourFolderId, folderName: DEFAULT_LETTER_FOLDER, name, values: values(context),
+    });
+    updateLetter(sf, visit.id, { letterStatus: statusSalesforceValue('draft'), letterDocument: Drive.docUrl(created.id), letterSigningId: null });
+    ctx.platform.log('host: invitation letter created');
+    return { created: true, documentUrl: Drive.docUrl(created.id), unfilled: created.unfilled, warning, item: itemFor(ctx, visit) };
+  },
+
+  // MARK: 4 Review and accept
+
+  /** draft / inReview / accepted. Sending for signature is not here: it stays in the desktop app. */
+  setLetterStatus: (ctx, args) => {
+    const { visit } = loadVisit(ctx, sfId(args, 'visitId'));
+    const target = need(args, 'status') as LetterStatus;
+    if (!['draft', 'inReview', 'accepted'].includes(target)) throw new AppError('This status is set in the desktop app.');
+    const record = invitationLetters(ctx.sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
+    requireLetter(record);
+    if (record.status === 'signed') throw new AppError('The letter is already signed.');
+    if (target === 'accepted' && record.status === 'sentForSignature') throw new AppError('The letter is already out for signature.');
+    updateLetter(ctx.sf, visit.id, target === 'draft'
+      ? { letterStatus: statusSalesforceValue('draft'), letterSigningId: null }
+      : { letterStatus: statusSalesforceValue(target) });
+    return itemFor(ctx, visit);
+  },
+
+  /** Open review comments of the letter's Doc (shown before accepting). */
+  letterComments: (ctx, args) => {
+    const { visit } = loadVisit(ctx, sfId(args, 'visitId'));
+    const record = invitationLetters(ctx.sf, [visit.id])[visit.id];
+    if (!record) throw new AppError('There is no letter for this visit yet.');
+    requireLetter(record);
+    return { comments: openComments(ctx.platform, googleId(record.documentUrl)) };
+  },
+
+  /** After the signed letter went out: the visit's stage becomes "letter sent". */
+  markLetterSent: (ctx, args) => {
+    const { visit } = loadVisit(ctx, sfId(args, 'visitId'));
+    const record = invitationLetters(ctx.sf, [visit.id])[visit.id];
+    if (record?.status !== 'signed') throw new AppError('Mark the letter as sent once it is signed.');
+    setStage(ctx.sf, visit.id, ctx.sf.mapping.get('hostVisit.stageLetterSent'));
+    return { stage: ctx.sf.mapping.get('hostVisit.stageLetterSent') };
+  },
+};
