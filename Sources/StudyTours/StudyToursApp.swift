@@ -45,6 +45,14 @@ struct StudyToursApp: App {
                 #endif
                 .preferredColorScheme(.dark)
                 .readableText()
+                // fulbright-tours://open?screen=…&program=… (from the Google Apps Script web app): show a screen / program
+                .onOpenURL { url in
+                    guard let link = DeepLink.parse(url) else { return }
+                    state.open(link)
+                    #if os(macOS)
+                    NSApp.activate(ignoringOtherApps: true)
+                    #endif
+                }
                 .onAppear {
                     #if os(macOS)
                     NSApp.activate(ignoringOtherApps: true)
@@ -57,6 +65,8 @@ struct StudyToursApp: App {
                 }
         }
         #if os(macOS)
+        // a link reuses the open window instead of opening a second one
+        .handlesExternalEvents(matching: ["*"])
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(after: .newItem) {

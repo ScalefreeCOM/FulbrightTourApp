@@ -228,15 +228,7 @@ final class RemoteControl {
                                            "loadFeedback", "draftReport", "draftInternalReport", "fillFeedbackForm",
                                            "createThankYouCampaign", "createSurveyCampaign"]
 
-    static func screen(_ s: String?) -> SidebarItem? {
-        switch s {
-        case "overview": return .overview
-        case "agenda": return .agenda
-        case "inbox": return .inbox
-        case let s? where s.hasPrefix("phase"): return Int(s.dropFirst(5)).flatMap(PhaseID.init(rawValue:)).map { .phase($0) }
-        default: return nil
-        }
-    }
+    static func screen(_ s: String?) -> SidebarItem? { SidebarItem(screenName: s) }
 
     static func screenName(_ i: SidebarItem?) -> String {
         switch i ?? .overview {
