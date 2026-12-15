@@ -17,12 +17,14 @@ using the Mac app.
 - **Domain users** use the web app, deployed as "execute as user accessing the web app" and restricted to the
   Google domain. Everyone else uses the Mac app.
 - **Out of scope** (stay Mac-only): the hosts' Excel (XLSX) registration forms, the WhatsApp integration itself
-  (reading WhatsApp's local database), the web remote control and the iPad app.
+  (reading WhatsApp's local database), **all LinkedIn support** (posts, pictures, captions from posts), the web
+  remote control and the iPad app.
 - **Report photos arrive through Drive, prepared by the Mac app.** The Mac app stores the WhatsApp photos
-  (`<program> – WhatsApp photos`) and the LinkedIn pictures (`<program> – LinkedIn photos`) in the tour's Drive
-  folder, as it does today, and **also creates a reduced preview of every one of them** (see
-  [Photos for the reports](#photos-for-the-reports)). The Apps Script version only reads these folders. It has no
-  WhatsApp or LinkedIn code for photos, no image resizing, and the AI selects from the previews later.
+  (`<program> – WhatsApp photos`) in the tour's Drive folder, as it does today, and **also creates a reduced preview
+  of every one of them** (see [Photos for the reports](#photos-for-the-reports)). The Apps Script version only reads
+  that folder. It has no WhatsApp code, no image resizing, and the AI selects from the previews later. The web app
+  does not use LinkedIn at all: the `<program> – LinkedIn photos` folder is ignored, and reports made in the web app
+  use WhatsApp photos only. (Reports made in the Mac app still prefer LinkedIn pictures.)
 
 ## What carries over and what does not
 
@@ -77,22 +79,17 @@ selects later.
 
 **What the Mac app does (new work in the Swift app):**
 
-1. **Keeps the photo folders in Drive** (already the case): `<program> – WhatsApp photos` (synced every 15 minutes
-   while the app runs) and `<program> – LinkedIn photos` (filled whenever the tour's posts are loaded, from the local
-   picture cache). The LinkedIn folder fill should also run on the app's existing hourly/daily cache update, so the
-   folder does not depend on someone clicking *Load posts*.
+1. **Keeps the WhatsApp photo folder in Drive** (already the case): `<program> – WhatsApp photos`, synced every 15
+   minutes while the app runs.
 2. **Creates a preview for every photo, as soon as it is stored.** A JPEG, longest side 768 px (same as today), in a
-   sub-folder `previews` of each photo folder, with the **same file name as the original**. Created once per photo
+   sub-folder `previews` of the photo folder, with the **same file name as the original**. Created once per photo
    (matched by name); a missing preview is created on the next sync, so older tours are filled in too.
-3. **Stores the context of each LinkedIn picture with it.** The AI gets each LinkedIn picture together with the text
-   of its post today. Because the web app has no access to the local cache, the Mac app writes the post text and the
-   post link into the file's Drive `description` (or `appProperties`) on the preview, so the web app finds them next
-   to the picture. Without this, LinkedIn pictures lose their captions' source.
+   LinkedIn pictures are not touched by this change.
 
 **What the web app does:**
 
-1. Lists the `previews` sub-folders (LinkedIn first, then WhatsApp), reads the date from the file name
-   (`yyyy-MM-dd HH.mm.ss …`, as `ReportPhotos.date(fromName:)` does) and, for LinkedIn, the post text.
+1. Lists the `previews` sub-folder of the WhatsApp photos and reads the date from the file name
+   (`yyyy-MM-dd HH.mm.ss …`, as `ReportPhotos.date(fromName:)` does).
 2. Chooses the candidates and sends their previews to the AI in one request. Creating previews for *all* photos does
    not remove the need for a cap on the **request**: keep the Mac app's selection (up to 24, preferably tour days,
    spread over time) as the default and make the number configurable, because request size and the 6-minute limit
@@ -100,8 +97,8 @@ selects later.
 3. Takes the AI's choice (3 to 5 photos with captions), fetches **only those originals** by the preview's file name
    from the parent folder, and inserts them into the report Doc.
 
-**Shared contract** (covered by the shared fixtures): folder names, the `previews` sub-folder, same-name rule,
-file-name timestamp, the LinkedIn tag in the name (` LinkedIn [<tag>]`), and where the post text is stored.
+**Shared contract** (covered by the shared fixtures): the folder name, the `previews` sub-folder, the same-name
+rule and the file-name timestamp.
 
 **Edge cases:** no `previews` folder yet means the report is created without photos, and the status line says so; a
 preview without its original is skipped; the report card shows the arrival time of the newest photo so the team sees
@@ -112,14 +109,15 @@ a stale sync.
 The "Do this step in the desktop app" note carries an **Open desktop app** link that opens the Mac app on the matching
 screen and program.
 
-**Today the Mac app has no way to be opened from a link.** I found no URL scheme in the repository (no
-`CFBundleURLTypes`, no `onOpenURL`). The link therefore needs a small change in the Mac app first:
+**Status:** `main` has no way to be opened from a link (no `CFBundleURLTypes`, no `onOpenURL`). The change below is
+implemented on the branch `feature/url-scheme` (not merged yet; the iPad part is untested because XcodeGen is not
+installed on the development machine):
 
 - Register the custom URL scheme `fulbright-tours://` (decided) in the Mac app's `Info.plist` (written by
   `scripts/build-app.sh`) **and in the iPad app** (`iPad/project.yml`, under the target's Info `CFBundleURLTypes`).
   Both apps share the SwiftUI code, so one `.onOpenURL` handler serves both.
 - Handle it in `StudyToursApp.swift` with `.onOpenURL`, for example
-  `fulbright-tours://open?screen=hostVisits&program=<Salesforce id>`.
+  `fulbright-tours://open?screen=phase4&program=<Salesforce id>`.
 - Reuse what exists: the web remote control's `showOnMac` action already maps a screen name to a sidebar item
   (`RemoteControl.screen(_:)`) and brings the app to the front. The URL handler should call the same code, so both
   entry points stay consistent. It selects a screen and, if given, a program; it never starts work or sends data.
@@ -184,8 +182,8 @@ project dependency.
 **Phase 0: Decisions and setup**
 - Changes needed in the Mac app first (small, separate tasks in the Swift code):
   1. The URL scheme for the **Open desktop app** link.
-  2. Previews for all report photos in a `previews` sub-folder, and the LinkedIn post text stored with each LinkedIn
-     picture (see [Photos for the reports](#photos-for-the-reports)).
+  2. Previews for all WhatsApp report photos in a `previews` sub-folder (see
+     [Photos for the reports](#photos-for-the-reports)).
 - Create the standalone script, the Google Cloud project (needed for the Chat advanced service) and the new
   Salesforce External Client App callback.
 - Test the Salesforce sign-in against a sandbox before building anything else.
@@ -210,8 +208,8 @@ project dependency.
 **Phase 4: Remaining workflow**
 - Agenda slides and calendar sync.
 - Feedback form creation, and the two report drafts (publication and internal), including photos, as described in
-  [Photos for the reports](#photos-for-the-reports): read the previews the Mac app prepared (LinkedIn first, then
-  WhatsApp), let the AI pick 3 to 5 with captions (same rules as the Mac app; port the prompt and rules from
+  [Photos for the reports](#photos-for-the-reports): read the previews the Mac app prepared (WhatsApp photos
+  only), let the AI pick 3 to 5 with captions (same rules as the Mac app; port the prompt and rules from
   `ReportPhotos.swift` / `ReportDocument.swift`), and insert the chosen originals into the *Impressions from the
   tour* section. Without previews, the reports are created without photos.
 - Inbox scan as a time-driven trigger with a resumable cursor.
@@ -219,10 +217,10 @@ project dependency.
   link to the matching screen.
 
 **Phase 5: Optional**
-- Bill assistant (non-streaming), team chat (Chat advanced service), Stripe and PandaDoc, and LinkedIn post features
-  beyond the report pictures (they would need a port of the LinkedIn client; the local picture cache stays Mac-only).
-- Not included: the WhatsApp and LinkedIn integrations themselves (Mac-only). Their photos reach the web app through
-  Drive (see [Photos for the reports](#photos-for-the-reports)).
+- Bill assistant (non-streaming), team chat (Chat advanced service), Stripe and PandaDoc.
+- Not included: the WhatsApp integration (Mac-only; its photos reach the web app through Drive, see
+  [Photos for the reports](#photos-for-the-reports)) and **LinkedIn** (no LinkedIn client, posts, pictures or
+  captions in the web app).
 
 **Phase 6: Hardening and rollout**
 - Test a realistic program of about 70 members against quotas and timeouts.
