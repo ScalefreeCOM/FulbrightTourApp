@@ -170,7 +170,7 @@ text (`invitationLetterSampleText`), plus secrets and the field mapping.
 | Org config (IDs, URLs, lists) | **Script Properties**, one JSON string under a single key, e.g. `config` | Shared by all members; not exposed to web app users. |
 | Long text (letter sample text) | **Hidden `Config` sheet**, or a Google Doc referenced by ID | A Script Property value is capped at 9 KB (500 KB for all properties). |
 | Field mapping | **Bundled in the code**, built from `salesforce-mapping.default.json`; optional override in Script Properties | Versioned with the code; the field check compares against it. |
-| Shared secrets (AI keys, Google client secret) | **Script Properties**, separate keys | Replaces the team key file. |
+| Secrets (Claude/Gemini/Stripe/PandaDoc keys, Salesforce tokens) | **User Properties**, per person | Private to the person's Google account; no organisation-wide keys. Replaces the team key file. |
 | Per-user state (Salesforce tokens, chosen program, personal overrides) | **User Properties** | Isolated per Google account, like the per-member Keychain items today. |
 
 **Lookup order:** User Properties override, then Script Properties, then defaults bundled in the code.
@@ -256,5 +256,5 @@ quality, attendance list, and the passport-data deletion. Phase 4 items follow a
 ## Open questions
 
 - Who owns and deploys the Apps Script project (a shared Google account or an individual)?
-- Are Script Properties acceptable for the shared AI keys, or is Secret Manager required?
+- Decided: keys are personal (User Properties), not shared. Secret Manager only if an audit trail or rotation is needed later.
 - Which Phase 4 and 5 items are wanted in the first release?

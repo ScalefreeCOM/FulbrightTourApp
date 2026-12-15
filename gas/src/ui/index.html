@@ -9,6 +9,16 @@
 </head>
 <body>
 <div id="app"><p class="muted" style="padding:2rem">Loading…</p></div>
+<script>
+/* Safety net that runs before the app: shows why the app did not start instead of "Loading…" forever. */
+(function () {
+  var shown = false;
+  function show(t) { shown = true; var a = document.getElementById('app'); if (a && a.firstChild && a.firstChild.className === 'muted') a.firstChild.textContent = t; }
+  window.addEventListener('error', function (e) { show('The page failed to start: ' + e.message + ' (' + String(e.filename || '').slice(-40) + ':' + e.lineno + ')'); });
+  window.__appStarted = false;
+  setTimeout(function () { if (!window.__appStarted && !shown) show('The page script did not start (no error was reported). Reload; if this stays, tell the administrators.'); }, 4000);
+})();
+</script>
 <script>/*JS*/</script>
 </body>
 </html>

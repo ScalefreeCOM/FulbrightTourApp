@@ -41,12 +41,15 @@ who gets in (`src/server/access.ts`):
 5. **First administrator:** in the Apps Script editor run `installFirstAdmin` once (or set the Script Property
    `admins` to a comma-separated list of emails).
 6. **Organisation settings:** open the web app → Settings. Enter the values from the desktop app's
-   `config/studytours.config.json` (Salesforce URL and consumer key, Drive folder, templates) and the shared AI keys.
-   Short values are stored as one JSON Script Property (`config`); keys as separate properties; the letter sample
-   text in `config.letterSampleText`.
-7. **Each member:** open the web app → Settings → *Connect Salesforce* (their own Salesforce user).
+   `config/studytours.config.json` (Salesforce URL and consumer key, Drive folder, templates). These organisation
+   settings are stored as one JSON Script Property (`config`), the letter sample text in `config.letterSampleText`.
+7. **Each member:** open the web app → Settings → *Connect Salesforce* (their own Salesforce user), and add their own
+   API keys under *My API keys* (Gemini or Claude for the AI features; Stripe and PandaDoc only for Bill's tools).
 
-Script Properties can be read by everyone who can edit the script: keep the editor list short.
+**Secrets are personal.** Salesforce tokens and API keys live in the person's own *User Properties*, which only that
+Google account's requests can read (`src/core/keys.ts`). There are no organisation-wide API keys, and a key placed in a
+Script Property is ignored. Script Properties hold only the organisation settings above (not secrets as such, but still
+readable by everyone who can edit the script: keep the editor list short). Keys are write-only in the page.
 
 ## Limits worth knowing
 

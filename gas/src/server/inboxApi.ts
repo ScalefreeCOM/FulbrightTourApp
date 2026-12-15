@@ -213,7 +213,7 @@ export interface CreatedDraft { draftId: string; messageId: string; gmailUrl: st
 /** Asks the AI for a reply and stores it as a Gmail draft in the mail's thread. Never sends. */
 export function createReplyDraft(sc: ScanCtx, m: MailMessage, identity: SenderIdentity): CreatedDraft {
   const ctx = sc.ctx;
-  if (!ctx.ai.isConfigured) throw new AppError(`No ${ctx.ai.name} API key is set up for the team (Settings → AI).`);
+  if (!ctx.ai.isConfigured) throw new AppError(`No ${ctx.ai.name} API key is set up for you (Settings → My API keys).`);
   const first = signOffName(sc.userName());
   const full = signOffFullName(sc.userName());
   const p = replyPrompt(m, {

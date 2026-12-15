@@ -78,7 +78,7 @@ function reportCard(info: Info): HTMLElement {
   const int = h('button', { disabled: blocked || !info.hasForm }, 'Draft internal report') as HTMLButtonElement;
   int.addEventListener('click', () => void act(int, () => api<ReportResult>('draftInternalReport', { programId: state.programId }), (r) => { show(r); return 'Internal report created'; }));
   card.appendChild(h('div', { class: 'row' }, ext, int));
-  if (!info.aiConfigured) card.appendChild(notice(`No ${info.aiName} API key is set up (Settings → AI).`, 'warn'));
+  if (!info.aiConfigured) card.appendChild(notice(`No ${info.aiName} API key of yours is set up (Settings → My API keys).`, 'warn'));
   else if (!info.hasFolder) card.appendChild(notice('Create the tour folder first (Setup phase).', 'warn'));
   if (!info.hasForm) card.appendChild(h('p', { class: 'small muted' }, 'No feedback form for this tour: the report for publication is written without feedback and quotes; the internal report needs the form.'));
   const links = h('p', { class: 'small' });

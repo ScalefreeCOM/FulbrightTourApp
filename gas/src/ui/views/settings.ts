@@ -73,16 +73,17 @@ function configCard(data: SettingsData): HTMLElement {
     h('div', { class: 'row' }, save));
 }
 
-function secretsCard(): HTMLElement {
-  const card = h('div', { class: 'card' }, h('h2', null, 'Shared API keys'),
-    h('p', { class: 'small muted' }, 'Write-only: saved keys are never shown again. Leave a field empty to keep the key; type a single "-" to remove it.'));
+/** The person's own API keys. They are kept in this person's own account storage and are used only for their requests. */
+function myKeysCard(have: Record<string, boolean>): HTMLElement {
+  const card = h('div', { class: 'card' }, h('h2', null, 'My API keys'),
+    h('p', { class: 'small muted' }, 'Your own keys, kept in your own Google account and used only for your requests. Nobody else, including administrators, can read them, and they are never shown again after saving. Leave a field empty to keep the key; type a single "-" to remove it.'));
   for (const [name, label] of [['gemini', 'Gemini API key'], ['claude', 'Claude API key'], ['stripe', 'Stripe API key (optional)'], ['pandadoc', 'PandaDoc API key (optional)']] as const) {
-    const input = h('input', { type: 'password', autocomplete: 'off', placeholder: 'not changed' });
+    const input = h('input', { type: 'password', autocomplete: 'off', placeholder: have[name] ? 'saved (not shown)' : 'not set' });
     const b = h('button', null, 'Save') as HTMLButtonElement;
     b.addEventListener('click', () => {
       const v = input.value.trim();
       if (v === '') { toast('Nothing to save.'); return; }
-      void act(b, () => api('saveSecret', { name, value: v === '-' ? '' : v }), () => { input.value = ''; return v === '-' ? 'Key removed.' : 'Key saved.'; });
+      void act(b, () => api('saveMyKey', { name, value: v === '-' ? '' : v }), () => { input.value = ''; input.placeholder = v === '-' ? 'not set' : 'saved (not shown)'; return v === '-' ? 'Key removed.' : 'Key saved.'; });
     });
     card.appendChild(h('div', { class: 'row' }, field(label, input), b));
   }
@@ -106,14 +107,14 @@ registerView({
     state.salesforceConnected = s.salesforce.connected;
     root.appendChild(connectionCard(s.salesforce.redirectURI));
     root.appendChild(h('div', { class: 'card' }, h('h2', null, 'AI'), h('p', null,
-      s.ai.configured ? `${s.ai.name} is ready.` : `No API key for ${s.ai.name} yet.${state.isAdmin ? '' : ' An administrator can add it.'}`)));
+      s.ai.configured ? `${s.ai.name} is ready.` : `You have no API key for ${s.ai.name} yet. Add your own below.`)));
+    root.appendChild(myKeysCard(s.secrets ?? {}));
     if (!state.isAdmin) {
-      root.appendChild(notice('Organisation settings, shared keys and the field mapping are managed by administrators.'));
+      root.appendChild(notice('The organisation settings and the field mapping are managed by administrators.'));
       return;
     }
     const data = await api<SettingsData>('getSettings');
     root.appendChild(configCard(data));
-    root.appendChild(secretsCard());
     root.appendChild(mappingCard(data));
   },
 });

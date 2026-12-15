@@ -75,7 +75,7 @@ export const assistantApi: HandlerMap = {
     const conversationId = need(args, 'conversationId').slice(0, 64);
     const decisions = decisionsOf(args?.approvals);
     const readOnly = args?.readOnly !== false;
-    if (!ctx.ai.isConfigured) throw new AppError(`No ${ctx.ai.name} API key is set up for the team (Settings → AI).`);
+    if (!ctx.ai.isConfigured) throw new AppError(`No ${ctx.ai.name} API key is set up for you (Settings → My API keys).`);
 
     const scope = scopeOf(ctx, args?.programId);
     const registry = buildRegistry(ctx);

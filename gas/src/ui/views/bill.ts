@@ -158,7 +158,7 @@ registerView({
       h('div', { class: 'small muted' }, 'The conversation stays on this page only; closing it erases it. Prompts and answers are recorded as activities on the selected program, as in the desktop app.'));
 
     root.appendChild(header);
-    if (!status.aiConfigured) root.appendChild(notice(`No ${status.provider} API key is set up yet. An administrator can add it under Settings → Shared API keys.`, 'warn'));
+    if (!status.aiConfigured) root.appendChild(notice(`No ${status.provider} API key is set up yet. Add your own under Settings → My API keys.`, 'warn'));
     root.appendChild(h('div', { class: 'card' }, transcript, approvals, note));
     root.appendChild(h('div', { class: 'card' }, input, h('div', { class: 'row' }, sendBtn, h('span', { class: 'small muted' }, 'Ctrl+Enter sends'))));
     paint();

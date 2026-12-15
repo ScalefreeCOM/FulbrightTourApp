@@ -15,7 +15,7 @@ export const ACCESS_PROP = 'access.verifiedEmail';
 /** Answer without verification: the page needs these to show the sign-in screen. */
 export const OPEN_HANDLERS: readonly string[] = ['getState', 'salesforceConnectUrl', 'salesforceDisconnect'];
 /** Administrators (Script Property "admins") may also set the app up before they can sign in to Salesforce. */
-export const ADMIN_HANDLERS: readonly string[] = ['getSettings', 'saveSettings', 'saveMappingOverride', 'saveSecret'];
+export const ADMIN_HANDLERS: readonly string[] = ['getSettings', 'saveSettings', 'saveMappingOverride'];
 
 const NOT_ALLOWED = 'You do not have access. Connect Salesforce with the user whose email address is the same as your Google account.';
 

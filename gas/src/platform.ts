@@ -32,7 +32,7 @@ export interface Platform {
   httpBase64(req: HttpRequest): { status: number; base64: string; headers: Record<string, string> };
   /** Per Google account (Salesforce tokens, personal choices). Never holds member data. */
   userProps: KeyValueStore;
-  /** Shared by the team (organisation config, shared API keys). Readable by script editors only. */
+  /** Shared by the team (organisation config such as the Salesforce consumer key). Readable by script editors only. API keys are NOT kept here: they are personal (core/keys.ts). */
   scriptProps: KeyValueStore;
   /** OAuth token of the signed-in Google user for the scopes in appsscript.json (Drive/Gmail/Chat REST). */
   googleToken(): string;

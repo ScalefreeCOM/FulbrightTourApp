@@ -2,6 +2,8 @@ import { PROP, configProblems, loadConfig, saveConfig, saveLetterSampleText, let
 import { AppError } from '../platform';
 import { need } from './registry';
 import { isVerified } from './access';
+import { KEY_NAMES, MAX_KEY_CHARS, USER_KEY_PROP } from '../core/keys';
+import type { KeyName } from '../core/keys';
 import type { HandlerMap } from './registry';
 import { Mapping } from '../core/mapping';
 
@@ -68,14 +70,13 @@ export const coreApi: HandlerMap = {
     return { saved: true };
   },
 
-  /** Shared API keys. Write-only: the value is never sent back. */
-  saveSecret: (ctx, args) => {
-    requireAdmin(ctx.isAdmin);
-    const name = need(args, 'name');
-    const prop = SECRETS[name];
-    if (!prop) throw new AppError('Unknown secret.');
+  /** The person's own API key, kept in their own User Properties and used only by them. Write-only; an empty value removes it. */
+  saveMyKey: (ctx, args) => {
+    const name = need(args, 'name') as KeyName;
+    if (!KEY_NAMES.includes(name)) throw new AppError('Unknown key.');
     const value = typeof args.value === 'string' ? args.value.trim() : '';
-    if (value === '') ctx.platform.scriptProps.remove(prop); else ctx.platform.scriptProps.set(prop, value);
+    if (value.length > MAX_KEY_CHARS) throw new AppError('That does not look like an API key (too long).');
+    if (value === '') ctx.platform.userProps.remove(USER_KEY_PROP[name]); else ctx.platform.userProps.set(USER_KEY_PROP[name], value);
     return { name, set: value !== '' };
   },
 };

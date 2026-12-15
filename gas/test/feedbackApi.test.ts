@@ -50,7 +50,7 @@ function setup(o: Opts = {}) {
     reportTemplateId: o.reportTemplate === false ? '' : REPORT_TEMPLATE,
   }));
   p.scriptProps.set('timeZone', 'UTC');
-  if (o.ai !== false) p.scriptProps.set(PROP.geminiKey, 'TEST-KEY');
+  if (o.ai !== false) p.userProps.set('key.gemini', 'TEST-KEY');
   const campaign: Record<string, any> = {
     Id: PROGRAM, Name: 'Berlin 2027', StartDate: '2027-05-10', EndDate: '2027-05-14', Study_Tour_City__c: 'Berlin',
     Drive_Folder__c: `https://drive.google.com/drive/folders/${FOLDER}`,

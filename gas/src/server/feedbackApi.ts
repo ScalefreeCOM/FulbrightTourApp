@@ -163,7 +163,7 @@ function draftReportFor(ctx: Ctx, programId: string, internal: boolean): unknown
   const folder = programFolder(t.program);
   const formId = formIdOf(t.program);
   if (internal && formId === '') throw new AppError("The internal report needs the tour's feedback form.");
-  if (!ctx.ai.isConfigured) throw new AppError(`No ${ctx.ai.name} API key is set up for the team (Settings → AI).`);
+  if (!ctx.ai.isConfigured) throw new AppError(`No ${ctx.ai.name} API key is set up for you (Settings → My API keys).`);
   const summary = formId === '' ? undefined : loadSummary(ctx, programId, formId).summary;
   if (internal && (!summary || summary.responseCount === 0)) throw new AppError('The feedback form has no responses yet.');
   // facts: only visits that are Closed Won in the database (loaded fresh above)

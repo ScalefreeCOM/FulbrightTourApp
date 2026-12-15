@@ -4,6 +4,7 @@ import type { AppConfig } from '../core/config';
 import type { Mapping } from '../core/mapping';
 import { SalesforceClient } from '../services/salesforce';
 import { createAi } from '../services/ai';
+import { withPersonalKeys } from '../core/keys';
 import type { AiClient } from '../services/ai';
 
 /**
@@ -11,6 +12,7 @@ import type { AiClient } from '../services/ai';
  * worth waiting for) and member data is never stored here or logged.
  */
 export interface Ctx {
+  /** Keys are read from the person's own User Properties (see core/keys.ts); everything else is the plain platform. */
   platform: Platform;
   config: AppConfig;
   mapping: Mapping;
@@ -29,7 +31,8 @@ export function adminEmails(p: Platform): string[] {
   return (p.scriptProps.get('admins') ?? '').split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
 }
 
-export function createCtx(platform: Platform): Ctx {
+export function createCtx(rawPlatform: Platform): Ctx {
+  const platform = withPersonalKeys(rawPlatform);
   const config = loadConfig(platform);
   const mapping = loadMapping(platform);
   const userEmail = platform.userEmail();

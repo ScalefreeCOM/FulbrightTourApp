@@ -169,7 +169,7 @@ export const hostApi: HandlerMap = {
     const record = invitationLetters(ctx.sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
     const a = chosenAddressee(letterAddressees(ctx.sf, [visit.id])[visit.id] ?? [], record, typeof args.contactId === 'string' ? args.contactId : undefined);
     if (!a) throw new AppError('No VIP contact is linked to this visit.');
-    if (!ctx.ai.isConfigured) throw new AppError('No AI key is set up for the team (Settings, AI).');
+    if (!ctx.ai.isConfigured) throw new AppError('No AI key of yours is set up (Settings → My API keys).');
     const p = checkPrompt(a, visit.organization, ctx.platform.now());
     const check = parseCheck(ctx.ai.generate({ system: p.system, prompt: p.prompt, json: true }));
     if (!check) throw new AppError(`${ctx.ai.name} gave no usable answer. Check the person yourself.`);

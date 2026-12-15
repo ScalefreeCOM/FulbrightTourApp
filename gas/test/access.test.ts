@@ -72,7 +72,7 @@ describe('access', () => {
   it('administrators may configure the app before they can sign in, but nothing else', () => {
     const { ctx } = setup('admin@example.com');
     expect(() => checkAccess(ctx, 'saveSettings')).not.toThrow();
-    expect(() => checkAccess(ctx, 'saveSecret')).not.toThrow();
+    expect(() => checkAccess(ctx, 'saveMappingOverride')).not.toThrow();
     expect(() => checkAccess(ctx, 'loadMembers')).toThrow(/do not have access/);
   });
 
@@ -84,7 +84,7 @@ describe('access', () => {
   it('getState tells a stranger nothing about the setup', () => {
     const { p, ctx } = setup('stranger@example.com');
     p.userProps.remove(SF_PROP.refresh); p.userProps.remove(SF_PROP.instance);
-    p.scriptProps.set(PROP.geminiKey, 'SECRET-VALUE');
+    p.userProps.set('key.gemini', 'SECRET-VALUE');
     const s = coreApi.getState(ctx, {}) as any;
     expect(s.authorized).toBe(false);
     expect(JSON.stringify(s)).not.toContain('example.my.salesforce.com');
