@@ -9,7 +9,7 @@ struct InvitationLettersCard: View {
         let visits = state.hostVisits.filter { !$0.isDeclined }
         Card(title: "Invitation letters") {
             HStack(alignment: .top) {
-                Text("For each visit: check the VIP who receives the letter (currently in office?), create the letter from the template in the tour folder → “\(state.settings.letters.effectiveFolderName)”, review it in Google Docs, accept it, and send it via PandaDoc to the two signers. The signed PDF is saved next to the Doc and attached to the visit.")
+                Text("For each visit: check the official who receives the letter (currently in office?), create the letter from the template in the tour folder → “\(state.settings.letters.effectiveFolderName)”, review it in Google Docs, accept it, and send it via PandaDoc to the two signers. The signed PDF is saved next to the Doc and attached to the visit.")
                     .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Reload") { state.loadLetters(force: true) }
@@ -97,8 +97,8 @@ struct InvitationLetterRow: View {
         let vips = state.letters.addressees[visit.id] ?? []
         let a = state.letters.addressee(for: visit.id)
         let confirmed = state.letters.addresseeConfirmed(visit.id)
-        let concerns = InvitationLetter.concerns(for: a, vipCount: vips.count, visitAccountId: visit.accountId)
-        Text("1 · Addressee (VIP of the visit)").font(.subheadline.bold())
+        let concerns = InvitationLetter.concerns(for: a, officialCount: vips.count, visitAccountId: visit.accountId)
+        Text("1 · Addressee (official of the visit)").font(.subheadline.bold())
         if vips.count > 1 {
             Picker("Addressee", selection: Binding(get: { a?.id ?? "" }, set: { state.letters.chosenAddressee[visit.id] = $0 })) {
                 ForEach(vips) { v in Text(v.title.isEmpty ? v.name : "\(v.name) — \(v.title)").tag(v.id) }
