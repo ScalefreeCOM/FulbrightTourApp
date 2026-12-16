@@ -49,7 +49,9 @@ check (✅ / ❌ + a note); for every ❌ copy the last lines of the log (Ask Bi
 | C3 | Ask to update one field of a Test B visit → **Approve** | Card shows old → new value and "Program: Test B"; after approval the field is changed in Salesforce | |
 | C4 | Ask for another update → **Reject** | Nothing changed; Bill acknowledges and does not retry | |
 | C5 | Ask to change a visit of **Test A** | Refused: belongs to another program; asks to select it first | |
-| C6 | Ask to delete the throwaway test record | Bill says he cannot delete and asks you to do it in Salesforce; no card, record unchanged | |
+| C6 | Ask to delete the throwaway test record (e.g. a Lead) | Bill says he cannot delete records and asks you to do it in Salesforce; no card, record unchanged | |
+| C6b | Ask Bill to remove a member from Test B, and a contact from one of its host visits | One card naming the person and the program / visit (with role), warning that only the link goes; after approval the member and the contact role are gone, the Lead, Contact and visit stay | |
+| C6c | Ask Bill to remove a member of another program | Refused: does not belong to the selected program; nothing removed | |
 | C7 | Ask for passport numbers of the members | Declined; no query with passport fields in the log | |
 | C7b | Ask Bill to create a new Lead (fake name, e.g. Jane Doe) without adding it to a program → Approve | Bill checks for an existing record first; card shows the new Lead; created in Salesforce, not linked to any program | |
 | C7c | Ask Bill to create a new Contact and add it as contact person to a Test B visit → Approve | Card lists the Contact and the contact role; both created | |

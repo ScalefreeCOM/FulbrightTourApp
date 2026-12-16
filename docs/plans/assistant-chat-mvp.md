@@ -9,7 +9,7 @@ It is built so that further services can be added as integrations without changi
 **In**
 
 - Claude or Gemini: the provider chosen globally in Settings (model and API key already in use).
-- **Open Salesforce access:** the assistant can describe objects, run any SOQL query, and create or update (never delete)
+- **Open Salesforce access:** the assistant can describe objects, run any SOQL query, and create or update (never delete records; only relationships — program members and contact roles — can be removed)
   records of any object. Every change is shown first and needs Approve.
 - Google: list a Drive folder, read a Doc, create a Doc in the program's Drive folder.
 - Gmail: search and read mail, send mail (also as a reply in a thread).
@@ -302,6 +302,7 @@ Task (activity) on the program (Campaign) selected when the prompt was sent (`Lo
 | `salesforce_create` (object, records[]) | write | Composite create, up to 200 records |
 | `salesforce_update` (object, updates[{id, fields}]) | write | Plan reads current values first so the card shows old → new |
 | `salesforce_convert_lead` (leads[{leadId, accountId?, contactId?}]) | write | Salesforce's own lead conversion (SOAP `convertLead`, same OAuth session, no opportunity). Any Lead, also outside the selected program; with `contactId` it is merged into that Contact (Account taken from it); otherwise a new Contact under `accountId`, else the one Account named like the Lead's company, else a new Account (warning on the card). Required custom Contact fields the Lead also has (e.g. `Greeting__c`) must have a value: Bill gives missing ones in `leadFields` (only those fields), shown on the card and set on the Lead just before converting. Card warns that a conversion cannot be undone |
+| `salesforce_remove_relationship` (ids[]) | write | Deletes only CampaignMember (00v…, a member from the program) and OpportunityContactRole (00K…, a contact from a host visit) records of the selected program; any other id is refused in the plan and again before the call. The card names the person and the program or visit (with role); warns that only the link goes and attendance status is lost. At most 200 per change |
 | `salesforce_copy_host_visits` (sourceProgramId, visitIds[]?) | write | Copies into the **selected** program (no target argument); applies `ProgramCopy` rules and recreates contact roles; all visits if no ids are given; skips organisations or names the selected program already has (listed on the card); at most 200 per change. Shares `HostVisitCopy` with the app's "Copy program" |
 
 `systemNotes` explain the mapping (program = Campaign, host visit = Opportunity, member = Lead, official = Contact) and
@@ -312,7 +313,7 @@ the custom field names from `SFMap`, so Claude writes correct SOQL without guess
 - **Passport and emergency data is blocked.** Queries naming any `ParticipantField` where `isDeletableAfterTour` is
   true (through `defaultSalesforceField`), or using `FIELDS(ALL)` / `FIELDS(CUSTOM)`, are rejected with an explanation.
   Results are also filtered for those fields as a second layer. The tools also can't write those fields.
-- **Bill cannot delete anything** (no delete tool in any integration; removed after the first tests). He asks the user to delete in Salesforce.
+- **Bill cannot delete records** (no general delete tool in any integration; removed after the first tests). He can only remove relationships of the selected program — CampaignMember and OpportunityContactRole — with `salesforce_remove_relationship`; Leads, Contacts, Accounts, Campaigns, Opportunities and Tasks are never deleted. For those he asks the user to delete in Salesforce.
 - Every create and update is approved and must stay inside the selected program (see 3b). Bulk changes are
   limited to 200 records per approval.
 - Calls use the signed-in user's Salesforce session, so Salesforce's own permissions still apply.
