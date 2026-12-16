@@ -257,7 +257,7 @@ describe('createLetter', () => {
     expect(byText['{{signer1_role}}']).toBe('Executive Director');
 
     const copy = p.requests.find((x) => x.url.includes('/copy'))!;
-    expect(JSON.parse(copy.body!)).toEqual({ name: 'Study Tour Berlin 2027 – Invitation letter – Example Embassy', parents: ['FOLDER1234567'] });
+    expect(JSON.parse(copy.body!)).toEqual({ name: 'Letter to Ambassador Doe', parents: ['FOLDER1234567'] });
     expect(sfPatches(state, 'Opportunity').at(-1)!.body).toEqual({ Invitation_Letter_Status__c: 'Draft', Invitation_Letter__c: r.documentUrl, Invitation_Letter_Signing_Id__c: null });
     expect(sfPatches(state, 'Campaign')[0].body).toEqual({ Invitation_Letter_Signer_1__c: USER1, Invitation_Letter_Signer_2__c: USER2 });
 
@@ -296,12 +296,56 @@ describe('review and sign-off steps', () => {
   }
 
   it('moves through review, accepted and back to draft', () => {
-    const { ctx } = withLetter();
+    const { ctx, p } = withLetter();
     expect(call('setLetterStatus', ctx, { visitId: VISIT, status: 'inReview' }).status).toBe('inReview');
-    expect(call('letterComments', ctx, { visitId: VISIT }).comments).toEqual(['Jane Doe: Please shorten']);
+    p.respond((r) => (r.url.includes(`/files/${COPY}/approvals`) ? json({}) : undefined));
+    expect(call('letterComments', ctx, { visitId: VISIT })).toEqual({ comments: ['Jane Doe: Please shorten'], approval: null });
     expect(call('setLetterStatus', ctx, { visitId: VISIT, status: 'accepted' }).status).toBe('accepted');
     expect(call('setLetterStatus', ctx, { visitId: VISIT, status: 'draft' }).status).toBe('draft');
     expect(() => call('setLetterStatus', ctx, { visitId: VISIT, status: 'sentForSignature' })).toThrow(/desktop app/);
+  });
+
+  it('shares the Doc with both signers by Google email, then sets it to review', () => {
+    const { ctx, p, state } = withLetter();
+    let fail = true, approvals: unknown[] = [];
+    p.respond((r) => (r.url.includes('canStartApproval') ? json({ capabilities: { canStartApproval: true } }) : undefined));
+    p.respond((r) => (r.method === 'get' && r.url.includes(`/files/${COPY}/approvals`) ? json({ items: approvals }) : undefined));
+    p.respond((r) => {
+      if (!r.url.includes('/approvals:start')) return r.url.includes('/approvals/A1:cancel') ? json({ approvalId: 'A1' }) : undefined;
+      approvals = [{ approvalId: 'A1', status: 'IN_PROGRESS', reviewerResponses: [{ reviewer: { displayName: 'Jane Doe' }, response: 'APPROVED' }, { reviewer: { displayName: 'John Doe' }, response: 'NO_RESPONSE' }] }];
+      return json({ approvalId: 'A1' });
+    });
+    p.respond((r) => {
+      if (!r.url.includes(`/files/${COPY}/permissions`)) return undefined;
+      if (r.method === 'get') return json({ permissions: [{ emailAddress: 'jane.doe@example.com', role: 'writer' }] });
+      return fail && r.body!.includes('john.doe') ? { status: 403, body: '{"error":{"message":"not allowed"}}' } : json({ id: '1' });
+    });
+    const shares = () => p.requests.filter((r) => r.method === 'post' && r.url.includes('/permissions'));
+    expect(() => call('requestLetterReview', ctx, { visitId: VISIT })).toThrow(/John Doe.*already got the email.*still a draft/s);
+    expect(state.opp.Invitation_Letter_Status__c).toBe('Draft');
+    fail = false;
+    expect(call('requestLetterReview', ctx, { visitId: VISIT })).toEqual({ sent: ['Jane Doe', 'John Doe'], owners: [], note: 'Approval requested from both.' });
+    expect(JSON.parse(p.requests.find((r) => r.url.includes('/approvals:start'))!.body!)).toMatchObject({ reviewerEmails: ['jane.doe@example.com', 'john.doe@example.com'], fileContentChangeBehavior: 'RESET_APPROVAL' });
+    expect(shares().slice(-2).map((r) => JSON.parse(r.body!))).toEqual([
+      { type: 'user', role: 'writer', emailAddress: 'jane.doe@example.com' },
+      { type: 'user', role: 'commenter', emailAddress: 'john.doe@example.com' },
+    ]);
+    expect(shares()[0].url).toContain('sendNotificationEmail=true');
+    expect(state.opp.Invitation_Letter_Status__c).toBe('In review');
+    expect(() => call('requestLetterReview', ctx, { visitId: VISIT })).toThrow(/Only a draft/);
+    expect(call('letterComments', ctx, { visitId: VISIT }).approval).toMatchObject({ approved: false, summary: 'Jane Doe: approved · John Doe: no answer yet' });
+    call('setLetterStatus', ctx, { visitId: VISIT, status: 'draft' });
+    expect(p.requests.some((r) => r.url.includes('/approvals/A1:cancel'))).toBe(true);
+  });
+
+  it('still shares the Doc when Google offers no approval', () => {
+    const { ctx, p } = withLetter();
+    p.respond((r) => (r.url.includes(`/files/${COPY}/permissions`) ? json({}) : undefined));
+    p.respond((r) => (r.url.includes('canStartApproval') ? json({ capabilities: { canStartApproval: false } }) : undefined));
+    const r = call('requestLetterReview', ctx, { visitId: VISIT });
+    expect(r.sent).toHaveLength(2);
+    expect(r.note).toMatch(/does not offer approvals/);
+    expect(p.requests.some((x) => x.url.includes('/approvals:start'))).toBe(false);
   });
 
   it('has nothing to review before the letter exists', () => {

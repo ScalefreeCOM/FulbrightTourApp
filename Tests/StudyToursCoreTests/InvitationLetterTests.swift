@@ -66,6 +66,27 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertTrue(InvitationLetter.Concern.noAddressee.isBlocking)
     }
 
+    func testReviewRole() {
+        let have = [(email: "Jane.Doe@example.com", role: "writer"), (email: "john.doe@example.com", role: "owner"), (email: "max@example.com", role: "reader")]
+        XCTAssertEqual(InvitationLetter.reviewRole(existing: have, email: "jane.doe@example.com"), "writer", "never lowers access")
+        XCTAssertNil(InvitationLetter.reviewRole(existing: have, email: "john.doe@example.com"))
+        XCTAssertEqual(InvitationLetter.reviewRole(existing: have, email: "max@example.com"), "commenter")
+        XCTAssertEqual(InvitationLetter.reviewRole(existing: [], email: "new@example.com"), "commenter")
+    }
+
+    func testApprovalStatus() {
+        func item(_ id: String, _ status: String, _ created: String, _ r: [String]) -> [String: Any] {
+            ["approvalId": id, "status": status, "createTime": created,
+             "reviewerResponses": zip(["Jane Doe", ""], r).map { ["reviewer": ["displayName": $0, "emailAddress": "john.doe@example.com"], "response": $1] as [String: Any] }]
+        }
+        XCTAssertNil(InvitationLetter.latestApproval([:]))
+        let running = InvitationLetter.latestApproval(["items": [item("1", "DECLINED", "2027-01-01T00:00:00Z", ["DECLINED", "NO_RESPONSE"]),
+                                                                 item("2", "IN_PROGRESS", "2027-01-02T00:00:00Z", ["APPROVED", "NO_RESPONSE"])]])
+        XCTAssertEqual(running?.id, "2"); XCTAssertEqual(running?.isRunning, true); XCTAssertEqual(running?.isApproved, false)
+        XCTAssertEqual(running?.summary, "Jane Doe: approved · john.doe@example.com: no answer yet")
+        XCTAssertEqual(InvitationLetter.latestApproval(["items": [item("3", "APPROVED", "2027-01-03T00:00:00Z", ["APPROVED", "APPROVED"])]])?.isApproved, true)
+    }
+
     func testGreetingCheck() {
         var a = addressee()   // Jane Doe, Ambassador
         for g in ["Dear Ambassador Doe:", "Dear Ms. Doe:", "Your Excellency:", "Dear Ambassador:", "Dear Jane Doe:", "Sehr geehrte Damen und Herren,"] {
@@ -258,9 +279,20 @@ final class InvitationLetterTests: XCTestCase {
     }
 
     func testNamesAndAddress() {
-        let n = InvitationLetter.documentName(program: "Study Tour Berlin 2027", organization: "Example Embassy")
-        XCTAssertEqual(n, "Study Tour Berlin 2027 – Invitation letter – Example Embassy")
-        XCTAssertEqual(InvitationLetter.signedFileName(documentName: n), "\(n) (signed).pdf")
+        func name(_ title: String, _ greeting: String = "", _ salutation: String = "") -> String {
+            var a = addressee(title: title, greeting: greeting); a.salutation = salutation
+            return InvitationLetter.documentName(for: a, organization: "Example Embassy")
+        }
+        XCTAssertEqual(name("Ambassador"), "Letter to Ambassador Doe")
+        XCTAssertEqual(name("Ambassador Extraordinary and Plenipotentiary"), "Letter to Ambassador Doe")
+        XCTAssertEqual(name("Deputy Director General, Example Department"), "Letter to Deputy Director General Doe")
+        XCTAssertEqual(name("Minister of State/Europe", "Dear Jane:"), "Letter to Minister Doe")
+        XCTAssertEqual(name("Head of Unit", "Dear Ambassador Doe:"), "Letter to Ambassador Doe", "office from the greeting")
+        XCTAssertEqual(name("Assistant to the Director", "Dear Jane:", "Ms."), "Letter to Ms. Doe")
+        XCTAssertEqual(name("Head of Unit"), "Letter to Jane Doe", "no guessed form of address")
+        XCTAssertEqual(name("Former Ambassador"), "Letter to Jane Doe")
+        XCTAssertEqual(InvitationLetter.documentName(for: nil, organization: "Example Embassy"), "Letter to Example Embassy")
+        XCTAssertEqual(InvitationLetter.signedFileName(documentName: "Letter to Ambassador Doe"), "Letter to Ambassador Doe.pdf")
         XCTAssertEqual(InvitationLetter.postalAddress(street: "Example Street 1", postalCode: "10117", city: "Berlin", country: ""),
                        "Example Street 1\n10117 Berlin")
     }

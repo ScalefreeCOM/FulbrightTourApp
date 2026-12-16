@@ -2,12 +2,14 @@ import { AppError } from '../platform';
 import { googleId, letterSampleText } from '../core/config';
 import type { HostVisit, ProgramRecord } from '../core/types';
 import {
-  GREETING_LIMIT, bodyPrompt, checkPrompt, cityProblem, concerns, contactWarning, formalGreeting, greetingPrompt, parseGreeting, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
+  GREETING_LIMIT, bodyPrompt, checkPrompt, cityProblem, concerns, contactWarning, formalGreeting, greetingPrompt, parseGreeting, reviewMessage, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
   statusLabel, statusSalesforceValue, statusStepIndex, values, DEFAULT_LETTER_FOLDER,
 } from '../core/invitationLetter';
 import type { Addressee, CityProblem, Concern, LetterRecord, LetterStatus, Signer } from '../core/invitationLetter';
 import { Drive } from '../services/drive';
-import { createLetterDocument, documentText, openComments } from '../services/docsLetters';
+import {
+  approval, canRequestApproval, cancelApproval, createLetterDocument, documentText, openComments, requestApproval, shareForReview,
+} from '../services/docsLetters';
 import { loadProgram } from '../services/salesforceProgram';
 import {
   accountPostalAddress, hostVisits, invitationLetters, isDeclined, letterAddressees, letterSigners, setStage, missingLetterFields,
@@ -311,7 +313,7 @@ export const hostApi: HandlerMap = {
       const w = contactWarning(context.body, sample, context.contact, signers);
       if (w !== '') warning = warning === '' ? w : `${warning} ${w}`;
     }
-    const name = documentName(program.name, visit.organization === '' ? visit.name : visit.organization);
+    const name = documentName(addressee, visit.organization === '' ? visit.name : visit.organization);
     const created = createLetterDocument(ctx.platform, {
       templateId, templateText, tourFolderId, folderName: DEFAULT_LETTER_FOLDER, name, values: values(context),
     });
@@ -334,7 +336,42 @@ export const hostApi: HandlerMap = {
     updateLetter(ctx.sf, visit.id, target === 'draft'
       ? { letterStatus: statusSalesforceValue('draft'), letterSigningId: null }
       : { letterStatus: statusSalesforceValue(target) });
+    if (target === 'draft') {
+      try { cancelApproval(ctx.platform, googleId(record.documentUrl)); } catch { /* the letter is a draft again either way */ }
+    }
     return itemFor(ctx, visit);
+  },
+
+  /** Shares the Doc with both signers (Google emails them the link), then the letter is "in review". */
+  requestLetterReview: (ctx, args) => {
+    const { visit, programId } = loadVisit(ctx, sfId(args, 'visitId'));
+    const record = invitationLetters(ctx.sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
+    requireLetter(record);
+    if (record.status !== 'draft') throw new AppError('Only a draft can be sent for review.');
+    const program = loadProgram(ctx.sf, programId);
+    const { signers } = resolveSigners(ctx, program, letterSigners(ctx.sf));
+    if (signers.length !== 2 || signers.some((s) => s.email === '')) throw new AppError('Choose two signers with an email address first.');
+    const doc = googleId(record.documentUrl);
+    let canApprove = false;
+    try { canApprove = canRequestApproval(ctx.platform, doc); } catch { /* then without the approval */ }
+    const message = reviewMessage(visit.organization || visit.name, program.name, canApprove);
+    const sent: string[] = [], owners: string[] = [];
+    for (const s of signers) {
+      try {
+        (shareForReview(ctx.platform, doc, s.email, message) ? sent : owners).push(s.name);
+      } catch (err) {
+        const before = sent.length ? ` ${sent.join(' and ')} already got the email.` : '';
+        throw new AppError(`The letter could not be shared with ${s.name} (${s.email}): ${(err as Error).message}${before} The letter is still a draft.`);
+      }
+    }
+    let note = 'Google does not offer approvals for this Doc, so ask for a yes by comment.';
+    if (canApprove) {
+      try { requestApproval(ctx.platform, doc, signers.map((s) => s.email), message); note = 'Approval requested from both.'; }
+      catch (err) { note = `The approval could not be requested: ${(err as Error).message}`; }
+    }
+    updateLetter(ctx.sf, visit.id, { letterStatus: statusSalesforceValue('inReview') });
+    ctx.platform.log('host: letter shared for review');
+    return { sent, owners, note };
   },
 
   /** Open review comments of the letter's Doc (shown before accepting). */
@@ -343,7 +380,8 @@ export const hostApi: HandlerMap = {
     const record = invitationLetters(ctx.sf, [visit.id])[visit.id];
     if (!record) throw new AppError('There is no letter for this visit yet.');
     requireLetter(record);
-    return { comments: openComments(ctx.platform, googleId(record.documentUrl)) };
+    const doc = googleId(record.documentUrl);
+    return { comments: openComments(ctx.platform, doc), approval: approval(ctx.platform, doc) };
   },
 
   /** After the signed letter went out: the visit's stage becomes "letter sent". */

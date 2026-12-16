@@ -223,9 +223,15 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    else the person in the sample text); the app warns if the text does not name them or names a signer instead.
    `{{contact}}` puts the person into the template or the sample text.
    `{{signature1}}` and `{{signature2}}` mark where the signatures go; without them a signature block is added at the end.
-5. **Review in Google Docs.** *Ask team to review* sets the status to *In review* and puts the request with the link
-   into the team chat box (you press Send). The team comments and suggests in the Doc; *Check comments* lists the open
-   ones. *Accept* when it is final, or go *Back to draft*.
+5. **Review in Google Docs.** *Ask team to review* shares the Doc with both signers through Google Drive and asks them
+   for a formal **approval** (after you confirm, Google emails them), and sets the status to *In review*. They comment
+   and suggest in the Doc and approve or decline it there. *Check review* lists the open comments and who has approved.
+   Changing the text resets approvals; Google locks the Doc once both have approved. *Accept* when it is final (the app
+   warns if an approval is missing), or go *Back to draft* (cancels a running request). Approvals depend on the Google
+   Workspace edition and admin settings; without them the Doc is only shared. (Google offers apps no way to create
+   assigned comments.)
+   The Doc and its PDFs are titled for the recipient, e.g. “Letter to Ambassador Doe” (office from the contact's title,
+   else the greeting or form of address), because the signed PDF goes to the host.
 6. **Signature via PandaDoc.** *Send for signature* exports the accepted Doc as PDF and sends it to both signers in
    order. The signature fields come from invisible (white) field tags in the letter — keep the signature area when
    editing. *Check signature status* (also run when the card loads) asks PandaDoc; once both have signed, the **signed

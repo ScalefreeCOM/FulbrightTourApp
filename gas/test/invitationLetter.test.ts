@@ -212,7 +212,13 @@ describe('AI prompts', () => {
 
 describe('names and addresses', () => {
   it('names the document and formats addresses', () => {
-    expect(documentName('Study Tour Berlin 2027', 'Example Embassy')).toBe('Study Tour Berlin 2027 – Invitation letter – Example Embassy');
+    const name = (title: string, greeting = '', salutation = ''): string => documentName(newAddressee('003', 'Jane Doe', { firstName: 'Jane', lastName: 'Doe', title, greeting, salutation }), 'Example Embassy');
+    expect(name('Ambassador Extraordinary and Plenipotentiary')).toBe('Letter to Ambassador Doe');
+    expect(name('Deputy Director General, Example Department')).toBe('Letter to Deputy Director General Doe');
+    expect(name('Head of Unit', 'Dear Ambassador Doe:')).toBe('Letter to Ambassador Doe');
+    expect(name('Assistant to the Director', 'Dear Jane:', 'Ms.')).toBe('Letter to Ms. Doe');
+    expect(name('Head of Unit')).toBe('Letter to Jane Doe');
+    expect(documentName(null, 'Example Embassy')).toBe('Letter to Example Embassy');
     expect(postalAddress('Example Street 1', '10117', 'Berlin', '')).toBe('Example Street 1\n10117 Berlin');
     expect(oneLineAddress('Example Street 1\nBlock B', '10117', 'Berlin', 'Germany')).toBe('Example Street 1, Block B, 10117 Berlin, Germany');
   });

@@ -61,6 +61,7 @@ struct InvitationLetterRow: View {
     @State private var confirmSend = false
     @State private var confirmRecreate = false
     @State private var confirmGreeting = false
+    @State private var confirmReview = false
 
     var body: some View {
         let rec = state.letters.record(visit.id)
@@ -90,6 +91,9 @@ struct InvitationLetterRow: View {
         .confirmationDialog("Create a new letter? The current Doc stays in the folder but is no longer linked.", isPresented: $confirmRecreate) {
             Button("Create new letter") { state.createLetter(visit) }
         } message: { Text(greetingWarning ?? "") }
+        .confirmationDialog("Share the letter with \(state.letterSigners.map(\.name).joined(separator: " and ")) for review?", isPresented: $confirmReview) {
+            Button("Share and send email") { state.requestLetterReview(visit) }
+        } message: { Text("Google emails the Doc to \(state.letterSigners.map(\.email).joined(separator: " and ")). They can comment and suggest changes, and Google asks them to approve the letter.") }
         .confirmationDialog("Create the letter with this greeting?", isPresented: $confirmGreeting) {
             Button("Create anyway") { state.createLetter(visit) }
         } message: { Text(greetingWarning ?? "") }
@@ -172,10 +176,12 @@ struct InvitationLetterRow: View {
                     .disabled(!canCreate)
             case .draft:
                 Button("Create again") { confirmRecreate = true }.disabled(!canCreate)
-                Button("Ask team to review") { state.requestLetterReview(visit) }.glassButton(prominent: true)
+                Button("Ask team to review…") { confirmReview = true }.glassButton(prominent: true)
+                    .disabled(!state.googleConnected || state.letterSigners.count < 2 || state.letterSigners.contains { $0.email.isEmpty })
+                    .help("Shares the Google Doc with both signers and asks them to approve it; Google emails them")
             case .inReview:
                 Button("Back to draft") { state.reopenLetter(visit) }
-                Button("Check comments") { state.loadLetterComments(visit) }
+                Button("Check review") { state.loadLetterComments(visit) }
                 Button("Accept") { state.acceptLetter(visit) }.glassButton(prominent: true)
             case .accepted:
                 Button("Back to draft") { state.reopenLetter(visit) }
@@ -209,6 +215,17 @@ struct InvitationLetterRow: View {
             Text("PandaDoc: \(s.replacingOccurrences(of: "document.", with: ""))")
                 .font(.caption).foregroundStyle(InvitationLetter.isStopped(pandaDoc: s) ? Theme.alertOnDark : Theme.textSecondary)
         }
+        if rec.status == .inReview, let a = state.letters.approvals[visit.id] {
+            Label("Approval — \(a.summary)", systemImage: a.isApproved ? "checkmark.seal.fill" : a.status == "DECLINED" ? "xmark.seal" : "hourglass")
+                .font(.caption).foregroundStyle(a.isApproved ? Theme.okOnDark : a.status == "DECLINED" ? Theme.alertOnDark : Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if rec.status == .inReview, let w = state.letters.acceptWarning[visit.id] {
+            HStack {
+                Label(w, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.warnOnDark)
+                Button("Accept anyway") { state.acceptLetter(visit, anyway: true) }.font(.caption)
+            }
+        }
         if rec.status == .inReview, let comments = state.letters.openComments[visit.id] {
             if comments.isEmpty {
                 Label("No open comments in the Doc", systemImage: "checkmark.bubble").font(.caption).foregroundStyle(Theme.textSecondary)
@@ -218,7 +235,7 @@ struct InvitationLetterRow: View {
                 ForEach(comments.prefix(8), id: \.self) { Text("• \($0)").font(.caption).lineLimit(2) }
             }
         }
-        let files = visit.documents.filter { $0.title.localizedCaseInsensitiveContains("invitation letter") }
+        let files = visit.documents.filter { $0.title.localizedCaseInsensitiveContains("invitation letter") || $0.title.hasPrefix("Letter to ") }
         ForEach(files) { f in
             if let u = state.salesforce.recordURL(f.documentId) {
                 Link(destination: u) { Label("\(f.title).\(f.fileExtension)", systemImage: "doc.richtext") }.font(.caption)

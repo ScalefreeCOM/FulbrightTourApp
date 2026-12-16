@@ -75,7 +75,9 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
   const card = h('div', { class: 'card' });
   const body = h('div');
   const aiAnswers = new Map<string, AiAnswer>();
+  interface Approval { status: string; approved: boolean; summary: string }
   const comments = new Map<string, string[]>();
+  const approvals = new Map<string, Approval | null>();
   const notes = new Map<string, string>();
 
   async function load(): Promise<void> {
@@ -235,15 +237,38 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
       });
       return b;
     };
+    const accept = (): HTMLButtonElement => {
+      const b = h('button', { class: 'primary' }, 'Accept') as HTMLButtonElement;
+      b.addEventListener('click', () => void act(b, async () => {
+        const r = await api<{ comments: string[]; approval: Approval | null }>('letterComments', { visitId: item.visitId });
+        approvals.set(item.visitId, r.approval);
+        if (r.approval && !r.approval.approved && !confirm(`Not approved by both signers yet. ${r.approval.summary} Accept anyway?`)) return;
+        await api('setLetterStatus', { visitId: item.visitId, status: 'accepted' });
+      }, () => { reloadAll(); }));
+      return b;
+    };
+    const review = (): HTMLButtonElement => {
+      const b = h('button', { class: 'primary' }, 'Ask team to review') as HTMLButtonElement;
+      b.title = 'Shares the Google Doc with both signers and asks them to approve it; Google emails them';
+      b.disabled = o.signers.length !== 2 || o.signers.some((s) => !s.email);
+      b.addEventListener('click', () => {
+        if (!confirm(`Share the letter for review? Google emails the Doc to ${o.signers.map((s) => `${s.name} (${s.email})`).join(' and ')}. They can comment and suggest changes, and Google asks them to approve the letter.`)) return;
+        void act(b, () => api<{ sent: string[]; owners: string[]; note: string }>('requestLetterReview', { visitId: item.visitId }), (r) => {
+          reloadAll();
+          return `In review. ${r.note}` + (r.sent.length ? ` Google emailed the Doc to ${r.sent.join(' and ')}.` : '') + (r.owners.length ? ` ${r.owners.join(' and ')} owns the Doc, so no email was sent there.` : '');
+        });
+      });
+      return b;
+    };
     const commentsBtn = (): HTMLButtonElement => {
-      const b = h('button', null, 'Check comments') as HTMLButtonElement;
-      b.addEventListener('click', () => void act(b, () => api<{ comments: string[] }>('letterComments', { visitId: item.visitId }), (r) => { comments.set(item.visitId, r.comments); reloadAll(); }));
+      const b = h('button', null, 'Check review') as HTMLButtonElement;
+      b.addEventListener('click', () => void act(b, () => api<{ comments: string[]; approval: Approval | null }>('letterComments', { visitId: item.visitId }), (r) => { comments.set(item.visitId, r.comments); approvals.set(item.visitId, r.approval); reloadAll(); }));
       return b;
     };
     switch (item.status) {
       case 'none': row.appendChild(create('Create letter', false, true)); break;
-      case 'draft': row.append(create('Create again', true, false), status('Ask team to review', 'inReview', true)); break;
-      case 'inReview': row.append(status('Back to draft', 'draft'), commentsBtn(), status('Accept', 'accepted', true)); break;
+      case 'draft': row.append(create('Create again', true, false), review()); break;
+      case 'inReview': row.append(status('Back to draft', 'draft'), commentsBtn(), accept()); break;
       case 'accepted': row.append(status('Back to draft', 'draft')); break;
       case 'sentForSignature': row.appendChild(h('span', { class: 'small muted' }, 'Out for signature (desktop app / PandaDoc).')); break;
       case 'signed': {
@@ -258,6 +283,8 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     if (!item.confirmed && (item.status === 'none')) box.appendChild(h('div', { class: 'small muted' }, 'Confirm the addressee first.'));
     box.appendChild(row);
     if (item.status === 'accepted') box.appendChild(h('div', { class: 'small muted' }, 'Accepted. The next step, sending for signature, is done in the desktop app.'));
+    const ap = approvals.get(item.visitId);
+    if (ap && item.status === 'inReview') box.appendChild(h('div', { class: `small ${ap.approved ? 'ok' : ap.status === 'DECLINED' ? 'err' : 'muted'}` }, `Approval: ${ap.summary}`));
     const c = comments.get(item.visitId);
     if (c) {
       box.appendChild(c.length === 0

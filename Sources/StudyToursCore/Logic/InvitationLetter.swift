@@ -147,6 +147,48 @@ public enum InvitationLetter {
         return out
     }
 
+    // MARK: Review
+
+    /// Role for sharing the Doc for review: commenter (comments and suggestions); somebody who can already edit keeps
+    /// that. nil = they own the Doc (it cannot be shared with its owner, and they already have it).
+    public static func reviewRole(existing: [(email: String, role: String)], email: String) -> String? {
+        let roles = existing.filter { $0.email.lowercased() == email.lowercased() }.map(\.role)
+        if roles.contains("owner") { return nil }
+        return roles.contains { ["writer", "fileOrganizer", "organizer"].contains($0) } ? "writer" : "commenter"
+    }
+
+    /// Text of Google's sharing email.
+    public static func reviewMessage(organization: String, tourName: String, approval: Bool) -> String {
+        "Please review the invitation letter to \(organization) (\(tourName)), which you will sign. Please put comments and suggestions directly in the document."
+            + (approval ? " Once it is fine, please approve it there." : "")
+    }
+
+    /// Google's formal approval of the Doc (Drive approvals; assigned comments cannot be created by an app).
+    public struct Approval: Hashable, Sendable {
+        public struct Response: Hashable, Sendable { public var name: String; public var response: String }
+        public var id: String
+        public var status: String           // IN_PROGRESS, APPROVED, DECLINED, CANCELLED
+        public var responses: [Response]
+        public var isApproved: Bool { status == "APPROVED" }
+        public var isRunning: Bool { status == "IN_PROGRESS" }
+        public var summary: String {
+            if status == "CANCELLED" { return "The approval request was cancelled." }
+            return responses.map { r in
+                "\(r.name): " + (r.response == "APPROVED" ? "approved" : r.response == "DECLINED" ? "declined" : "no answer yet")
+            }.joined(separator: " · ")
+        }
+    }
+
+    /// The running approval of a file, else the latest one (from Drive's approvals.list).
+    public static func latestApproval(_ json: [String: Any]) -> Approval? {
+        let items = (json["items"] as? [[String: Any]] ?? []).sorted { ($0["createTime"] as? String ?? "") > ($1["createTime"] as? String ?? "") }
+        guard let a = items.first(where: { $0["status"] as? String == "IN_PROGRESS" }) ?? items.first, let id = a["approvalId"] as? String else { return nil }
+        return Approval(id: id, status: a["status"] as? String ?? "", responses: (a["reviewerResponses"] as? [[String: Any]] ?? []).map { r in
+            let u = r["reviewer"] as? [String: Any] ?? [:]
+            return .init(name: [u["displayName"], u["emailAddress"]].compactMap { $0 as? String }.first { !$0.isEmpty } ?? "Reviewer", response: r["response"] as? String ?? "")
+        })
+    }
+
     // MARK: Greeting and city
 
     public enum GreetingProblem: Hashable, Sendable {
@@ -530,10 +572,38 @@ public enum InvitationLetter {
 
     // MARK: Names
 
-    public static func documentName(program: String, organization: String) -> String {
-        "\(program) – Invitation letter – \(organization)"
+    /// "Letter to Ambassador Doe": title of the Doc and name of the PDF that goes to the host (so no internal names).
+    public static func documentName(for a: Addressee?, organization: String) -> String {
+        guard let a, !a.name.isEmpty else { return clean("Letter to \(organization)") }
+        let last = a.lastName.isEmpty ? a.name : a.lastName
+        if let office = office(fromTitle: a.title) { return clean("Letter to \(office) \(last)") }
+        // the greeting may name the office the title does not ("Dear Ambassador Doe:")
+        let g = a.greeting.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ":,;.!")))
+        if g.lowercased().hasPrefix("dear "), !a.lastName.isEmpty, containsWords(g, a.lastName), greetingProblem(a.greeting, for: a) == nil {
+            return clean("Letter to \(g.dropFirst(5))")
+        }
+        return clean("Letter to \(a.salutation.isEmpty ? a.name : "\(a.salutation) \(last)")")
     }
-    public static func signedFileName(documentName: String) -> String { "\(documentName) (signed).pdf" }
+
+    /// The office used as a form of address: "Ambassador of Example to Germany" → "Ambassador"; nil if the title is not
+    /// one people are addressed with ("Head of Unit").
+    static func office(fromTitle title: String) -> String? {
+        var t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = t.range(of: #"(?i)\s*[,;(|/–—]|\s+-\s|\s+(of|to|for|at|and|der|des|für|bei)\s"#, options: .regularExpression) { t = String(t[..<r.lowerBound]) }
+        let w = words(t)
+        guard let end = w.last, w.count <= 5, !formerPatterns.contains(where: { title.lowercased().range(of: $0, options: .regularExpression) != nil }) else { return nil }
+        if w.first == "ambassador" { return "Ambassador" }      // "Ambassador Extraordinary and Plenipotentiary"
+        let offices: Set = ["ambassador", "minister", "president", "chancellor", "governor", "commissioner", "prosecutor", "judge", "general",
+                            "director", "consul", "senator", "mayor", "secretary", "professor", "botschafter", "botschafterin", "ministerin",
+                            "prasident", "prasidentin", "direktor", "direktorin", "generaldirektor", "generaldirektorin"]
+        return offices.contains(end) ? t : nil
+    }
+
+    private static func clean(_ s: String) -> String {
+        s.replacingOccurrences(of: #"[/\\:*?"<>|]"#, with: " ", options: .regularExpression).split(separator: " ").joined(separator: " ")
+    }
+
+    public static func signedFileName(documentName: String) -> String { "\(documentName).pdf" }
 
     // MARK: PandaDoc
 

@@ -30,6 +30,10 @@ struct LetterState {
     var pandaStatus: [String: String] = [:]
     /// Open review comments per Opportunity (shown before accepting).
     var openComments: [String: [String]] = [:]
+    /// Google's approval by the signers, per Opportunity (loaded with the comments and before accepting).
+    var approvals: [String: InvitationLetter.Approval] = [:]
+    /// Why "Accept" stopped (not approved by both), per Opportunity.
+    var acceptWarning: [String: String] = [:]
     /// Team notes for the AI when adapting the text, per Opportunity.
     var notes: [String: String] = [:]
     /// Letter fields missing on Opportunity (state cannot be saved until created).
@@ -144,6 +148,12 @@ extension AppState {
 
     private func reloadLetter(_ visitId: String) async throws {
         if let r = try await salesforce.invitationLetters(opportunityIds: [visitId])[visitId] { letters.records[visitId] = r }
+    }
+
+    /// Title of the letter and its PDFs: for the addressee saved on the visit, not one only picked on the card.
+    private func letterName(_ visit: HostVisit) -> String {
+        InvitationLetter.documentName(for: InvitationLetter.proposedAddressee(letters.addressees[visit.id] ?? [], saved: letters.records[visit.id]?.addresseeId),
+                                      organization: visit.organization.isEmpty ? visit.name : visit.organization)
     }
 
     // MARK: 1 Addressee check
@@ -276,7 +286,7 @@ extension AppState {
         }
         busy = "Creating the Google Doc…"
         let folder = try await google.subfolder(named: settings.letters.effectiveFolderName, in: tour.driveFolderId)
-        let name = InvitationLetter.documentName(program: tour.name, organization: visit.organization.isEmpty ? visit.name : visit.organization)
+        let name = letterName(visit)
         let doc = try await google.copyFile(template, name: name, parent: folder)
         try await google.updateDocument(doc, requests: InvitationLetter.fillRequests(values: InvitationLetter.values(ctx), documentText: templateText))
         let filled = try await google.document(doc)
@@ -302,24 +312,60 @@ extension AppState {
         try await reloadLetter(visit.id)
     }
 
-    /// Marks the letter "in review" and puts a review request into the team chat composer (sent by the user).
+    /// Shares the Doc with both signers (Google emails them the link), then marks the letter "in review".
     func requestLetterReview(_ visit: HostVisit) {
-        let url = letters.record(visit.id).documentURL
-        run("Setting the letter to review…") {
+        run("Sharing the letter with the signers…") {
+            guard let doc = self.letters.record(visit.id).documentId else { throw AppError("The letter's Google Doc is not linked on the visit.") }
+            let signers = self.letterSigners
+            guard signers.count == 2, signers.allSatisfy({ !$0.email.isEmpty }) else { throw AppError("Choose two signers with an email address first.") }
+            let canApprove = (try? await self.google.canRequestApproval(doc)) ?? false
+            let message = InvitationLetter.reviewMessage(organization: visit.organization, tourName: self.tour.name, approval: canApprove)
+            var sent: [String] = [], owners: [String] = []
+            for s in signers {
+                do {
+                    if try await self.google.shareForReview(doc, email: s.email, message: message) { sent.append(s.name) } else { owners.append(s.name) }
+                } catch {
+                    let before = sent.isEmpty ? "" : " \(sent.joined(separator: " and ")) already got the email."
+                    throw AppError("The letter could not be shared with \(s.name) (\(s.email)): \(error.localizedDescription)\(before) The letter is still a draft.")
+                }
+            }
+            var approval = "Google does not offer approvals for this Doc, so ask for a yes by comment"
+            if canApprove {
+                do {
+                    try await self.google.requestApproval(doc, emails: signers.map(\.email), message: message)
+                    approval = "Approval requested from both"
+                } catch { approval = "The approval could not be requested: \(error.localizedDescription)" }
+            }
+            self.letters.acceptWarning[visit.id] = nil
+            self.letters.approvals[visit.id] = try? await self.google.approval(doc)
             try await self.setLetterStatus(visit, .inReview)
-            self.shareToTeam("Please review the invitation letter to \(visit.organization) (\(self.tour.name)) — comments and suggestions directly in the Doc: \(url)")
-            self.flash("In review — the request is in the team chat box, press Send there")
+            self.flash("In review. \(approval)" + (sent.isEmpty ? "" : " — Google emailed the Doc to \(sent.joined(separator: " and "))")
+                       + (owners.isEmpty ? "" : ". \(owners.joined(separator: " and ")) owns the Doc, so no email was sent there"))
         }
     }
 
     /// Loads the open comments of the letter (shown before accepting).
     func loadLetterComments(_ visit: HostVisit) {
         guard let doc = letters.record(visit.id).documentId else { return }
-        run("Checking review comments…") { self.letters.openComments[visit.id] = try await self.google.openComments(doc) }
+        run("Checking the review…") {
+            self.letters.openComments[visit.id] = try await self.google.openComments(doc)
+            self.letters.approvals[visit.id] = try await self.google.approval(doc)
+        }
     }
 
-    func acceptLetter(_ visit: HostVisit) {
+    /// Stops with a warning if the signers were asked to approve and have not both done so.
+    func acceptLetter(_ visit: HostVisit, anyway: Bool = false) {
         run("Accepting the letter…") {
+            if !anyway, let doc = self.letters.record(visit.id).documentId {
+                do {
+                    let a = try await self.google.approval(doc)
+                    self.letters.approvals[visit.id] = a
+                    if let a, !a.isApproved { self.letters.acceptWarning[visit.id] = "Not approved by both signers yet."; return }
+                } catch {
+                    self.letters.acceptWarning[visit.id] = "The approval could not be checked: \(error.localizedDescription)"; return
+                }
+            }
+            self.letters.acceptWarning[visit.id] = nil
             try await self.setLetterStatus(visit, .accepted)
             self.flash("Letter accepted — ready to send for signature")
         }
@@ -329,6 +375,8 @@ extension AppState {
     func reopenLetter(_ visit: HostVisit) {
         run("Reopening the letter…") {
             try await self.setLetterStatus(visit, .draft, extra: ["letterSigningId": nil])
+            self.letters.acceptWarning[visit.id] = nil; self.letters.approvals[visit.id] = nil
+            if let doc = self.letters.record(visit.id).documentId { try? await self.google.cancelApproval(doc) }
             self.letters.pandaStatus[visit.id] = nil
         }
     }
@@ -354,7 +402,7 @@ extension AppState {
             if !id.isEmpty, let s = try? await self.pandaDoc.status(id), ["document.uploaded", "document.draft"].contains(s) {
             } else {
                 let pdf = try await self.google.export(doc, mimeType: "application/pdf")
-                let name = InvitationLetter.documentName(program: self.tour.name, organization: visit.organization.isEmpty ? visit.name : visit.organization)
+                let name = self.letterName(visit)
                 id = try await self.pandaDoc.createDocument(pdf: pdf, fileName: "\(name).pdf",
                                                             data: InvitationLetter.pandaDocCreateData(name: name, signers: signers, opportunityId: visit.id))
                 // save the id right away, so a failure while sending can be retried without a second upload
@@ -382,7 +430,7 @@ extension AppState {
         letters.pandaStatus[visit.id] = s
         guard InvitationLetter.status(fromPandaDoc: s) == .signed else { return }
         let pdf = try await pandaDoc.download(rec.signingId)
-        let name = InvitationLetter.documentName(program: tour.name, organization: visit.organization.isEmpty ? visit.name : visit.organization)
+        let name = letterName(visit)
         let file = InvitationLetter.signedFileName(documentName: name)
         var folder: String? = nil
         if let doc = rec.documentId { folder = try? await google.parentFolder(of: doc) }
@@ -390,7 +438,7 @@ extension AppState {
             folder = try await google.subfolder(named: settings.letters.effectiveFolderName, in: tour.driveFolderId)
         }
         _ = try await google.upload(name: file, data: pdf, mimeType: "application/pdf", parent: folder)
-        try await salesforce.attachFile(to: visit.id, title: "\(name) (signed)", fileName: file, data: pdf)
+        try await salesforce.attachFile(to: visit.id, title: name, fileName: file, data: pdf)
         try await setLetterStatus(visit, .signed)
         hostVisits = (try? await salesforce.hostVisits(programId: tour.campaignId)) ?? hostVisits
         flash("Signed letter for \(visit.organization) saved in Drive and on the visit")
