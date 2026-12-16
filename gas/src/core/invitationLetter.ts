@@ -226,8 +226,11 @@ export function parseCheck(text: string): AiCheck | null {
   };
 }
 
+/** Length of the program field with the topic's background (characters). */
+export const TOPIC_DETAILS_LIMIT = 5000;
+
 /** Adapts the sample text to one visit. Placeholders ({{...}}) are kept so they are filled afterwards. */
-export function bodyPrompt(sample: string, vals: Record<string, string>, notes = ''): { system: string; prompt: string } {
+export function bodyPrompt(sample: string, vals: Record<string, string>, notes = '', topicDetails = ''): { system: string; prompt: string } {
   const system = 'You adapt the sample text of a formal letter requesting a meeting. The sponsoring organizations of a study '
     + 'tour respectfully request that the addressee (often an ambassador or senior official of an embassy or public '
     + 'institution) receive the study tour group; the letter is signed by two representatives of the sponsoring '
@@ -238,7 +241,10 @@ export function bodyPrompt(sample: string, vals: Record<string, string>, notes =
     + 'letter around it. Replace the sample\'s theme with this topic and draw a clear, specific connection between '
     + 'this host (its role and mandate, from the facts and generally known public information), the study group '
     + '(Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic '
-    + 'matters to this group. Do not attribute positions, quotes or events to the host that are not generally '
+    + 'matters to this group. If there is BACKGROUND ON THE TOPIC from the team, use it to understand what the '
+    + 'group wants to explore and pick the questions that fit this host\'s mandate; say it in your own words, do not '
+    + 'copy it or cover all of it, and name other institutions from it only if they matter for this host. '
+    + 'Do not attribute positions, quotes or events to the host that are not generally '
     + 'known, and do not invent facts, names, numbers or promises that are not given. Keep every '
     + 'placeholder in double curly braces (e.g. {{organization}}) exactly as written. If the facts give a '
     + '"contact", name exactly this person, written exactly as given, as the only point of contact for scheduling '
@@ -250,7 +256,9 @@ export function bodyPrompt(sample: string, vals: Record<string, string>, notes =
     .filter(([k, v]) => v !== '' && !k.startsWith('signature') && !k.startsWith('signer') && k !== 'body')
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([k, v]) => `${k}: ${v}`).join('\n');
-  let prompt = `FACTS ABOUT THIS VISIT:\n${facts}\n\nSAMPLE TEXT:\n${sample.slice(0, 8000)}`;
+  const details = topicDetails.trim();
+  const background = details === '' ? '' : `\n\nBACKGROUND ON THE TOPIC:\n${details.slice(0, TOPIC_DETAILS_LIMIT)}`;
+  let prompt = `FACTS ABOUT THIS VISIT:\n${facts}${background}\n\nSAMPLE TEXT:\n${sample.slice(0, 8000)}`;
   if (notes.trim() !== '') prompt += `\n\nNOTES FROM THE TEAM:\n${notes.slice(0, 2000)}`;
   return { system, prompt };
 }
@@ -398,27 +406,16 @@ export function contactWarning(body: string, sample: string, contact: string, si
 export type DocsRequest = Record<string, unknown>;
 
 /** Google Docs batchUpdate requests: optional signature block, then {{body}} first (it may contain placeholders itself), then every other placeholder. */
-export function fillRequests(vals: Record<string, string>, documentText: string, document?: Json): DocsRequest[] {
+export function fillRequests(vals: Record<string, string>, documentText: string): DocsRequest[] {
   const r: DocsRequest[] = [];
-  // With the unfilled Doc: paragraph spacing instead of empty lines (they added up with the template's spacing).
-  // Index-based, so before anything is inserted or replaced; the inserted paragraphs inherit this style.
-  const run = document && vals.body !== undefined ? textRuns(document).find((x) => x.text.includes('{{body}}')) : undefined;
-  if (run) {
-    const startIndex = run.start + run.text.indexOf('{{body}}');
-    vals = { ...vals, body: vals.body.replace(/\r\n/g, '\n').replace(/[ \t]*\n\s*/g, '\n') };
-    r.push({
-      updateParagraphStyle: {
-        range: { startIndex, endIndex: startIndex + '{{body}}'.length },
-        paragraphStyle: { spaceAbove: { magnitude: 0, unit: 'PT' }, spaceBelow: { magnitude: 8, unit: 'PT' } },
-        fields: 'spaceAbove,spaceBelow',
-      },
-    });
-  }
   if (!documentText.includes('{{signature1}}')) {
     r.push({ insertText: { endOfSegmentLocation: {}, text: signatureBlock() } });
   }
   const replace = (key: string, value: string): DocsRequest => ({ replaceAllText: { containsText: { text: `{{${key}}}`, matchCase: true }, replaceText: value } });
-  if (vals.body !== undefined) r.push(replace('body', vals.body));
+  if (vals.body !== undefined) {
+    // no empty lines between paragraphs: the template's paragraph spacing separates them
+    r.push(replace('body', vals.body.replace(/\r\n/g, '\n').replace(/[ \t]*\n\s*/g, '\n')));
+  }
   for (const k of Object.keys(vals).sort()) if (k !== 'body') r.push(replace(k, vals[k]));
   return r;
 }

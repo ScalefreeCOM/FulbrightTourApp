@@ -136,11 +136,14 @@ describe('placeholders and Docs requests', () => {
     expect(() => JSON.stringify({ requests: r })).not.toThrow();
   });
 
-  it('separates body paragraphs by spacing instead of empty lines', () => {
-    const doc = { body: { content: [{ paragraph: { elements: [{ startIndex: 7, textRun: { content: '{{body}}\n' } }] } }] } };
-    const r = fillRequests(values(context('One.\n\nTwo. \n \n\nThree.')), 'Hello\n{{body}}\n', doc);
-    expect((r[0].updateParagraphStyle as any).range).toEqual({ startIndex: 7, endIndex: 15 });
-    expect((r.find((x) => x.replaceAllText)!.replaceAllText as any).replaceText).toBe('One.\nTwo.\nThree.');
+  it('leaves no empty lines between body paragraphs', () => {
+    const r = fillRequests(values(context('One.\n\nTwo. \n \n\nThree.')), '{{body}} {{signature1}}');
+    expect((r[0].replaceAllText as any).replaceText).toBe('One.\nTwo.\nThree.');
+  });
+
+  it('gives the topic details to the AI as background', () => {
+    expect(bodyPrompt('S', values(context()), '', ' Who pays? ').prompt).toContain('BACKGROUND ON THE TOPIC:\nWho pays?\n');
+    expect(bodyPrompt('S', values(context())).prompt).not.toContain('BACKGROUND');
   });
 
   it('names the configured contact and warns about signers', () => {

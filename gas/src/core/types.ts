@@ -134,6 +134,8 @@ export interface ProgramRecord {
   end: string;
   city: string;
   topic: string;
+  /** Background on the topic for the AI; undefined = the org lacks the field. */
+  topicDetails?: string;
   driveFolder?: string;
   agendaDocument?: string;
   knowledgeBase?: string;

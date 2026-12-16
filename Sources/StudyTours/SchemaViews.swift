@@ -104,6 +104,7 @@ struct MissingFieldsList: View {
         switch k {
         case .text(let n): return "Text(\(n))"
         case .textArea: return "Text area"
+        case .longText(let n): return "Long text area (\(n))"
         case .url: return "URL"
         case .phone: return "Phone"
         case .email: return "Email"

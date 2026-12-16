@@ -3,7 +3,7 @@ import type { HostVisit, SalesforceFile } from '../core/types';
 import { SalesforceClient } from './salesforce';
 import { fieldNames } from './salesforceProgram';
 import {
-  newAddressee, newSigner, oneLineAddress, postalAddress, statusFromSalesforce, emptyRecord,
+  TOPIC_DETAILS_LIMIT, newAddressee, newSigner, oneLineAddress, postalAddress, statusFromSalesforce, emptyRecord,
 } from '../core/invitationLetter';
 import type { Addressee, LetterRecord, Signer } from '../core/invitationLetter';
 
@@ -316,6 +316,17 @@ export function setProgramTopic(sf: SalesforceClient, programId: string, topic: 
   const field = sf.mapping.get('program.topic');
   if (!fieldNames(sf, 'Campaign').has(field)) throw new AppError(`The field ${field} is not deployed on Program yet. Deploy the Salesforce metadata package first.`);
   const t = topic.trim().slice(0, 255);
+  try { sf.call('PATCH', `/sobjects/Campaign/${programId}`, { [field]: t === '' ? null : t }); }
+  catch (err) { if (err instanceof HttpError) throw new AppError(err.detail); throw err; }
+  return t;
+}
+
+/** Saves the background on the topic (for the AI). */
+export function setProgramTopicDetails(sf: SalesforceClient, programId: string, details: string): string {
+  const field = sf.mapping.get('program.topicDetails');
+  if (!fieldNames(sf, 'Campaign').has(field)) throw new AppError(`The field ${field} is not deployed on Program yet. Deploy the Salesforce metadata package first.`);
+  const t = details.trim();
+  if (t.length > TOPIC_DETAILS_LIMIT) throw new AppError(`The additional information on the topic is too long (${t.length} of ${TOPIC_DETAILS_LIMIT} characters).`);
   try { sf.call('PATCH', `/sobjects/Campaign/${programId}`, { [field]: t === '' ? null : t }); }
   catch (err) { if (err instanceof HttpError) throw new AppError(err.detail); throw err; }
   return t;

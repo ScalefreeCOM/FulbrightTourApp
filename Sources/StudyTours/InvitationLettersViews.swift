@@ -224,24 +224,41 @@ struct InvitationLetterRow: View {
 struct ProgramSignersView: View {
     @Environment(AppState.self) private var state
     @State private var topic = ""
+    @State private var details = ""
+
+    private var topicChanged: Bool {
+        topic.trimmingCharacters(in: .whitespacesAndNewlines) != state.letters.topic
+            || details.trimmingCharacters(in: .whitespacesAndNewlines) != state.letters.topicDetails
+    }
 
     var body: some View {
         let signers = state.letterSigners
         HStack {
             Text("Topic of this program").font(.subheadline.bold())
             TextField("e.g. European Sovereignty", text: $topic)
-                .onSubmit { state.saveProgramTopic(topic) }
-            if topic.trimmingCharacters(in: .whitespacesAndNewlines) != state.letters.topic {
-                Button("Save") { state.saveProgramTopic(topic) }
+                .onSubmit { state.saveProgramTopic(topic, details: details) }
+            if topicChanged {
+                Button("Save") { state.saveProgramTopic(topic, details: details) }
                     .disabled(state.letters.missingFields.contains { $0.hasPrefix("Campaign.") })
             }
         }
-        .onAppear { topic = state.letters.topic }
+        .onAppear { topic = state.letters.topic; details = state.letters.topicDetails }
+        .onChange(of: state.letters.topicDetails) { _, d in details = d }
+        .onChange(of: state.letters.loadedFor) { topic = state.letters.topic; details = state.letters.topicDetails }
         .onChange(of: state.letters.topic) { _, t in topic = t }
         Text(state.letters.topic.isEmpty
              ? "Needed before creating letters: the AI connects each host, the group and this topic."
              : "Every letter connects the host, the group and this topic.")
             .font(.caption).foregroundStyle(state.letters.topic.isEmpty ? .orange : .secondary)
+        Text("Additional information on the topic").font(.subheadline.bold())
+        if state.letters.topicDetailsAvailable {
+            TextEditor(text: $details)
+                .font(.callout).frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
+            Text("For the AI only: questions, focus, background. It picks what fits each host; the text is not copied into the letters.")
+                .font(.caption).foregroundStyle(Theme.textSecondary)
+        } else {
+            Text("The database field for this is missing: create it in Settings → Salesforce.").font(.caption).foregroundStyle(Theme.warnOnDark)
+        }
         Divider()
         HStack {
             Text("Signers of all letters of this program").font(.subheadline.bold())

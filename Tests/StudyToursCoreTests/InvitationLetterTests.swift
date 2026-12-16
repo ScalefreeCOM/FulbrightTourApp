@@ -137,17 +137,16 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertNotNil(try JSONSerialization.data(withJSONObject: ["requests": r]))
     }
 
-    func testBodyUsesParagraphSpacingInsteadOfEmptyLines() throws {
-        let doc: [String: Any] = ["body": ["content": [
-            ["paragraph": ["elements": [["startIndex": 1, "textRun": ["content": "Hello\n"]]]]],
-            ["paragraph": ["elements": [["startIndex": 7, "textRun": ["content": "{{body}}\n"]]]]],
-        ]]]
+    func testBodyHasNoEmptyLines() {
         let v = InvitationLetter.values(context(body: "One.\n\nTwo. \n \n\nThree."))
-        let r = InvitationLetter.fillRequests(values: v, documentText: "Hello\n{{body}}\n", document: doc)
-        let style = try XCTUnwrap(r.first?["updateParagraphStyle"] as? [String: Any], "index-based request first")
-        XCTAssertEqual(style["range"] as? [String: Int], ["startIndex": 7, "endIndex": 15])
-        let body = r.compactMap { $0["replaceAllText"] as? [String: Any] }.first?["replaceText"] as? String
-        XCTAssertEqual(body, "One.\nTwo.\nThree.")
+        let r = InvitationLetter.fillRequests(values: v, documentText: "{{body}} {{signature1}}")
+        XCTAssertEqual((r.first?["replaceAllText"] as? [String: Any])?["replaceText"] as? String, "One.\nTwo.\nThree.")
+    }
+
+    func testTopicDetailsAreBackgroundForTheAI() {
+        let v = InvitationLetter.values(context())
+        XCTAssertTrue(InvitationLetter.bodyPrompt(sample: "S", values: v, topicDetails: " Who pays? ").prompt.contains("BACKGROUND ON THE TOPIC:\nWho pays?\n"))
+        XCTAssertFalse(InvitationLetter.bodyPrompt(sample: "S", values: v).prompt.contains("BACKGROUND"))
     }
 
     func testContactPerson() {
@@ -251,7 +250,7 @@ final class InvitationLetterTests: XCTestCase {
         let ids = Set(SFFieldCatalog.fields.map(\.id))
         XCTAssertFalse(ids.contains("Opportunity.Invitation_Letter_Signer_1__c"), "signers are set per program")
         for f in ["Opportunity.Invitation_Letter_Status__c", "Campaign.Invitation_Letter_Signer_1__c", "Campaign.Invitation_Letter_Signer_2__c",
-                  "Campaign.Study_Tour_Topic__c", "User.Signature_Role__c", "User.Sponsoring_Organization__c"] {
+                  "Campaign.Study_Tour_Topic__c", "Campaign.Study_Tour_Topic_Details__c", "User.Signature_Role__c", "User.Sponsoring_Organization__c"] {
             XCTAssertTrue(ids.contains(f), f)
         }
     }

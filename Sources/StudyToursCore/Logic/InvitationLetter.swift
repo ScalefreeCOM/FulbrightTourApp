@@ -205,11 +205,14 @@ public enum InvitationLetter {
 
     public static func parseCheck(_ text: String) -> AICheck? { Assistant.decode(AICheck.self, from: text) }
 
+    /// Length of the program field with the topic's background (characters).
+    public static let topicDetailsLimit = 5000
+
     struct AdaptedBody: Decodable { var body: String }
 
     /// Adapts the sample text to one visit. Placeholders ({{…}}) are kept so they are filled afterwards.
     /// The signers are not given to the AI: it used to name them as the point of contact instead of the sample's person.
-    public static func bodyPrompt(sample: String, values: [String: String], notes: String = "") -> (system: String, prompt: String) {
+    public static func bodyPrompt(sample: String, values: [String: String], topicDetails: String = "", notes: String = "") -> (system: String, prompt: String) {
         let system = """
         You adapt the sample text of a formal letter requesting a meeting. The sponsoring organizations of a study \
         tour respectfully request that the addressee (often an ambassador or senior official of an embassy or public \
@@ -221,7 +224,10 @@ public enum InvitationLetter {
         letter around it. Replace the sample's theme with this topic and draw a clear, specific connection between \
         this host (its role and mandate, from the facts and generally known public information), the study group \
         (Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic \
-        matters to this group. Do not attribute positions, quotes or events to the host that are not generally \
+        matters to this group. If there is BACKGROUND ON THE TOPIC from the team, use it to understand what the \
+        group wants to explore and pick the questions that fit this host's mandate; say it in your own words, do not \
+        copy it or cover all of it, and name other institutions from it only if they matter for this host. \
+        Do not attribute positions, quotes or events to the host that are not generally \
         known, and do not invent facts, names, numbers or promises that are not given. Keep every \
         placeholder in double curly braces (e.g. {{organization}}) exactly as written. If the facts give a \
         "contact", name exactly this person, written exactly as given, as the only point of contact for scheduling \
@@ -231,7 +237,9 @@ public enum InvitationLetter {
         """
         let facts = values.filter { !$0.value.isEmpty && !$0.key.hasPrefix("signature") && !$0.key.hasPrefix("signer") && $0.key != "body" }
             .sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
-        var prompt = "FACTS ABOUT THIS VISIT:\n\(facts)\n\nSAMPLE TEXT:\n\(sample.prefix(8000))"
+        let details = topicDetails.trimmingCharacters(in: .whitespacesAndNewlines)
+        let background = details.isEmpty ? "" : "\n\nBACKGROUND ON THE TOPIC:\n\(details.prefix(topicDetailsLimit))"
+        var prompt = "FACTS ABOUT THIS VISIT:\n\(facts)\(background)\n\nSAMPLE TEXT:\n\(sample.prefix(8000))"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { prompt += "\n\nNOTES FROM THE TEAM:\n\(notes.prefix(2000))" }
         return (system, prompt)
     }
@@ -255,14 +263,16 @@ public enum InvitationLetter {
         public var date: Date
         /// Guiding theme of the program (e.g. "European Sovereignty"); the letter connects host, group and topic.
         public var topic: String
+        /// Background on the topic from the team, for the AI only.
+        public var topicDetails: String
         /// Who handles the scheduling, as written in the letter ("Ms. Jane Doe (jane.doe@example.com)"); "" = as in the sample.
         public var contact: String
 
         public init(tourName: String, city: String, tourStart: Date, tourEnd: Date, visit: HostVisit, addressee: Addressee,
-                    address: String, signers: [Signer], body: String, date: Date = Date(), topic: String = "", contact: String = "") {
+                    address: String, signers: [Signer], body: String, date: Date = Date(), topic: String = "", topicDetails: String = "", contact: String = "") {
             self.tourName = tourName; self.city = city; self.tourStart = tourStart; self.tourEnd = tourEnd; self.visit = visit
             self.addressee = addressee; self.address = address; self.signers = signers; self.body = body; self.date = date
-            self.topic = topic; self.contact = contact
+            self.topic = topic; self.topicDetails = topicDetails; self.contact = contact
         }
     }
 
@@ -318,33 +328,19 @@ public enum InvitationLetter {
 
     /// Google Docs batchUpdate requests: optional signature block, then {{body}} first (it may contain
     /// placeholders itself), then every other placeholder.
-    /// With `document` (the unfilled Doc) the paragraphs of the body are separated by paragraph spacing instead of
-    /// empty lines, which added up with the template's own spacing.
-    public static func fillRequests(values: [String: String], documentText: String, document: [String: Any]? = nil) -> [[String: Any]] {
-        var values = values
+    /// The body's paragraphs get no empty lines between them: the template's paragraph spacing separates them.
+    public static func fillRequests(values: [String: String], documentText: String) -> [[String: Any]] {
         var r: [[String: Any]] = []
-        if let body = values["body"], let document, let p = ReportDocument.bodyPlaceholder(in: document) {
-            values["body"] = singleSpaced(body)
-            // index-based, so before anything is inserted or replaced; the inserted paragraphs inherit this style
-            r.append(["updateParagraphStyle": [
-                "range": ["startIndex": p.index, "endIndex": p.index + p.length],
-                "paragraphStyle": ["spaceAbove": ["magnitude": 0, "unit": "PT"], "spaceBelow": ["magnitude": paragraphSpacing, "unit": "PT"]],
-                "fields": "spaceAbove,spaceBelow",
-            ] as [String: Any]])
-        }
         if !documentText.contains("{{signature1}}") {
             r.append(["insertText": ["endOfSegmentLocation": [String: Any](), "text": signatureBlock([])]])
         }
         func replace(_ key: String, _ value: String) -> [String: Any] {
             ["replaceAllText": ["containsText": ["text": "{{\(key)}}", "matchCase": true], "replaceText": value]]
         }
-        if let b = values["body"] { r.append(replace("body", b)) }
+        if let b = values["body"] { r.append(replace("body", singleSpaced(b))) }
         for (k, v) in values.sorted(by: { $0.key < $1.key }) where k != "body" { r.append(replace(k, v)) }
         return r
     }
-
-    /// Space after each paragraph of the letter text, in points.
-    static let paragraphSpacing = 8
 
     /// One line break between paragraphs: no empty lines.
     static func singleSpaced(_ text: String) -> String {

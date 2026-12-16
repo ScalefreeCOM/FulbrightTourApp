@@ -17,7 +17,7 @@ interface LetterItem {
 }
 interface Signer { id: string; name: string; email: string; role: string; organization: string }
 interface Overview {
-  programId: string; topic: string; signers: Signer[]; signersSaved: boolean; missingFields: string[];
+  programId: string; topic: string; topicDetails: string; topicDetailsAvailable: boolean; signers: Signer[]; signersSaved: boolean; missingFields: string[];
   templateConfigured: boolean; folderConfigured: boolean; folderName: string; sampleTextSet: boolean;
   aiConfigured: boolean; aiName: string; items: LetterItem[];
 }
@@ -104,11 +104,15 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
 
   function topicBox(o: Overview): HTMLElement {
     const input = h('input', { type: 'text', value: o.topic, placeholder: 'e.g. European Sovereignty' }) as HTMLInputElement;
+    const details = h('textarea', { rows: 5, placeholder: 'Questions, focus, background' }, o.topicDetails) as HTMLTextAreaElement;
     const save = h('button', null, 'Save') as HTMLButtonElement;
-    save.addEventListener('click', () => void act(save, () => api('saveProgramTopic', { programId: state.programId, topic: input.value }), () => { reloadAll(); return 'Topic saved'; }));
+    save.addEventListener('click', () => void act(save, () => api('saveProgramTopic', { programId: state.programId, topic: input.value, ...(o.topicDetailsAvailable ? { topicDetails: details.value } : {}) }), () => { reloadAll(); return 'Topic saved'; }));
     return h('div', { class: 'card' }, h('h3', null, 'Topic of this program'),
       h('div', { class: 'row' }, input, save),
-      h('p', { class: 'small muted' }, o.topic ? 'Every letter is written around this topic.' : 'Letters can only be created once the topic is set: the AI builds every letter around it.'));
+      h('p', { class: 'small muted' }, o.topic ? 'Every letter is written around this topic.' : 'Letters can only be created once the topic is set: the AI builds every letter around it.'),
+      o.topicDetailsAvailable
+        ? h('div', null, field('Additional information on the topic', details), h('p', { class: 'small muted' }, 'For the AI only: it picks what fits each host; the text is not copied into the letters.'))
+        : h('p', { class: 'small warn' }, 'Additional information on the topic needs a new field: deploy the Salesforce metadata package.'));
   }
 
   function signerBox(o: Overview, users: Signer[]): HTMLElement {

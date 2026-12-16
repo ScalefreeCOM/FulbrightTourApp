@@ -411,7 +411,7 @@ export const SCHEMA_KEYS = [
   'member.birthDate', 'member.nationality', 'member.identificationType', 'member.passportNumber', 'member.passportExpiry',
   'member.passportIssuingCountry', 'member.greeting', 'member.dietary', 'member.emergencyContact', 'member.emergencyPhone',
   'programMember.attendanceStatus', 'programMember.status',
-  'program.type', 'program.city', 'program.topic', 'program.driveFolder', 'program.agendaDocument', 'program.knowledgeBase',
+  'program.type', 'program.city', 'program.topic', 'program.topicDetails', 'program.driveFolder', 'program.agendaDocument', 'program.knowledgeBase',
   'program.feedbackForm', 'program.feedbackResponses', 'program.reportExternal', 'program.reportInternal', 'program.whatsappGroup',
   'program.letterSigner1', 'program.letterSigner2',
   'task.phase',

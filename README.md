@@ -207,6 +207,8 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
 3. **Topic.** Each program has a guiding topic (`Study_Tour_Topic__c` on the program, e.g. *European Sovereignty*),
    entered at the top of the card. Letters are only created once it is set: the AI builds every letter around it and
    connects the host, the group and the topic.
+   **Additional information on the topic** (`Study_Tour_Topic_Details__c`, optional) gives the AI background, such as the
+   questions the group wants to explore; it picks what fits each host and does not copy the text into the letters.
 4. **Create the letter.** The template (a Google Doc, chosen in Settings → Templates) is copied into the tour folder's
    sub-folder **Invitation letters** (name configurable) and filled in: `{{date}}`, `{{recipient_name}}`,
    `{{recipient_title}}`, `{{greeting}}`, `{{organization}}`, `{{address}}` (the organization's billing address),

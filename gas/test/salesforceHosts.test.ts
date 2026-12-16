@@ -4,7 +4,7 @@ import { Mapping } from '../src/core/mapping';
 import { SF_PROP, SalesforceClient } from '../src/services/salesforce';
 import {
   accountAddress, contacts, findPeopleByEmail, hostVisits, invitationLetters, letterAddressees, letterSigners, missingLetterFields,
-  saveSignerDefaults, searchAccounts, setProgramLetterSigners, setProgramTopic, sfDateTime, stageLabel, updateLetter, updateVisitTime,
+  saveSignerDefaults, searchAccounts, setProgramLetterSigners, setProgramTopic, setProgramTopicDetails, sfDateTime, stageLabel, updateLetter, updateVisitTime,
 } from '../src/services/salesforceHosts';
 import { fakePlatform, json } from './helpers/fakePlatform';
 import type { FakePlatform } from './helpers/fakePlatform';
@@ -20,7 +20,7 @@ function setup(opts: { oppFields?: string[]; queries?: [string, unknown[]][] } =
   const sf = new SalesforceClient(p, config, new Mapping());
   const describes: Record<string, string[]> = {
     Opportunity: opts.oppFields ?? OPP_FIELDS,
-    Campaign: ['Id', 'Name', 'Study_Tour_Topic__c', 'Invitation_Letter_Signer_1__c', 'Invitation_Letter_Signer_2__c'],
+    Campaign: ['Id', 'Name', 'Study_Tour_Topic__c', 'Study_Tour_Topic_Details__c', 'Invitation_Letter_Signer_1__c', 'Invitation_Letter_Signer_2__c'],
     Contact: ['Id', 'VIP__c', 'Greeting__c'],
     User: ['Id', 'Name', 'Signature_Role__c', 'Sponsoring_Organization__c'],
   };
@@ -138,6 +138,14 @@ describe('writes', () => {
     expect(JSON.parse(patches(p)[1].body!)).toEqual({ Study_Tour_Topic__c: 'Digital Democracy' });
     saveSignerDefaults(sf, '005000000000001AAA', 'Executive Director', '');
     expect(JSON.parse(patches(p)[2].body!)).toEqual({ Signature_Role__c: 'Executive Director', Sponsoring_Organization__c: null });
+  });
+
+  it('saves the topic details and refuses too long ones', () => {
+    const { p, sf } = setup();
+    p.respond((r) => (r.method === 'patch' ? { status: 204, body: '' } : undefined));
+    expect(setProgramTopicDetails(sf, '701000000000001AAA', ' Who pays? ')).toBe('Who pays?');
+    expect(JSON.parse(patches(p)[0].body!)).toEqual({ Study_Tour_Topic_Details__c: 'Who pays?' });
+    expect(() => setProgramTopicDetails(sf, '701000000000001AAA', 'x'.repeat(5001))).toThrow(/too long/);
   });
 
   it('says what to deploy when the fields are missing', () => {

@@ -9,6 +9,7 @@ extension F {
     static var letterSigner1: String { SFMap["program.letterSigner1"] }
     static var letterSigner2: String { SFMap["program.letterSigner2"] }
     static var programTopic: String { SFMap["program.topic"] }
+    static var programTopicDetails: String { SFMap["program.topicDetails"] }
     static var letterSigningId: String { SFMap["hostVisit.letterSigningId"] }
     static var signatureRole: String { SFMap["user.signatureRole"] }
     static var sponsoringOrganization: String { SFMap["user.sponsoringOrganization"] }
@@ -48,6 +49,20 @@ extension SalesforceClient {
     public func setProgramTopic(programId: String, topic: String) async throws {
         let t = topic.trimmingCharacters(in: .whitespacesAndNewlines)
         try await call("PATCH", "/sobjects/Campaign/\(programId)", body: [F.programTopic: t.isEmpty ? NSNull() : String(t.prefix(255))] as [String: Any])
+    }
+
+    /// Background on the topic, for the AI (nil if the org lacks the field).
+    public func programTopicDetails(programId: String) async throws -> String? {
+        guard try await fieldNames(of: "Campaign").contains(F.programTopicDetails) else { return nil }
+        let r = try await query("SELECT \(F.programTopicDetails) FROM Campaign WHERE Id = '\(Self.esc(programId))' LIMIT 1").first
+        return (r?[F.programTopicDetails] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func setProgramTopicDetails(programId: String, details: String) async throws {
+        guard details.count <= InvitationLetter.topicDetailsLimit else {
+            throw AppError("The additional information on the topic is too long (\(details.count) of \(InvitationLetter.topicDetailsLimit) characters).")
+        }
+        try await call("PATCH", "/sobjects/Campaign/\(programId)", body: [F.programTopicDetails: details.isEmpty ? NSNull() : details] as [String: Any])
     }
 
     /// Sets the program's two signers (used for every invitation letter of the program).

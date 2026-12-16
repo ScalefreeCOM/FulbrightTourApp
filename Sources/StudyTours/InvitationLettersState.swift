@@ -14,6 +14,9 @@ struct LetterState {
     var users: [InvitationLetter.Signer] = []
     /// The program's two signers (User Ids on the Campaign; empty = not chosen yet). Same for every letter of the program.
     var programSignerIds: [String] = []
+    /// Background on the topic for the AI (Campaign); false = the org lacks the field.
+    var topicDetails = ""
+    var topicDetailsAvailable = true
     /// The program's guiding topic (Campaign); every letter is written around it.
     var topic = ""
     /// Role / organization typed on the card for the program's signers (not saved on the user record), per User Id.
@@ -80,13 +83,18 @@ extension AppState {
         }
     }
 
-    /// Saves the program's guiding topic on the program (Campaign).
-    func saveProgramTopic(_ topic: String) {
+    /// Saves the program's guiding topic and its background on the program (Campaign).
+    func saveProgramTopic(_ topic: String, details: String) {
         let cid = tour.campaignId
         let t = topic.trimmingCharacters(in: .whitespacesAndNewlines)
         run("Saving the program's topic…") {
             try await self.salesforce.setProgramTopic(programId: cid, topic: t)
             self.letters.topic = t
+            let d = details.trimmingCharacters(in: .whitespacesAndNewlines)
+            if self.letters.topicDetailsAvailable, d != self.letters.topicDetails {
+                try await self.salesforce.setProgramTopicDetails(programId: cid, details: d)
+                self.letters.topicDetails = d
+            }
         }
     }
 
@@ -115,6 +123,7 @@ extension AppState {
             l.addressees = try await self.salesforce.letterAddressees(opportunityIds: ids)
             l.users = try await self.salesforce.letterSigners()
             l.programSignerIds = (try? await self.salesforce.programLetterSigners(programId: cid)) ?? []
+            if let d = try? await self.salesforce.programTopicDetails(programId: cid) { l.topicDetails = d } else { l.topicDetailsAvailable = false }
             l.topic = (try? await self.salesforce.programTopic(programId: cid)) ?? ""
             // keep what was picked/typed on the cards
             l.chosenAddressee = self.letters.chosenAddressee; l.signerEdits = self.letters.signerEdits
@@ -186,8 +195,7 @@ extension AppState {
         if !sample.isEmpty, settings.letters.adaptWithAI, letters.topic.isEmpty {
             throw AppError("Enter the program's topic first — every letter is written around it.")
         }
-        let templateDoc = try await google.document(template)
-        let templateText = InvitationLetter.plainText(templateDoc)
+        let templateText = InvitationLetter.plainText(try await google.document(template))
         if !sample.isEmpty && !templateText.contains("{{body}}") {
             throw AppError("The template has no {{body}} placeholder — add it where the letter text goes (or clear the sample text in Settings).")
         }
@@ -195,10 +203,11 @@ extension AppState {
         if let acc = visit.accountId, !acc.isEmpty { address = try await salesforce.postalAddress(accountId: acc) }
         var ctx = InvitationLetter.Context(tourName: tour.name, city: tour.city, tourStart: tour.startDate, tourEnd: tour.endDate,
                                            visit: visit, addressee: addressee, address: address, signers: signers, body: sample,
-                                           topic: letters.topic, contact: settings.letters.effectiveContact)
+                                           topic: letters.topic, topicDetails: letters.topicDetails, contact: settings.letters.effectiveContact)
         if !sample.isEmpty, settings.letters.adaptWithAI, ai.isConfigured {
             busy = "Adapting the letter text with \(ai.name)…"
-            let p = InvitationLetter.bodyPrompt(sample: sample, values: InvitationLetter.values(ctx), notes: letters.notes[visit.id] ?? "")
+            let p = InvitationLetter.bodyPrompt(sample: sample, values: InvitationLetter.values(ctx), topicDetails: ctx.topicDetails,
+                                                notes: letters.notes[visit.id] ?? "")
             if let text = try? await ai.generate(system: p.system, prompt: p.prompt, json: true, temperature: 0.3),
                let body = InvitationLetter.parseBody(text) {
                 ctx.body = body
@@ -210,7 +219,7 @@ extension AppState {
         let folder = try await google.subfolder(named: settings.letters.effectiveFolderName, in: tour.driveFolderId)
         let name = InvitationLetter.documentName(program: tour.name, organization: visit.organization.isEmpty ? visit.name : visit.organization)
         let doc = try await google.copyFile(template, name: name, parent: folder)
-        try await google.updateDocument(doc, requests: InvitationLetter.fillRequests(values: InvitationLetter.values(ctx), documentText: templateText, document: templateDoc))
+        try await google.updateDocument(doc, requests: InvitationLetter.fillRequests(values: InvitationLetter.values(ctx), documentText: templateText))
         let filled = try await google.document(doc)
         try await google.updateDocument(doc, requests: InvitationLetter.hideTagRequests(filled))
         try await salesforce.updateLetter(opportunityId: visit.id, [

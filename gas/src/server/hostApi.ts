@@ -11,7 +11,7 @@ import { createLetterDocument, documentText, openComments } from '../services/do
 import { loadProgram } from '../services/salesforceProgram';
 import {
   accountPostalAddress, hostVisits, invitationLetters, isDeclined, letterAddressees, letterSigners, setStage, missingLetterFields,
-  saveSignerDefaults, setProgramLetterSigners, setProgramTopic, stageLabel, updateLetter, updateVisitTime,
+  saveSignerDefaults, setProgramLetterSigners, setProgramTopic, setProgramTopicDetails, stageLabel, updateLetter, updateVisitTime,
 } from '../services/salesforceHosts';
 import { need } from './registry';
 import type { Ctx, HandlerMap } from './registry';
@@ -51,6 +51,10 @@ export interface LetterItem {
 export interface LetterOverview {
   programId: string;
   topic: string;
+  /** Background on the topic for the AI. */
+  topicDetails: string;
+  /** The org has the field for it. */
+  topicDetailsAvailable: boolean;
   /** The program's signers, else the configured defaults (empty = nobody found). */
   signers: Signer[];
   /** The two signers are saved on the program. */
@@ -142,7 +146,7 @@ export const hostApi: HandlerMap = {
     const { signers, saved } = resolveSigners(ctx, program, letterSigners(ctx.sf));
     const now = ctx.platform.now();
     return {
-      programId, topic: program.topic, signers, signersSaved: saved,
+      programId, topic: program.topic, topicDetails: program.topicDetails ?? '', topicDetailsAvailable: program.topicDetails !== undefined, signers, signersSaved: saved,
       missingFields: missingLetterFields(ctx.sf),
       templateConfigured: ctx.config.invitationLetterTemplateId !== '',
       folderConfigured: !!program.driveFolder,
@@ -209,7 +213,8 @@ export const hostApi: HandlerMap = {
 
   saveProgramTopic: (ctx, args) => {
     const topic = setProgramTopic(ctx.sf, sfId(args, 'programId'), typeof args.topic === 'string' ? args.topic : '');
-    return { topic };
+    if (typeof args.topicDetails !== 'string') return { topic };
+    return { topic, topicDetails: setProgramTopicDetails(ctx.sf, sfId(args, 'programId'), args.topicDetails) };
   },
 
   // MARK: 3 Create the Google Doc
@@ -257,7 +262,7 @@ export const hostApi: HandlerMap = {
     if (sample !== '' && ctx.ai.isConfigured) {
       try {
         const notes = typeof args.notes === 'string' ? args.notes : '';
-        const p = bodyPrompt(sample, values(context), notes);
+        const p = bodyPrompt(sample, values(context), notes, program.topicDetails ?? '');
         const body = parseBody(ctx.ai.generate({ system: p.system, prompt: p.prompt, json: true }));
         if (body) context.body = body; else warning = `${ctx.ai.name} gave no usable text: the sample text is used; adjust it in Google Docs.`;
       } catch {
