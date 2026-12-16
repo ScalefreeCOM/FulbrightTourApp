@@ -109,6 +109,9 @@ struct ContentView: View {
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
                     Sidebar().frame(width: 250)
+                        #if os(macOS)
+                        .padding(.top, 20)      // only here: room for the window buttons (hidden title bar)
+                        #endif
                     ZStack(alignment: .bottom) {
                         DetailRouter().frame(maxWidth: .infinity, maxHeight: .infinity)
                         StatusBar()
@@ -122,8 +125,12 @@ struct ContentView: View {
                 PartnerFooter()
             }
             .padding(.horizontal, 12)
-            .padding(.top, 34)      // room for the window buttons (hidden title bar)
+            .padding(.top, 12)
             .padding(.bottom, 12)
+            #if os(macOS)
+            // the hidden title bar still counts as safe area: use it, so the panels start at the top
+            .ignoresSafeArea(.container, edges: .top)
+            #endif
         }
     }
 }

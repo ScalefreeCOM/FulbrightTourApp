@@ -1,0 +1,2 @@
+// Committed. Pulls in the per-developer team id if present.
+#include? "Signing.local.xcconfig"

@@ -199,6 +199,9 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    checks from the AI's knowledge whether the person still holds the office (may be outdated), and a link searches
    the web. Nothing is created until a team member confirms *I checked: currently in office*; the person and the
    date are saved on the visit.
+   The app also checks the **greeting** (missing, first name only, too casual, or naming someone else) and the program's
+   **city** (missing, or different from the program's name). *Suggest* proposes a formal greeting for the office, never
+   guessing Mr. or Ms.; *Save on contact* stores it on the contact. Without a city or greeting no letter is created.
 2. **Signers.** Two team members (Salesforce users) sign all letters of a program; they are saved on the program
    (`Invitation_Letter_Signer_1__c`, `Invitation_Letter_Signer_2__c`) and chosen at the top of the card. Until then the
    app proposes the ones chosen in Settings, else `invitationLetterSigners` from the config file. Their **role** and
@@ -207,6 +210,8 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
 3. **Topic.** Each program has a guiding topic (`Study_Tour_Topic__c` on the program, e.g. *European Sovereignty*),
    entered at the top of the card. Letters are only created once it is set: the AI builds every letter around it and
    connects the host, the group and the topic.
+   **Additional information on the topic** (`Study_Tour_Topic_Details__c`, optional) gives the AI background, such as the
+   questions the group wants to explore; it picks what fits each host and does not copy the text into the letters.
 4. **Create the letter.** The template (a Google Doc, chosen in Settings → Templates) is copied into the tour folder's
    sub-folder **Invitation letters** (name configurable) and filled in: `{{date}}`, `{{recipient_name}}`,
    `{{recipient_title}}`, `{{greeting}}`, `{{organization}}`, `{{address}}` (the organization's billing address),
@@ -214,6 +219,9 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    `{{signer1_organization}}` (and the same for signer 2). The **sample text** (from Settings, else
    `invitationLetterSampleText` in the config file) goes where the template has `{{body}}`; the AI adapts it to the
    visit (institution, addressee, dates, topic, team notes) in a formal diplomatic register, without inventing facts.
+   The **contact person for scheduling** is set in Settings → Templates (else `invitationLetterContact` in the config file,
+   else the person in the sample text); the app warns if the text does not name them or names a signer instead.
+   `{{contact}}` puts the person into the template or the sample text.
    `{{signature1}}` and `{{signature2}}` mark where the signatures go; without them a signature block is added at the end.
 5. **Review in Google Docs.** *Ask team to review* sets the status to *In review* and puts the request with the link
    into the team chat box (you press Send). The team comments and suggests in the Doc; *Check comments* lists the open
@@ -615,6 +623,7 @@ cp config/studytours.config.example.json config/studytours.config.json
 | `feedbackConsentKeywords` | Optional: words identifying the form's consent question (default: quote, publish, consent, zitieren, veröffentlichen …) |
 | `invitationLetterTemplateId` | Optional: Google Doc used as invitation letter template (can also be chosen in Settings) |
 | `invitationLetterSigners` | Optional: the two default signers of invitation letters — names, first names or emails of Salesforce users |
+| `invitationLetterContact` | Optional: contact person for scheduling, exactly as written in the letters (can also be set in Settings) |
 | `knowledgeBaseURL` | Default knowledge base (Google Doc) for the email assistant |
 | `googleChatSpace` | Optional: link to the team's Google Chat space (can also be picked in the app's Settings) |
 | `geminiSponsorKeySuffix` | Optional: last characters of a sponsored Gemini API key. With that key the footer says "… AI tokens sponsored by" the maintainer; any other key shows "Custom Gemini AI key applied · … tokens used". The token count is the lifetime total on that Mac |
@@ -732,7 +741,7 @@ Logos and the background artwork are trademarks of their owners and are not incl
 - Every attendee list sent to a host leaves a "data shared with …" record on each member.
 - The web remote control serves no passport/ID data and no mail texts, only over HTTPS, and only to the Mac user
   who runs the app (see *Web remote control*). Turn it off in Settings if the Mac is in an untrusted network.
-- Secrets (refresh tokens, API keys, Google client secret) are stored in the Keychain (macOS / iPadOS) as one item,
+- Secrets (refresh tokens, API keys, Google client secret) are stored in the Keychain (macOS / iPadOS) as one item that syncs through iCloud Keychain to the user's other devices on the same Apple Account (a build without the iCloud Keychain entitlement, such as an ad-hoc signed Mac build, keeps it on that device only),
   so an ad-hoc signed build asks for the Keychain password once after a rebuild (not once per secret); the shared
   keys are handed to team members only as an encrypted team key file.
 

@@ -66,6 +66,35 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertTrue(InvitationLetter.Concern.noAddressee.isBlocking)
     }
 
+    func testGreetingCheck() {
+        var a = addressee()   // Jane Doe, Ambassador
+        for g in ["Dear Ambassador Doe:", "Dear Ms. Doe:", "Your Excellency:", "Dear Ambassador:", "Dear Jane Doe:", "Sehr geehrte Damen und Herren,"] {
+            XCTAssertNil(InvitationLetter.greetingProblem(g, for: a), g)
+        }
+        XCTAssertEqual(InvitationLetter.greetingProblem("Dear Jane:", for: a), .firstName)
+        XCTAssertEqual(InvitationLetter.greetingProblem("Hi Ms. Doe,", for: a), .informal)
+        XCTAssertEqual(InvitationLetter.greetingProblem("Dear Ms. Example:", for: a), .otherPerson)
+        a.greeting = "Dear Jane:"
+        let c = InvitationLetter.concerns(for: a, officialCount: 1, visitAccountId: nil)
+        XCTAssertEqual(c, [.greeting(.firstName, "Dear Jane:")])
+        XCTAssertFalse(c[0].isBlocking)
+        // no guessed "Mr."/"Ms."
+        a.salutation = ""; XCTAssertEqual(InvitationLetter.formalGreeting(for: a), "Dear Jane Doe:")
+        a.salutation = "Dr."; XCTAssertEqual(InvitationLetter.formalGreeting(for: a), "Dear Dr. Doe:")
+        XCTAssertTrue(InvitationLetter.greetingPrompt(a, organization: "Example Embassy", sample: "Text").prompt.contains("Position: Ambassador"))
+        XCTAssertEqual(InvitationLetter.parseGreeting(#"{"greeting": " Dear Ambassador Doe: ", "explanation": "Office"}"#, for: a)?.greeting, "Dear Ambassador Doe:")
+        XCTAssertNil(InvitationLetter.parseGreeting(#"{"greeting": "Dear Jane:"}"#, for: a), "an informal suggestion is refused")
+    }
+
+    func testCityCheck() {
+        XCTAssertEqual(InvitationLetter.city(fromProgramName: "2027.04 Luxembourg Study Tour"), "Luxembourg")
+        XCTAssertEqual(InvitationLetter.cityProblem(city: " ", programName: "2027.04 Luxembourg Study Tour"), .missing(suggestion: "Luxembourg"))
+        XCTAssertEqual(InvitationLetter.cityProblem(city: "Berlin", programName: "2027.04 Luxembourg Study Tour"), .differs(fromName: "Luxembourg"))
+        XCTAssertNil(InvitationLetter.cityProblem(city: "Luxembourg", programName: "2027.04 Luxembourg Study Tour"))
+        XCTAssertNil(InvitationLetter.cityProblem(city: "New York City", programName: "Study Tour New York 2027"))
+        XCTAssertNil(InvitationLetter.cityProblem(city: "Berlin", programName: "Study Tour 2027"))
+    }
+
     func testProposedAddressee() {
         var a = addressee(); a.id = "003A"
         var b = addressee(); b.id = "003B"; b.isPrimary = true
@@ -137,6 +166,33 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertNotNil(try JSONSerialization.data(withJSONObject: ["requests": r]))
     }
 
+    func testBodyHasNoEmptyLines() {
+        let v = InvitationLetter.values(context(body: "One.\n\nTwo. \n \n\nThree."))
+        let r = InvitationLetter.fillRequests(values: v, documentText: "{{body}} {{signature1}}")
+        XCTAssertEqual((r.first?["replaceAllText"] as? [String: Any])?["replaceText"] as? String, "One.\nTwo.\nThree.")
+    }
+
+    func testTopicDetailsAreBackgroundForTheAI() {
+        let v = InvitationLetter.values(context())
+        XCTAssertTrue(InvitationLetter.bodyPrompt(sample: "S", values: v, topicDetails: " Who pays? ").prompt.contains("BACKGROUND ON THE TOPIC:\nWho pays?\n"))
+        XCTAssertFalse(InvitationLetter.bodyPrompt(sample: "S", values: v).prompt.contains("BACKGROUND"))
+    }
+
+    func testContactPerson() {
+        var c = context(); c.contact = "Ms. Erika Example"
+        let p = InvitationLetter.bodyPrompt(sample: "Sample", values: InvitationLetter.values(c))
+        XCTAssertTrue(p.prompt.contains("contact: Ms. Erika Example"))
+        func w(_ body: String, sample: String = "Sample", contact: String = "Ms. Erika Example") -> String {
+            InvitationLetter.contactWarning(body: body, sample: sample, contact: contact, signers: c.signers)
+        }
+        XCTAssertEqual(w("Please contact Ms. Erika Example."), "")
+        XCTAssertFalse(w("Please contact us.").isEmpty, "configured contact missing")
+        XCTAssertFalse(w("Please contact Mr. Doe.", contact: "").isEmpty, "signer named as contact")
+        XCTAssertEqual(w("Please contact Mr. Doe.", sample: "Ask Mr. Doe.", contact: ""), "", "the sample names them")
+        var s = InvitationLetterSettings(); s.contact = "  Ms. Erika Example "
+        XCTAssertEqual(s.effectiveContact, "Ms. Erika Example")
+    }
+
     func testUnfilledPlaceholdersAndMissingTags() {
         XCTAssertEqual(InvitationLetter.unfilledPlaceholders(in: "Dear {{greting}}, {{ city }} {{greting}}"), ["{{greting}}", "{{ city }}"])
         XCTAssertEqual(InvitationLetter.missingSignatureTags(in: "x [signature:signer1___] y"), ["signer2"])
@@ -167,6 +223,8 @@ final class InvitationLetterTests: XCTestCase {
         let p = InvitationLetter.bodyPrompt(sample: "Sample {{organization}}", values: InvitationLetter.values(context()), notes: "Mention the panel")
         XCTAssertTrue(p.prompt.contains("organization: Example Embassy"))
         XCTAssertFalse(p.prompt.contains("signature1"), "signature tags are not facts")
+        XCTAssertFalse(p.prompt.contains("signer") || p.prompt.contains("John Doe"), "the AI must not name signers as the contact")
+        XCTAssertTrue(p.system.contains("only point of contact"), "the sample's scheduling contact is kept")
         XCTAssertTrue(p.prompt.contains("Mention the panel"))
         XCTAssertTrue(p.prompt.contains("topic: Digital Democracy"), "the program's topic is a fact for the AI")
         XCTAssertTrue(p.system.contains("guiding topic") && p.system.contains("formal"), "letter is built around the topic, formal register")
@@ -221,7 +279,7 @@ final class InvitationLetterTests: XCTestCase {
         let ids = Set(SFFieldCatalog.fields.map(\.id))
         XCTAssertFalse(ids.contains("Opportunity.Invitation_Letter_Signer_1__c"), "signers are set per program")
         for f in ["Opportunity.Invitation_Letter_Status__c", "Campaign.Invitation_Letter_Signer_1__c", "Campaign.Invitation_Letter_Signer_2__c",
-                  "Campaign.Study_Tour_Topic__c", "User.Signature_Role__c", "User.Sponsoring_Organization__c"] {
+                  "Campaign.Study_Tour_Topic__c", "Campaign.Study_Tour_Topic_Details__c", "User.Signature_Role__c", "User.Sponsoring_Organization__c"] {
             XCTAssertTrue(ids.contains(f), f)
         }
     }

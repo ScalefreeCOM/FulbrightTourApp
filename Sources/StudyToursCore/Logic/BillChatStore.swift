@@ -26,6 +26,8 @@ public struct BillChatStore: Sendable {
     /// iCloud Drive if it is set up on this Mac, else the app's folder. Screenshot runs use their empty folder.
     public static func standard() -> BillChatStore {
         if let o = Store.directoryOverride { return BillChatStore(directory: o.appendingPathComponent("Bill Chats", isDirectory: true)) }
+        #if os(macOS)
+        // The Mac reads iCloud Drive's folder directly; iPadOS apps cannot, so the iPad keeps chats in the app's folder.
         let iCloud = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
         var isDir: ObjCBool = false
@@ -33,6 +35,7 @@ public struct BillChatStore: Sendable {
             return BillChatStore(directory: iCloud.appendingPathComponent("Fulbright Study Tours/Bill Chats", isDirectory: true),
                                  syncsWithICloud: true)
         }
+        #endif
         return BillChatStore(directory: Store.directory.appendingPathComponent("Bill Chats", isDirectory: true))
     }
 

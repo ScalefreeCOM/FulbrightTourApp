@@ -2,16 +2,16 @@ import { AppError } from '../platform';
 import { googleId, letterSampleText } from '../core/config';
 import type { HostVisit, ProgramRecord } from '../core/types';
 import {
-  bodyPrompt, checkPrompt, concerns, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
+  GREETING_LIMIT, bodyPrompt, checkPrompt, cityProblem, concerns, contactWarning, formalGreeting, greetingPrompt, parseGreeting, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
   statusLabel, statusSalesforceValue, statusStepIndex, values, DEFAULT_LETTER_FOLDER,
 } from '../core/invitationLetter';
-import type { Addressee, Concern, LetterRecord, LetterStatus, Signer } from '../core/invitationLetter';
+import type { Addressee, CityProblem, Concern, LetterRecord, LetterStatus, Signer } from '../core/invitationLetter';
 import { Drive } from '../services/drive';
 import { createLetterDocument, documentText, openComments } from '../services/docsLetters';
 import { loadProgram } from '../services/salesforceProgram';
 import {
   accountPostalAddress, hostVisits, invitationLetters, isDeclined, letterAddressees, letterSigners, setStage, missingLetterFields,
-  saveSignerDefaults, setProgramLetterSigners, setProgramTopic, stageLabel, updateLetter, updateVisitTime,
+  saveSignerDefaults, setProgramLetterSigners, setContactGreeting, setProgramCity, setProgramTopic, setProgramTopicDetails, stageLabel, updateLetter, updateVisitTime,
 } from '../services/salesforceHosts';
 import { need } from './registry';
 import type { Ctx, HandlerMap } from './registry';
@@ -50,7 +50,13 @@ export interface LetterItem {
 
 export interface LetterOverview {
   programId: string;
+  /** The program's city is missing or does not match its name. */
+  cityProblem: CityProblem | null;
   topic: string;
+  /** Background on the topic for the AI. */
+  topicDetails: string;
+  /** The org has the field for it. */
+  topicDetailsAvailable: boolean;
   /** The program's signers, else the configured defaults (empty = nobody found). */
   signers: Signer[];
   /** The two signers are saved on the program. */
@@ -142,7 +148,7 @@ export const hostApi: HandlerMap = {
     const { signers, saved } = resolveSigners(ctx, program, letterSigners(ctx.sf));
     const now = ctx.platform.now();
     return {
-      programId, topic: program.topic, signers, signersSaved: saved,
+      programId, cityProblem: cityProblem(program.city, program.name), topic: program.topic, topicDetails: program.topicDetails ?? '', topicDetailsAvailable: program.topicDetails !== undefined, signers, signersSaved: saved,
       missingFields: missingLetterFields(ctx.sf),
       templateConfigured: ctx.config.invitationLetterTemplateId !== '',
       folderConfigured: !!program.driveFolder,
@@ -180,6 +186,30 @@ export const hostApi: HandlerMap = {
     };
   },
 
+  /** A formal greeting for the addressee (AI, else form of address and name). Nothing is saved. */
+  suggestGreeting: (ctx, args) => {
+    const { visit } = loadVisit(ctx, sfId(args, 'visitId'));
+    const record = invitationLetters(ctx.sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
+    const a = chosenAddressee(letterAddressees(ctx.sf, [visit.id])[visit.id] ?? [], record, typeof args.contactId === 'string' ? args.contactId : undefined);
+    if (!a) throw new AppError('No VIP contact is linked to this visit.');
+    const fallback = 'It uses the form of address and name on the contact.';
+    if (!ctx.ai.isConfigured) return { contactId: a.id, greeting: formalGreeting(a), explanation: fallback };
+    const p = greetingPrompt(a, visit.organization, letterSampleText(ctx.platform));
+    const s = parseGreeting(ctx.ai.generate({ system: p.system, prompt: p.prompt, json: true }), a);
+    return s ? { contactId: a.id, ...s } : { contactId: a.id, greeting: formalGreeting(a), explanation: `${ctx.ai.name} gave no usable greeting. ${fallback}` };
+  },
+
+  /** Saves the greeting on the visit's VIP contact. */
+  saveGreeting: (ctx, args) => {
+    const { visit } = loadVisit(ctx, sfId(args, 'visitId'));
+    const a = (letterAddressees(ctx.sf, [visit.id])[visit.id] ?? []).find((v) => same15(v.id, sfId(args, 'contactId')));
+    if (!a) throw new AppError('This contact is not a VIP linked to the visit.');
+    const greeting = need(args, 'greeting').trim();
+    if (greeting === '' || greeting.length > GREETING_LIMIT) throw new AppError(`Enter a greeting of at most ${GREETING_LIMIT} characters.`);
+    setContactGreeting(ctx.sf, a.id, greeting);
+    return { saved: true };
+  },
+
   /** The user confirmed that the picked VIP currently holds the office: who and when are saved on the visit. */
   confirmAddressee: (ctx, args) => {
     const { visit } = loadVisit(ctx, sfId(args, 'visitId'));
@@ -192,6 +222,13 @@ export const hostApi: HandlerMap = {
   },
 
   // MARK: 2 Signers and topic
+
+  saveProgramCity: (ctx, args) => {
+    const city = need(args, 'city').trim();
+    if (city === '') throw new AppError('Enter the city.');
+    setProgramCity(ctx.sf, sfId(args, 'programId'), city);
+    return { saved: true };
+  },
 
   saveLetterSigners: (ctx, args) => {
     const programId = sfId(args, 'programId'), s1 = sfId(args, 'signer1Id'), s2 = sfId(args, 'signer2Id');
@@ -209,7 +246,8 @@ export const hostApi: HandlerMap = {
 
   saveProgramTopic: (ctx, args) => {
     const topic = setProgramTopic(ctx.sf, sfId(args, 'programId'), typeof args.topic === 'string' ? args.topic : '');
-    return { topic };
+    if (typeof args.topicDetails !== 'string') return { topic };
+    return { topic, topicDetails: setProgramTopicDetails(ctx.sf, sfId(args, 'programId'), args.topicDetails) };
   },
 
   // MARK: 3 Create the Google Doc
@@ -237,6 +275,9 @@ export const hostApi: HandlerMap = {
     const program = loadProgram(sf, programId);
     const tourFolderId = googleId(program.driveFolder ?? '');
     if (tourFolderId === '') throw new AppError('Create the tour folder in Drive first (Setup phase).');
+    const cp = cityProblem(program.city, program.name);
+    if (cp?.blocking) throw new AppError(cp.message);
+    if (addressee.greeting.trim() === '') throw new AppError(`${addressee.name} has no greeting: enter or suggest one on the card and save it on the contact.`);
     if (program.topic.trim() === '') throw new AppError("Enter the program's topic first: every letter is written around it.");
     const { signers, saved } = resolveSigners(ctx, program, letterSigners(sf));
     if (signers.length !== 2 || same15(signers[0].id, signers[1].id)) throw new AppError("Choose the program's two signers (different people).");
@@ -251,12 +292,13 @@ export const hostApi: HandlerMap = {
     const context = {
       tourName: program.name, city: program.city, tourStart: program.start, tourEnd: program.end, visit, addressee,
       address, signers, body: sample, date: ctx.platform.now(), topic: program.topic.trim(),
+      contact: ctx.config.invitationLetterContact.trim(),
     };
     let warning = '';
     if (sample !== '' && ctx.ai.isConfigured) {
       try {
         const notes = typeof args.notes === 'string' ? args.notes : '';
-        const p = bodyPrompt(sample, values(context), notes);
+        const p = bodyPrompt(sample, values(context), notes, program.topicDetails ?? '');
         const body = parseBody(ctx.ai.generate({ system: p.system, prompt: p.prompt, json: true }));
         if (body) context.body = body; else warning = `${ctx.ai.name} gave no usable text: the sample text is used; adjust it in Google Docs.`;
       } catch {
@@ -264,6 +306,10 @@ export const hostApi: HandlerMap = {
       }
     } else if (sample !== '') {
       warning = 'No AI key is set up: the sample text is used as it is; adjust it in Google Docs.';
+    }
+    if (sample !== '') {
+      const w = contactWarning(context.body, sample, context.contact, signers);
+      if (w !== '') warning = warning === '' ? w : `${warning} ${w}`;
     }
     const name = documentName(program.name, visit.organization === '' ? visit.name : visit.organization);
     const created = createLetterDocument(ctx.platform, {

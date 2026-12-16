@@ -99,6 +99,7 @@ public enum InvitationLetter {
 
     public enum Concern: Hashable, Sendable {
         case noAddressee, severalOfficials(Int), formerTitle(String), provisionalTitle(String), noTitle, noGreeting
+        case greeting(GreetingProblem, String)
         case otherOrganization(String), stale(Date)
 
         /// Blocks creating the letter until resolved (others only need the user's confirmation).
@@ -113,7 +114,8 @@ public enum InvitationLetter {
             case .formerTitle(let t): return "The title “\(t)” suggests a former office holder — the letter must go to the person currently in office."
             case .provisionalTitle(let t): return "The title “\(t)” is acting/interim — check whether the letter should go to this person."
             case .noTitle: return "No title on the contact — the letter needs the official's current position."
-            case .noGreeting: return "No greeting (salutation) on the contact."
+            case .noGreeting: return "No greeting (salutation) on the contact — needed before the letter is created."
+            case .greeting(let p, let g): return "“\(g)” \(p.message)"
             case .otherOrganization(let o): return "The contact belongs to “\(o)”, not to the visited organization."
             case .stale(let d): return "Contact not updated since \(d.formatted(date: .abbreviated, time: .omitted)) — positions change; check that it is still current."
             }
@@ -135,6 +137,7 @@ public enum InvitationLetter {
             out.append(.provisionalTitle(title))
         }
         if a.greeting.trimmingCharacters(in: .whitespaces).isEmpty { out.append(.noGreeting) }
+        else if let p = greetingProblem(a.greeting, for: a) { out.append(.greeting(p, a.greeting)) }
         if let v = visitAccountId, let c = a.accountId, !v.isEmpty, !c.isEmpty, v.prefix(15) != c.prefix(15) {
             out.append(.otherOrganization(a.accountName))
         }
@@ -142,6 +145,117 @@ public enum InvitationLetter {
             out.append(.stale(m))
         }
         return out
+    }
+
+    // MARK: Greeting and city
+
+    public enum GreetingProblem: Hashable, Sendable {
+        case informal, firstName, otherPerson
+        public var message: String {
+            switch self {
+            case .informal: return "is too informal for an official letter."
+            case .firstName: return "uses only the first name — too informal for an official letter."
+            case .otherPerson: return "names neither the person nor their office — check that it is meant for them."
+            }
+        }
+    }
+
+    /// Words of a text, folded, for whole-word comparisons.
+    static func words(_ s: String) -> [String] { fold(s).split { !$0.isLetter }.map(String.init) }
+
+    static func containsWords(_ text: String, _ part: String) -> Bool {
+        let t = words(text), p = words(part)
+        guard !p.isEmpty, t.count >= p.count else { return false }
+        return (0...(t.count - p.count)).contains { Array(t[$0..<($0 + p.count)]) == p }
+    }
+
+    /// What makes a greeting unsuitable for a formal letter (nil = fine).
+    public static func greetingProblem(_ greeting: String, for a: Addressee) -> GreetingProblem? {
+        let g = words(greeting)
+        guard let first = g.first else { return nil }
+        if ["hi", "hello", "hey", "hallo", "liebe", "lieber", "moin", "servus"].contains(first) { return .informal }
+        if !a.lastName.isEmpty, containsWords(greeting, a.lastName) { return nil }
+        if !a.firstName.isEmpty, containsWords(greeting, a.firstName) { return .firstName }
+        // by office ("Dear Ambassador:", "Your Excellency:") or a neutral form
+        let neutral: Set = ["excellency", "excellencies", "eminence", "highness", "honorable", "honourable", "sir", "madam",
+                            "exzellenz", "hoheit", "damen", "herren"]
+        if g.contains(where: neutral.contains) || words(a.title).contains(where: { $0.count >= 4 && g.contains($0) }) { return nil }
+        return a.lastName.isEmpty ? nil : .otherPerson
+    }
+
+    /// A formal greeting without AI: form of address and last name, else the full name (never guesses "Mr." or "Ms.").
+    public static func formalGreeting(for a: Addressee) -> String {
+        let last = a.lastName.isEmpty ? a.name : a.lastName
+        return a.salutation.isEmpty ? "Dear \(a.name):" : "Dear \(a.salutation) \(last):"
+    }
+
+    public struct GreetingSuggestion: Decodable, Hashable, Sendable {
+        public var greeting: String
+        public var explanation: String?
+    }
+
+    /// Length of the greeting field on the contact.
+    public static let greetingLimit = 100
+
+    public static func greetingPrompt(_ a: Addressee, organization: String, sample: String) -> (system: String, prompt: String) {
+        let system = """
+        You write the greeting line of a formal letter to a senior official of an embassy or public institution, \
+        following diplomatic protocol. Use the form of address that fits the office (e.g. "Your Excellency:", \
+        "Dear Ambassador Doe:", "Dear Director General Doe:", "Sehr geehrte Frau Botschafterin Doe,"). Never use the \
+        first name alone. Never infer gender from a name: use Mr., Ms., Frau or Herr only if the form of address is \
+        given; otherwise use the office with the last name, or the full name. Write in the language of the letter's \
+        sample text, with that language's punctuation. At most \(greetingLimit) characters. Use only the facts given. \
+        Reply with JSON only: {"greeting": "the greeting line", "explanation": "one short sentence why"}
+        """
+        let prompt = """
+        Name: \(a.name)
+        First name: \(a.firstName)
+        Last name: \(a.lastName)
+        Form of address: \(a.salutation.isEmpty ? "(not given)" : a.salutation)
+        Position: \(a.title.isEmpty ? "(unknown)" : a.title)
+        Organization: \(organization.isEmpty ? a.accountName : organization)
+        Current greeting: \(a.greeting.isEmpty ? "(none)" : a.greeting)
+
+        START OF THE LETTER'S SAMPLE TEXT (for the language only):
+        \(sample.prefix(400))
+        """
+        return (system, prompt)
+    }
+
+    /// The AI's greeting, or nil if it is unusable or fails the same check as the contact's greeting.
+    public static func parseGreeting(_ text: String, for a: Addressee) -> GreetingSuggestion? {
+        guard var s = Assistant.decode(GreetingSuggestion.self, from: text) else { return nil }
+        s.greeting = s.greeting.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.greeting.isEmpty, s.greeting.count <= greetingLimit, !s.greeting.contains("\n"),
+              greetingProblem(s.greeting, for: a) == nil else { return nil }
+        return s
+    }
+
+    /// The city in a program name: "2027.04 Luxembourg Study Tour" → "Luxembourg" ("" if nothing is left).
+    public static func city(fromProgramName name: String) -> String {
+        name.replacingOccurrences(of: #"(?i)\b(fulbright|study|tours?|trip|visit|alumni|studienreise|program|programme)\b|[0-9]+"#, with: " ", options: .regularExpression)
+            .split { $0.isWhitespace || ".,:/–—-()|_".contains($0) }.joined(separator: " ")
+    }
+
+    public enum CityProblem: Hashable, Sendable {
+        case missing(suggestion: String), differs(fromName: String)
+        /// Without a city the letter has gaps ("… Fulbright Alumni in "); a difference only needs a look.
+        public var isBlocking: Bool { if case .missing = self { return true }; return false }
+        public var suggestion: String { switch self { case .missing(let s): return s; case .differs(let s): return s } }
+        public var message: String {
+            switch self {
+            case .missing: return "The program has no city — the letters name it, so set it before creating letters."
+            case .differs(let s): return "The city does not match the program's name (“\(s)”) — check that it is right."
+            }
+        }
+    }
+
+    /// Checks the program's city against its name (nil = fine).
+    public static func cityProblem(city: String, programName: String) -> CityProblem? {
+        let fromName = self.city(fromProgramName: programName)
+        if city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .missing(suggestion: fromName) }
+        if fromName.isEmpty || containsWords(city, fromName) || containsWords(fromName, city) { return nil }
+        return .differs(fromName: fromName)
     }
 
     /// The addressee proposed for a visit: the one saved on the Opportunity, else the primary official, else the first.
@@ -205,10 +319,14 @@ public enum InvitationLetter {
 
     public static func parseCheck(_ text: String) -> AICheck? { Assistant.decode(AICheck.self, from: text) }
 
+    /// Length of the program field with the topic's background (characters).
+    public static let topicDetailsLimit = 5000
+
     struct AdaptedBody: Decodable { var body: String }
 
     /// Adapts the sample text to one visit. Placeholders ({{…}}) are kept so they are filled afterwards.
-    public static func bodyPrompt(sample: String, values: [String: String], notes: String = "") -> (system: String, prompt: String) {
+    /// The signers are not given to the AI: it used to name them as the point of contact instead of the sample's person.
+    public static func bodyPrompt(sample: String, values: [String: String], topicDetails: String = "", notes: String = "") -> (system: String, prompt: String) {
         let system = """
         You adapt the sample text of a formal letter requesting a meeting. The sponsoring organizations of a study \
         tour respectfully request that the addressee (often an ambassador or senior official of an embassy or public \
@@ -220,14 +338,22 @@ public enum InvitationLetter {
         letter around it. Replace the sample's theme with this topic and draw a clear, specific connection between \
         this host (its role and mandate, from the facts and generally known public information), the study group \
         (Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic \
-        matters to this group. Do not attribute positions, quotes or events to the host that are not generally \
+        matters to this group. If there is BACKGROUND ON THE TOPIC from the team, use it to understand what the \
+        group wants to explore and pick the questions that fit this host's mandate; say it in your own words, do not \
+        copy it or cover all of it, and name other institutions from it only if they matter for this host. \
+        Do not attribute positions, quotes or events to the host that are not generally \
         known, and do not invent facts, names, numbers or promises that are not given. Keep every \
-        placeholder in double curly braces (e.g. {{organization}}) exactly as written. No greeting line and no \
+        placeholder in double curly braces (e.g. {{organization}}) exactly as written. If the facts give a \
+        "contact", name exactly this person, written exactly as given, as the only point of contact for scheduling \
+        and coordination, in place of anyone the sample names for that. Without that fact keep the sample's contact \
+        person, name and form of address unchanged. Never present the signers as the point of contact. No greeting line and no \
         signature (the template has them). Reply with JSON only: {"body": "the adapted text"} — paragraphs separated by \\n\\n.
         """
-        let facts = values.filter { !$0.value.isEmpty && !$0.key.hasPrefix("signature") && $0.key != "body" }
+        let facts = values.filter { !$0.value.isEmpty && !$0.key.hasPrefix("signature") && !$0.key.hasPrefix("signer") && $0.key != "body" }
             .sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
-        var prompt = "FACTS ABOUT THIS VISIT:\n\(facts)\n\nSAMPLE TEXT:\n\(sample.prefix(8000))"
+        let details = topicDetails.trimmingCharacters(in: .whitespacesAndNewlines)
+        let background = details.isEmpty ? "" : "\n\nBACKGROUND ON THE TOPIC:\n\(details.prefix(topicDetailsLimit))"
+        var prompt = "FACTS ABOUT THIS VISIT:\n\(facts)\(background)\n\nSAMPLE TEXT:\n\(sample.prefix(8000))"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { prompt += "\n\nNOTES FROM THE TEAM:\n\(notes.prefix(2000))" }
         return (system, prompt)
     }
@@ -251,12 +377,16 @@ public enum InvitationLetter {
         public var date: Date
         /// Guiding theme of the program (e.g. "European Sovereignty"); the letter connects host, group and topic.
         public var topic: String
+        /// Background on the topic from the team, for the AI only.
+        public var topicDetails: String
+        /// Who handles the scheduling, as written in the letter ("Ms. Jane Doe (jane.doe@example.com)"); "" = as in the sample.
+        public var contact: String
 
         public init(tourName: String, city: String, tourStart: Date, tourEnd: Date, visit: HostVisit, addressee: Addressee,
-                    address: String, signers: [Signer], body: String, date: Date = Date(), topic: String = "") {
+                    address: String, signers: [Signer], body: String, date: Date = Date(), topic: String = "", topicDetails: String = "", contact: String = "") {
             self.tourName = tourName; self.city = city; self.tourStart = tourStart; self.tourEnd = tourEnd; self.visit = visit
             self.addressee = addressee; self.address = address; self.signers = signers; self.body = body; self.date = date
-            self.topic = topic
+            self.topic = topic; self.topicDetails = topicDetails; self.contact = contact
         }
     }
 
@@ -272,7 +402,7 @@ public enum InvitationLetter {
         let time = formatter("de_DE", "HH:mm")
         var v: [String: String] = [
             "date": en.string(from: c.date), "date_de": de.string(from: c.date),
-            "tour": c.tourName, "city": c.city, "topic": c.topic, "dates": dateRange(c.tourStart, c.tourEnd),
+            "tour": c.tourName, "city": c.city, "topic": c.topic, "contact": c.contact, "dates": dateRange(c.tourStart, c.tourEnd),
             "organization": c.visit.organization.isEmpty ? c.addressee.accountName : c.visit.organization,
             "address": c.address,
             "recipient_name": c.addressee.name, "recipient_first_name": c.addressee.firstName,
@@ -312,6 +442,7 @@ public enum InvitationLetter {
 
     /// Google Docs batchUpdate requests: optional signature block, then {{body}} first (it may contain
     /// placeholders itself), then every other placeholder.
+    /// The body's paragraphs get no empty lines between them: the template's paragraph spacing separates them.
     public static func fillRequests(values: [String: String], documentText: String) -> [[String: Any]] {
         var r: [[String: Any]] = []
         if !documentText.contains("{{signature1}}") {
@@ -320,9 +451,30 @@ public enum InvitationLetter {
         func replace(_ key: String, _ value: String) -> [String: Any] {
             ["replaceAllText": ["containsText": ["text": "{{\(key)}}", "matchCase": true], "replaceText": value]]
         }
-        if let b = values["body"] { r.append(replace("body", b)) }
+        if let b = values["body"] { r.append(replace("body", singleSpaced(b))) }
         for (k, v) in values.sorted(by: { $0.key < $1.key }) where k != "body" { r.append(replace(k, v)) }
         return r
+    }
+
+    /// One line break between paragraphs: no empty lines.
+    static func singleSpaced(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: #"[ \t]*\n\s*"#, with: "\n", options: .regularExpression)
+    }
+
+    /// What is wrong with the contact person in the letter text ("" = fine): the contact from the settings is missing,
+    /// or a signer is named although the sample text does not name them.
+    public static func contactWarning(body: String, sample: String, contact: String, signers: [Signer]) -> String {
+        let contact = contact.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !contact.isEmpty, !body.contains(contact), !body.contains("{{contact}}") {
+            return "The text does not name \(contact) as the contact — correct it in the Doc"
+        }
+        for s in signers {
+            let name = s.lastName.isEmpty ? s.name : s.lastName
+            if !name.isEmpty, body.contains(name), !sample.contains(name), !contact.contains(name) {
+                return "The text names the signer \(s.name) — check the contact person in the Doc"
+            }
+        }
+        return ""
     }
 
     /// Text runs of a Google Doc (body, tables) with their start index — Docs indexes count UTF-16 code units.
@@ -456,6 +608,8 @@ public struct InvitationLetterSettings: Codable, Hashable, Sendable {
     public var folderName: String = "Invitation letters"
     /// User Ids of the default signers (in order).
     public var defaultSignerIds: [String] = []
+    /// Contact person for scheduling, as written in the letters (name with form of address, optionally email or phone).
+    public var contact: String = ""
     /// Let the AI adapt the sample text to the visit (otherwise the sample is used as it is).
     public var adaptWithAI = true
     public init() {}
@@ -468,6 +622,7 @@ public struct InvitationLetterSettings: Codable, Hashable, Sendable {
         sampleText = try c.decodeIfPresent(String.self, forKey: .sampleText) ?? d.sampleText
         folderName = try c.decodeIfPresent(String.self, forKey: .folderName) ?? d.folderName
         defaultSignerIds = try c.decodeIfPresent([String].self, forKey: .defaultSignerIds) ?? d.defaultSignerIds
+        contact = try c.decodeIfPresent(String.self, forKey: .contact) ?? d.contact
         adaptWithAI = try c.decodeIfPresent(Bool.self, forKey: .adaptWithAI) ?? d.adaptWithAI
     }
 
@@ -475,6 +630,12 @@ public struct InvitationLetterSettings: Codable, Hashable, Sendable {
     public var effectiveSampleText: String {
         let s = sampleText.trimmingCharacters(in: .whitespacesAndNewlines)
         return s.isEmpty ? AppConfig.current.invitationLetterSampleText.trimmingCharacters(in: .whitespacesAndNewlines) : s
+    }
+
+    /// The contact person in use: entered in Settings, else the config file's, else "" (the sample text's stays).
+    public var effectiveContact: String {
+        let s = contact.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? AppConfig.current.invitationLetterContact.trimmingCharacters(in: .whitespacesAndNewlines) : s
     }
 
     /// The template in use: chosen in Settings, else the config file.

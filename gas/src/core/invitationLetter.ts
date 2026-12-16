@@ -111,7 +111,7 @@ const FORMER_PATTERNS: RegExp[] = [
 /** Words that suggest a temporary or not yet official role. */
 const PROVISIONAL_PATTERNS: RegExp[] = [/\bacting\b/, /\binterim\b/, /\bdesignate\b/, /\bkommissarisch/, /\bdesigniert/, /\bdesignated\b/];
 
-export type ConcernKind = 'noAddressee' | 'severalVIPs' | 'formerTitle' | 'provisionalTitle' | 'noTitle' | 'noGreeting' | 'otherOrganization' | 'stale';
+export type ConcernKind = 'noAddressee' | 'severalVIPs' | 'formerTitle' | 'provisionalTitle' | 'noTitle' | 'noGreeting' | 'greeting' | 'otherOrganization' | 'stale';
 
 export interface Concern {
   kind: ConcernKind;
@@ -141,7 +141,11 @@ export function concerns(a: Addressee | null | undefined, vipCount: number, visi
   } else if (PROVISIONAL_PATTERNS.some((r) => r.test(haystack))) {
     out.push(concern('provisionalTitle', `The title “${title}” is acting/interim: check whether the letter should go to this person.`));
   }
-  if (a.greeting.trim() === '') out.push(concern('noGreeting', 'No greeting (salutation) on the contact.'));
+  if (a.greeting.trim() === '') out.push(concern('noGreeting', 'No greeting (salutation) on the contact: needed before the letter is created.'));
+  else {
+    const p = greetingProblem(a.greeting, a);
+    if (p) out.push(concern('greeting', `“${a.greeting}” ${GREETING_MESSAGES[p]}`));
+  }
   if (visitAccountId && a.accountId && !same15(visitAccountId, a.accountId)) {
     out.push(concern('otherOrganization', `The contact belongs to “${a.accountName}”, not to the visited organization.`));
   }
@@ -152,6 +156,81 @@ export function concerns(a: Addressee | null | undefined, vipCount: number, visi
     }
   }
   return out;
+}
+
+// MARK: Greeting and city
+
+export type GreetingProblem = 'informal' | 'firstName' | 'otherPerson';
+
+const GREETING_MESSAGES: Record<GreetingProblem, string> = {
+  informal: 'is too informal for an official letter.',
+  firstName: 'uses only the first name: too informal for an official letter.',
+  otherPerson: 'names neither the person nor their office: check that it is meant for them.',
+};
+
+const words = (s: string): string[] => fold(s).split(/[^\p{L}]+/u).filter(Boolean);
+
+function containsWords(text: string, part: string): boolean {
+  const t = words(text), p = words(part);
+  return p.length > 0 && t.some((_, i) => p.every((w, k) => t[i + k] === w));
+}
+
+const INFORMAL = ['hi', 'hello', 'hey', 'hallo', 'liebe', 'lieber', 'moin', 'servus'];
+const NEUTRAL = ['excellency', 'excellencies', 'eminence', 'highness', 'honorable', 'honourable', 'sir', 'madam', 'exzellenz', 'hoheit', 'damen', 'herren'];
+
+/** What makes a greeting unsuitable for a formal letter (null = fine). */
+export function greetingProblem(greeting: string, a: Addressee): GreetingProblem | null {
+  const g = words(greeting);
+  if (g.length === 0) return null;
+  if (INFORMAL.includes(g[0])) return 'informal';
+  if (containsWords(greeting, a.lastName)) return null;
+  if (containsWords(greeting, a.firstName)) return 'firstName';
+  if (g.some((w) => NEUTRAL.includes(w)) || words(a.title).some((w) => w.length >= 4 && g.includes(w))) return null;
+  return a.lastName === '' ? null : 'otherPerson';
+}
+
+/** A formal greeting without AI: form of address and last name, else the full name (never guesses "Mr." or "Ms."). */
+export const formalGreeting = (a: Addressee): string => (a.salutation === '' ? `Dear ${a.name}:` : `Dear ${a.salutation} ${a.lastName || a.name}:`);
+
+/** Length of the greeting field on the contact. */
+export const GREETING_LIMIT = 100;
+
+export function greetingPrompt(a: Addressee, organization: string, sample: string): { system: string; prompt: string } {
+  const system = 'You write the greeting line of a formal letter to a senior official of an embassy or public institution, '
+    + 'following diplomatic protocol. Use the form of address that fits the office (e.g. "Your Excellency:", '
+    + '"Dear Ambassador Doe:", "Dear Director General Doe:", "Sehr geehrte Frau Botschafterin Doe,"). Never use the '
+    + 'first name alone. Never infer gender from a name: use Mr., Ms., Frau or Herr only if the form of address is '
+    + 'given; otherwise use the office with the last name, or the full name. Write in the language of the letter\'s '
+    + `sample text, with that language's punctuation. At most ${GREETING_LIMIT} characters. Use only the facts given. `
+    + 'Reply with JSON only: {"greeting": "the greeting line", "explanation": "one short sentence why"}';
+  const prompt = `Name: ${a.name}\nFirst name: ${a.firstName}\nLast name: ${a.lastName}\n`
+    + `Form of address: ${a.salutation || '(not given)'}\nPosition: ${a.title || '(unknown)'}\n`
+    + `Organization: ${organization || a.accountName}\nCurrent greeting: ${a.greeting || '(none)'}\n\n`
+    + `START OF THE LETTER'S SAMPLE TEXT (for the language only):\n${sample.slice(0, 400)}`;
+  return { system, prompt };
+}
+
+/** The AI's greeting, or null if it is unusable or fails the same check as the contact's greeting. */
+export function parseGreeting(text: string, a: Addressee): { greeting: string; explanation: string } | null {
+  const o = extractJson<Record<string, unknown>>(text);
+  const greeting = typeof o?.greeting === 'string' ? o.greeting.trim() : '';
+  if (greeting === '' || greeting.length > GREETING_LIMIT || greeting.includes('\n') || greetingProblem(greeting, a)) return null;
+  return { greeting, explanation: typeof o?.explanation === 'string' ? o.explanation : '' };
+}
+
+/** The city in a program name: "2027.04 Luxembourg Study Tour" -> "Luxembourg" ('' if nothing is left). */
+export const cityFromProgramName = (name: string): string => name
+  .replace(/\b(fulbright|study|tours?|trip|visit|alumni|studienreise|program|programme)\b|[0-9]+/gi, ' ')
+  .split(/[\s.,:/–—\-()|_]+/).filter(Boolean).join(' ');
+
+export interface CityProblem { message: string; suggestion: string; blocking: boolean }
+
+/** Checks the program's city against its name (null = fine). Without a city the letter has gaps. */
+export function cityProblem(city: string, programName: string): CityProblem | null {
+  const suggestion = cityFromProgramName(programName);
+  if (city.trim() === '') return { message: 'The program has no city: the letters name it, so set it before creating letters.', suggestion, blocking: true };
+  if (suggestion === '' || containsWords(city, suggestion) || containsWords(suggestion, city)) return null;
+  return { message: `The city does not match the program's name (“${suggestion}”): check that it is right.`, suggestion, blocking: false };
 }
 
 /** The addressee proposed for a visit: the one saved on the Opportunity, else the primary VIP, else the first. */
@@ -226,8 +305,11 @@ export function parseCheck(text: string): AiCheck | null {
   };
 }
 
+/** Length of the program field with the topic's background (characters). */
+export const TOPIC_DETAILS_LIMIT = 5000;
+
 /** Adapts the sample text to one visit. Placeholders ({{...}}) are kept so they are filled afterwards. */
-export function bodyPrompt(sample: string, vals: Record<string, string>, notes = ''): { system: string; prompt: string } {
+export function bodyPrompt(sample: string, vals: Record<string, string>, notes = '', topicDetails = ''): { system: string; prompt: string } {
   const system = 'You adapt the sample text of a formal letter requesting a meeting. The sponsoring organizations of a study '
     + 'tour respectfully request that the addressee (often an ambassador or senior official of an embassy or public '
     + 'institution) receive the study tour group; the letter is signed by two representatives of the sponsoring '
@@ -238,15 +320,24 @@ export function bodyPrompt(sample: string, vals: Record<string, string>, notes =
     + 'letter around it. Replace the sample\'s theme with this topic and draw a clear, specific connection between '
     + 'this host (its role and mandate, from the facts and generally known public information), the study group '
     + '(Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic '
-    + 'matters to this group. Do not attribute positions, quotes or events to the host that are not generally '
+    + 'matters to this group. If there is BACKGROUND ON THE TOPIC from the team, use it to understand what the '
+    + 'group wants to explore and pick the questions that fit this host\'s mandate; say it in your own words, do not '
+    + 'copy it or cover all of it, and name other institutions from it only if they matter for this host. '
+    + 'Do not attribute positions, quotes or events to the host that are not generally '
     + 'known, and do not invent facts, names, numbers or promises that are not given. Keep every '
-    + 'placeholder in double curly braces (e.g. {{organization}}) exactly as written. No greeting line and no '
+    + 'placeholder in double curly braces (e.g. {{organization}}) exactly as written. If the facts give a '
+    + '"contact", name exactly this person, written exactly as given, as the only point of contact for scheduling '
+    + 'and coordination, in place of anyone the sample names for that. Without that fact keep the sample\'s contact '
+    + 'person, name and form of address unchanged. Never present the signers as the point of contact. No greeting line and no '
     + 'signature (the template has them). Reply with JSON only: {"body": "the adapted text"}, paragraphs separated by \\n\\n.';
   const facts = Object.entries(vals)
-    .filter(([k, v]) => v !== '' && !k.startsWith('signature') && k !== 'body')
+    // Not the signers: the AI used to name them as the point of contact instead of the sample's person.
+    .filter(([k, v]) => v !== '' && !k.startsWith('signature') && !k.startsWith('signer') && k !== 'body')
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([k, v]) => `${k}: ${v}`).join('\n');
-  let prompt = `FACTS ABOUT THIS VISIT:\n${facts}\n\nSAMPLE TEXT:\n${sample.slice(0, 8000)}`;
+  const details = topicDetails.trim();
+  const background = details === '' ? '' : `\n\nBACKGROUND ON THE TOPIC:\n${details.slice(0, TOPIC_DETAILS_LIMIT)}`;
+  let prompt = `FACTS ABOUT THIS VISIT:\n${facts}${background}\n\nSAMPLE TEXT:\n${sample.slice(0, 8000)}`;
   if (notes.trim() !== '') prompt += `\n\nNOTES FROM THE TEAM:\n${notes.slice(0, 2000)}`;
   return { system, prompt };
 }
@@ -274,6 +365,8 @@ export interface LetterContext {
   date: Date;
   /** Guiding theme of the program; the letter connects host, group and topic. */
   topic: string;
+  /** Who handles the scheduling, as written in the letter; empty = as in the sample. */
+  contact?: string;
   /** Time zone for the visit time (default: the script's, Europe/Brussels). */
   timeZone?: string;
 }
@@ -334,7 +427,7 @@ export function values(c: LetterContext): Record<string, string> {
   const end = c.visit.visitEnd ? zonedParts(new Date(c.visit.visitEnd), tz) : undefined;
   const v: Record<string, string> = {
     date: en(today), date_de: de(today),
-    tour: c.tourName, city: c.city, topic: c.topic, dates: dateRange(c.tourStart, c.tourEnd),
+    tour: c.tourName, city: c.city, topic: c.topic, contact: c.contact ?? '', dates: dateRange(c.tourStart, c.tourEnd),
     organization: c.visit.organization === '' ? c.addressee.accountName : c.visit.organization,
     address: c.address,
     recipient_name: c.addressee.name, recipient_first_name: c.addressee.firstName,
@@ -373,6 +466,22 @@ export function signatureBlock(): string {
   return s;
 }
 
+/**
+ * What is wrong with the contact person in the letter text ('' = fine): the configured contact is missing, or a signer
+ * is named although the sample text does not name them.
+ */
+export function contactWarning(body: string, sample: string, contact: string, signers: Signer[]): string {
+  const c = contact.trim();
+  if (c !== '' && !body.includes(c) && !body.includes('{{contact}}')) return `The text does not name ${c} as the contact: correct it in the Doc.`;
+  for (const s of signers) {
+    const name = signerLastName(s) || s.name;
+    if (name !== '' && body.includes(name) && !sample.includes(name) && !c.includes(name)) {
+      return `The text names the signer ${s.name}: check the contact person in the Doc.`;
+    }
+  }
+  return '';
+}
+
 export type DocsRequest = Record<string, unknown>;
 
 /** Google Docs batchUpdate requests: optional signature block, then {{body}} first (it may contain placeholders itself), then every other placeholder. */
@@ -382,7 +491,10 @@ export function fillRequests(vals: Record<string, string>, documentText: string)
     r.push({ insertText: { endOfSegmentLocation: {}, text: signatureBlock() } });
   }
   const replace = (key: string, value: string): DocsRequest => ({ replaceAllText: { containsText: { text: `{{${key}}}`, matchCase: true }, replaceText: value } });
-  if (vals.body !== undefined) r.push(replace('body', vals.body));
+  if (vals.body !== undefined) {
+    // no empty lines between paragraphs: the template's paragraph spacing separates them
+    r.push(replace('body', vals.body.replace(/\r\n/g, '\n').replace(/[ \t]*\n\s*/g, '\n')));
+  }
   for (const k of Object.keys(vals).sort()) if (k !== 'body') r.push(replace(k, vals[k]));
   return r;
 }

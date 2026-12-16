@@ -17,7 +17,7 @@ interface LetterItem {
 }
 interface Signer { id: string; name: string; email: string; role: string; organization: string }
 interface Overview {
-  programId: string; topic: string; signers: Signer[]; signersSaved: boolean; missingFields: string[];
+  programId: string; cityProblem: { message: string; suggestion: string; blocking: boolean } | null; topic: string; topicDetails: string; topicDetailsAvailable: boolean; signers: Signer[]; signersSaved: boolean; missingFields: string[];
   templateConfigured: boolean; folderConfigured: boolean; folderName: string; sampleTextSet: boolean;
   aiConfigured: boolean; aiName: string; items: LetterItem[];
 }
@@ -95,6 +95,7 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     if (!o.templateConfigured) body.appendChild(notice('No letter template is set up (an administrator chooses the Google Doc under Settings).', 'warn'));
     if (!o.folderConfigured) body.appendChild(notice('The program has no Drive folder yet (Setup phase).', 'warn'));
     if (!o.sampleTextSet) body.appendChild(notice('No sample text is set up: the letters get no body text.', 'warn'));
+    if (o.cityProblem) body.appendChild(cityBox(o.cityProblem));
     body.appendChild(topicBox(o));
     body.appendChild(signerBox(o, users));
     if (o.items.length === 0) body.appendChild(h('p', { class: 'muted' }, 'No host visits yet.'));
@@ -102,13 +103,43 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     body.appendChild(desktopNote('Sending an accepted letter to the two signers (PandaDoc) and attaching the signed PDF are not available in the web app.', 'phase1'));
   }
 
+  function cityBox(p: NonNullable<Overview['cityProblem']>): HTMLElement {
+    const input = h('input', { type: 'text', value: p.suggestion, placeholder: 'e.g. Berlin' }) as HTMLInputElement;
+    const save = h('button', null, 'Save') as HTMLButtonElement;
+    save.addEventListener('click', () => void act(save, () => api('saveProgramCity', { programId: state.programId, city: input.value }), () => { reloadAll(); return 'City saved'; }));
+    return h('div', { class: 'card' }, h('h3', null, 'City of this program'),
+      h('p', { class: `small ${p.blocking ? 'err' : 'warn'}` }, p.message), h('div', { class: 'row' }, input, save));
+  }
+
+  /** The contact's greeting: edit it, let the AI suggest one, save it on the Contact. */
+  function greetingRow(item: LetterItem, contactId: () => string): { row: HTMLElement; refresh: () => void } {
+    const current = (): string => item.addressees.find((v) => v.id === contactId())?.greeting ?? '';
+    const why = h('div', { class: 'small muted' });
+    const input = h('input', { type: 'text', value: current(), placeholder: 'e.g. Dear Ambassador Doe:', maxlength: 100 }) as HTMLInputElement;
+    const suggest = h('button', null, 'Suggest') as HTMLButtonElement;
+    suggest.addEventListener('click', () => void act(suggest, () => api<{ contactId: string; greeting: string; explanation: string }>('suggestGreeting', { visitId: item.visitId, contactId: contactId() }), (r) => {
+      if (r.contactId !== contactId()) return;
+      input.value = r.greeting; why.textContent = `${r.explanation} Not saved yet.`.trim();
+    }));
+    const save = h('button', null, 'Save on contact') as HTMLButtonElement;
+    save.addEventListener('click', () => void act(save, () => api('saveGreeting', { visitId: item.visitId, contactId: contactId(), greeting: input.value }), () => { reloadAll(); return 'Greeting saved on the contact'; }));
+    return {
+      row: h('div', null, h('div', { class: 'row' }, h('strong', { class: 'small' }, 'Greeting'), input, suggest, save), why),
+      refresh: () => { input.value = current(); why.textContent = ''; },
+    };
+  }
+
   function topicBox(o: Overview): HTMLElement {
     const input = h('input', { type: 'text', value: o.topic, placeholder: 'e.g. European Sovereignty' }) as HTMLInputElement;
+    const details = h('textarea', { rows: 5, placeholder: 'Questions, focus, background' }, o.topicDetails) as HTMLTextAreaElement;
     const save = h('button', null, 'Save') as HTMLButtonElement;
-    save.addEventListener('click', () => void act(save, () => api('saveProgramTopic', { programId: state.programId, topic: input.value }), () => { reloadAll(); return 'Topic saved'; }));
+    save.addEventListener('click', () => void act(save, () => api('saveProgramTopic', { programId: state.programId, topic: input.value, ...(o.topicDetailsAvailable ? { topicDetails: details.value } : {}) }), () => { reloadAll(); return 'Topic saved'; }));
     return h('div', { class: 'card' }, h('h3', null, 'Topic of this program'),
       h('div', { class: 'row' }, input, save),
-      h('p', { class: 'small muted' }, o.topic ? 'Every letter is written around this topic.' : 'Letters can only be created once the topic is set: the AI builds every letter around it.'));
+      h('p', { class: 'small muted' }, o.topic ? 'Every letter is written around this topic.' : 'Letters can only be created once the topic is set: the AI builds every letter around it.'),
+      o.topicDetailsAvailable
+        ? h('div', null, field('Additional information on the topic', details), h('p', { class: 'small muted' }, 'For the AI only: it picks what fits each host; the text is not copied into the letters.'))
+        : h('p', { class: 'small warn' }, 'Additional information on the topic needs a new field: deploy the Salesforce metadata package.'));
   }
 
   function signerBox(o: Overview, users: Signer[]): HTMLElement {
@@ -145,15 +176,20 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     box.appendChild(h('h4', null, '1 · Addressee (VIP of the visit)'));
     const a = item.addressee;
     let picked = a?.id ?? '';
+    /** Another person picked: show their greeting, so it is never saved on the wrong contact. */
+    let showGreeting = (): void => undefined;
     if (item.addressees.length > 1) {
       const sel = h('select', null, item.addressees.map((v) => h('option', { value: v.id, selected: v.id === picked }, v.title ? `${v.name} — ${v.title}` : v.name))) as HTMLSelectElement;
-      sel.addEventListener('change', () => { picked = sel.value; });
+      sel.addEventListener('change', () => { picked = sel.value; showGreeting(); });
       box.appendChild(h('div', { class: 'row' }, sel));
     }
     if (a) {
       box.appendChild(h('div', null, h('strong', null, [a.salutation, a.name].filter(Boolean).join(' ')), ' · ', a.title || 'No title'));
-      box.appendChild(h('div', { class: 'small muted' }, [a.accountName, a.email, a.greeting ? `Greeting: ${a.greeting}` : '', a.lastModified ? `Contact last updated ${when(a.lastModified)}` : ''].filter(Boolean).join(' · ')));
+      box.appendChild(h('div', { class: 'small muted' }, [a.accountName, a.email, a.lastModified ? `Contact last updated ${when(a.lastModified)}` : ''].filter(Boolean).join(' · ')));
       box.appendChild(h('a', { class: 'small', target: '_blank', rel: 'noopener', href: `https://www.google.com/search?q=${encodeURIComponent(`${a.name} ${a.title} ${item.organization}`)}` }, 'Search the web for the office holder'));
+      const g = greetingRow(item, () => picked);
+      showGreeting = g.refresh;
+      box.appendChild(g.row);
     }
     for (const c of item.concerns) box.appendChild(h('div', { class: `small ${c.blocking ? 'err' : 'warn'}` }, c.message));
     const ai = aiAnswers.get(item.visitId);
@@ -186,8 +222,10 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     };
     const create = (label: string, recreate: boolean, primary: boolean): HTMLButtonElement => {
       const b = h('button', { class: primary ? 'primary' : '' }, label) as HTMLButtonElement;
-      b.disabled = !item.confirmed;
+      b.disabled = !item.confirmed || !!o.cityProblem?.blocking || !a?.greeting;
       b.addEventListener('click', () => {
+        const g = item.concerns.find((c) => c.kind === 'greeting');
+        if (g && !confirm(`${g.message} Create the letter anyway?`)) return;
         if (recreate && !confirm('Create a new letter? The existing Google Doc stays in Drive, but the visit will point to the new one.')) return;
         void act(b, () => api<{ created: boolean; warning: string; unfilled: string[] }>('createLetter', { visitId: item.visitId, recreate, notes: noteInput.value }), (r) => {
           reloadAll();

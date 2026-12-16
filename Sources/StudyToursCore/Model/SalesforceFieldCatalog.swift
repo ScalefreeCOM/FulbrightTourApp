@@ -8,7 +8,7 @@ import Foundation
 public enum SFFieldCatalog {
 
     public enum Kind: Sendable, Equatable {
-        case text(Int), textArea, url, phone, email, date, dateTime, checkbox
+        case text(Int), textArea, longText(Int), url, phone, email, date, dateTime, checkbox
         case picklist([String])
         case lookup(to: String, relationshipName: String, relationshipLabel: String)
     }
@@ -85,6 +85,8 @@ public enum SFFieldCatalog {
             Spec(key: "program.city", label: "Study Tour City", kind: .text(80), description: "City/region of the tour; shown in the app header."),
             Spec(key: "program.topic", label: "Study Tour Topic", kind: .text(255),
                  description: "Guiding theme of the tour, e.g. European Sovereignty; the meeting-request letters are written around it."),
+            Spec(key: "program.topicDetails", label: "Study Tour Topic Details", kind: .longText(InvitationLetter.topicDetailsLimit),
+                 description: "Background on the topic (questions, focus), used by the AI to write better letters."),
             Spec(key: "program.driveFolder", label: "Drive Folder", kind: .url, description: "Link to the tour folder in the shared study-tour Drive folder."),
             Spec(key: "program.agendaDocument", label: "Agenda Document", kind: .url, description: "Link to the tour's copy of the agenda Slides template."),
             Spec(key: "program.knowledgeBase", label: "Knowledge Base", kind: .url, description: "Google Doc the email assistant uses."),
@@ -154,6 +156,7 @@ public enum SFFieldCatalog {
         switch f.kind {
         case .text(let n): m["type"] = "Text"; m["length"] = n
         case .textArea: m["type"] = "TextArea"
+        case .longText(let n): m["type"] = "LongTextArea"; m["length"] = n; m["visibleLines"] = 6
         case .url: m["type"] = "Url"
         case .phone: m["type"] = "Phone"
         case .email: m["type"] = "Email"

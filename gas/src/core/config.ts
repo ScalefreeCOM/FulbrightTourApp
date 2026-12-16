@@ -30,6 +30,8 @@ export interface AppConfig {
   reportTemplateId: string;
   /** Names, first names or emails of the two default signers of the invitation letters. */
   invitationLetterSigners: string[];
+  /** Contact person for scheduling in the letters, as written there. Empty = the sample text's. */
+  invitationLetterContact: string;
   /** Salesforce API version. */
   apiVersion: string;
   /** Default country calling code for phone numbers without one. */
@@ -59,6 +61,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   invitationLetterTemplateId: '',
   reportTemplateId: '',
   invitationLetterSigners: [],
+  invitationLetterContact: '',
   apiVersion: 'v62.0',
   defaultCountryCallingCode: '+49',
   aiProvider: 'gemini',

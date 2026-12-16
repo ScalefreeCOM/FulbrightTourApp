@@ -60,6 +60,7 @@ struct InvitationLetterRow: View {
     @State private var expanded = false
     @State private var confirmSend = false
     @State private var confirmRecreate = false
+    @State private var confirmGreeting = false
 
     var body: some View {
         let rec = state.letters.record(visit.id)
@@ -88,7 +89,10 @@ struct InvitationLetterRow: View {
         } message: { Text("PandaDoc emails both signers (in this order). The accepted Google Doc is sent as PDF.") }
         .confirmationDialog("Create a new letter? The current Doc stays in the folder but is no longer linked.", isPresented: $confirmRecreate) {
             Button("Create new letter") { state.createLetter(visit) }
-        }
+        } message: { Text(greetingWarning ?? "") }
+        .confirmationDialog("Create the letter with this greeting?", isPresented: $confirmGreeting) {
+            Button("Create anyway") { state.createLetter(visit) }
+        } message: { Text(greetingWarning ?? "") }
     }
 
     // MARK: 1 Addressee
@@ -109,7 +113,7 @@ struct InvitationLetterRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text([a.salutation, a.name].filter { !$0.isEmpty }.joined(separator: " ")).bold()
                 Text(a.title.isEmpty ? "No title" : a.title).font(.callout)
-                Text([a.accountName, a.email, a.greeting.isEmpty ? nil : "Greeting: \(a.greeting)"].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([a.accountName, a.email].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Theme.textSecondary)
                 if let m = a.lastModified {
                     Text("Contact last updated \(m.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(Theme.textSecondary)
@@ -121,6 +125,7 @@ struct InvitationLetterRow: View {
                     Link("Search the web for the office holder", destination: u).font(.caption)
                 }
             }
+            GreetingEditor(visit: visit, addressee: a)
         }
         ForEach(concerns, id: \.self) { c in
             Label(c.message, systemImage: c.isBlocking ? "xmark.octagon" : "exclamationmark.triangle")
@@ -163,7 +168,7 @@ struct InvitationLetterRow: View {
             Spacer()
             switch rec.status {
             case .none:
-                Button("Create letter") { state.createLetter(visit) }.glassButton(prominent: true)
+                Button("Create letter") { if greetingWarning != nil { confirmGreeting = true } else { state.createLetter(visit) } }.glassButton(prominent: true)
                     .disabled(!canCreate)
             case .draft:
                 Button("Create again") { confirmRecreate = true }.disabled(!canCreate)
@@ -192,6 +197,14 @@ struct InvitationLetterRow: View {
         if rec.status == .none && !state.letters.addresseeConfirmed(visit.id) {
             Text("Confirm the addressee first.").font(.caption).foregroundStyle(Theme.textSecondary)
         }
+        if rec.status == .none || rec.status == .draft {
+            if state.letterCityProblem?.isBlocking == true {
+                Text("Set the program's city first (top of this card).").font(.caption).foregroundStyle(Theme.warnOnDark)
+            }
+            if let a = state.letters.addressee(for: visit.id), a.greeting.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text("Save a greeting on the contact first.").font(.caption).foregroundStyle(Theme.warnOnDark)
+            }
+        }
         if let s = state.letters.pandaStatus[visit.id], rec.status == .sentForSignature {
             Text("PandaDoc: \(s.replacingOccurrences(of: "document.", with: ""))")
                 .font(.caption).foregroundStyle(InvitationLetter.isStopped(pandaDoc: s) ? Theme.alertOnDark : Theme.textSecondary)
@@ -213,10 +226,70 @@ struct InvitationLetterRow: View {
         }
     }
 
+    /// The greeting on the contact is unsuitable: ask before creating the letter.
+    private var greetingWarning: String? {
+        guard let a = state.letters.addressee(for: visit.id), let p = InvitationLetter.greetingProblem(a.greeting, for: a) else { return nil }
+        return InvitationLetter.Concern.greeting(p, a.greeting).message
+    }
+
     private var canCreate: Bool {
-        state.letters.addresseeConfirmed(visit.id) && !state.letterTemplateId.isEmpty && state.googleConnected
+        state.letterCityProblem?.isBlocking != true
+            && !(state.letters.addressee(for: visit.id)?.greeting.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
+            && state.letters.addresseeConfirmed(visit.id) && !state.letterTemplateId.isEmpty && state.googleConnected
             && !state.tour.driveFolderId.isEmpty && state.letterSigners.count == 2 && state.letters.missingFields.isEmpty
             && (!state.letters.topic.isEmpty || !state.settings.letters.adaptWithAI)
+    }
+}
+
+/// The contact's greeting: edit it, let the AI suggest a formal one, save it on the Contact.
+struct GreetingEditor: View {
+    @Environment(AppState.self) private var state
+    let visit: HostVisit
+    let addressee: InvitationLetter.Addressee
+
+    var body: some View {
+        let edit = state.letters.greetingEdits[addressee.id]
+        let changed = edit.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.map { !$0.isEmpty && $0 != addressee.greeting } ?? false
+        HStack(spacing: 8) {
+            Text("Greeting").font(.caption.bold())
+            TextField("e.g. Dear Ambassador Doe:", text: Binding(get: { edit ?? addressee.greeting }, set: {
+                state.letters.greetingEdits[addressee.id] = $0; state.letters.greetingReasons[addressee.id] = nil
+            }))
+            .frame(maxWidth: 340)
+            Button("Suggest") { state.suggestGreeting(visit) }
+                .help("Suggests a formal greeting from the person's position and form of address. Nothing is saved yet.")
+            if changed, let edit {
+                Button("Save on contact") { state.saveGreeting(contactId: addressee.id, edit) }.glassButton(prominent: true)
+                Button("Undo") { state.letters.greetingEdits[addressee.id] = nil; state.letters.greetingReasons[addressee.id] = nil }
+            }
+        }
+        if changed {
+            let why = state.letters.greetingReasons[addressee.id] ?? ""
+            Text([why, "Not saved yet — the letter uses the greeting on the contact."].filter { !$0.isEmpty }.joined(separator: " "))
+                .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Shown when the program's city is missing or does not match its name.
+struct ProgramCityCheck: View {
+    @Environment(AppState.self) private var state
+    @State private var city = ""
+
+    var body: some View {
+        if let p = state.letterCityProblem {
+            Label(p.message, systemImage: p.isBlocking ? "xmark.octagon" : "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(p.isBlocking ? Theme.alertOnDark : Theme.warnOnDark)
+            HStack {
+                Text("City of this program").font(.subheadline.bold())
+                TextField("e.g. Berlin", text: $city).frame(maxWidth: 260)
+                Button("Save") { state.saveProgramCity(city) }
+                    .disabled(city.trimmingCharacters(in: .whitespaces).isEmpty || city == state.tour.city)
+            }
+            .onAppear { city = p.suggestion }
+            .onChange(of: state.tour.campaignId) { city = state.letterCityProblem?.suggestion ?? "" }
+            Divider()
+        }
     }
 }
 
@@ -224,24 +297,42 @@ struct InvitationLetterRow: View {
 struct ProgramSignersView: View {
     @Environment(AppState.self) private var state
     @State private var topic = ""
+    @State private var details = ""
+
+    private var topicChanged: Bool {
+        topic.trimmingCharacters(in: .whitespacesAndNewlines) != state.letters.topic
+            || details.trimmingCharacters(in: .whitespacesAndNewlines) != state.letters.topicDetails
+    }
 
     var body: some View {
         let signers = state.letterSigners
+        ProgramCityCheck()
         HStack {
             Text("Topic of this program").font(.subheadline.bold())
             TextField("e.g. European Sovereignty", text: $topic)
-                .onSubmit { state.saveProgramTopic(topic) }
-            if topic.trimmingCharacters(in: .whitespacesAndNewlines) != state.letters.topic {
-                Button("Save") { state.saveProgramTopic(topic) }
+                .onSubmit { state.saveProgramTopic(topic, details: details) }
+            if topicChanged {
+                Button("Save") { state.saveProgramTopic(topic, details: details) }
                     .disabled(state.letters.missingFields.contains { $0.hasPrefix("Campaign.") })
             }
         }
-        .onAppear { topic = state.letters.topic }
+        .onAppear { topic = state.letters.topic; details = state.letters.topicDetails }
+        .onChange(of: state.letters.topicDetails) { _, d in details = d }
+        .onChange(of: state.letters.loadedFor) { topic = state.letters.topic; details = state.letters.topicDetails }
         .onChange(of: state.letters.topic) { _, t in topic = t }
         Text(state.letters.topic.isEmpty
              ? "Needed before creating letters: the AI connects each host, the group and this topic."
              : "Every letter connects the host, the group and this topic.")
             .font(.caption).foregroundStyle(state.letters.topic.isEmpty ? .orange : .secondary)
+        Text("Additional information on the topic").font(.subheadline.bold())
+        if state.letters.topicDetailsAvailable {
+            TextEditor(text: $details)
+                .font(.callout).frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
+            Text("For the AI only: questions, focus, background. It picks what fits each host; the text is not copied into the letters.")
+                .font(.caption).foregroundStyle(Theme.textSecondary)
+        } else {
+            Text("The database field for this is missing: create it in Settings → Salesforce.").font(.caption).foregroundStyle(Theme.warnOnDark)
+        }
         Divider()
         HStack {
             Text("Signers of all letters of this program").font(.subheadline.bold())
@@ -294,6 +385,10 @@ struct InvitationLetterSettingsView: View {
     @Environment(AppState.self) private var state
     @State private var choosing = false
 
+    private var letterUsers: [InvitationLetter.Signer] {
+        state.letters.users.isEmpty ? state.users.map { InvitationLetter.Signer(id: $0.id, name: $0.name, email: $0.email) } : state.letters.users
+    }
+
     var body: some View {
         @Bindable var state = state
         let l = state.settings.letters
@@ -308,7 +403,7 @@ struct InvitationLetterSettingsView: View {
             Text(!l.templateId.isEmpty ? l.templateName
                  : !AppConfig.current.invitationLetterTemplateId.isEmpty ? "From the config file" : "Not chosen — needed for “Create letter” (host outreach)")
                 .font(.caption).foregroundStyle(state.letterTemplateId.isEmpty ? Theme.warnOnDark : Theme.textSecondary)
-            Text("A Google Doc with placeholders: {{date}}, {{recipient_name}}, {{recipient_title}}, {{greeting}}, {{organization}}, {{address}}, {{visit_date}}, {{visit_time}}, {{tour}}, {{city}}, {{topic}}, {{dates}}, {{body}}, {{signer1_name}}, {{signer1_role}}, {{signer1_organization}} (same for signer2) and {{signature1}} / {{signature2}} where the signatures go (added at the end if missing).")
+            Text("A Google Doc with placeholders: {{date}}, {{recipient_name}}, {{recipient_title}}, {{greeting}}, {{organization}}, {{address}}, {{visit_date}}, {{visit_time}}, {{tour}}, {{city}}, {{topic}}, {{dates}}, {{contact}}, {{body}}, {{signer1_name}}, {{signer1_role}}, {{signer1_organization}} (same for signer2) and {{signature1}} / {{signature2}} where the signatures go (added at the end if missing).")
                 .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Text("Sample text (goes where the template has {{body}}; adapted per visit and to the program's topic by the AI)").font(.caption.bold())
             if l.sampleText.isEmpty && !AppConfig.current.invitationLetterSampleText.isEmpty {
@@ -317,6 +412,19 @@ struct InvitationLetterSettingsView: View {
             TextEditor(text: $state.settings.letters.sampleText)
                 .font(.callout).frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
             Toggle("Let the AI adapt the sample text to each visit", isOn: $state.settings.letters.adaptWithAI)
+            Text("Contact person for scheduling").font(.caption.bold())
+            HStack {
+                TextField(AppConfig.current.invitationLetterContact.isEmpty ? "e.g. Ms. Jane Doe (jane.doe@example.com)"
+                          : "From config: \(AppConfig.current.invitationLetterContact)", text: $state.settings.letters.contact)
+                Menu("Choose user") {
+                    ForEach(letterUsers) { u in
+                        Button(u.name) { state.settings.letters.contact = u.email.isEmpty ? u.name : "\(u.name) (\(u.email))" }
+                    }
+                }
+                .fixedSize().disabled(letterUsers.isEmpty)
+            }
+            Text("Named in new letters exactly as written here, so add “Mr.” or “Ms.” if you want it. Empty: the person in the sample text stays. The signers are never used as the contact.")
+                .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             TextField("Sub-folder in the tour folder", text: $state.settings.letters.folderName)
             HStack {
                 ForEach(0..<2, id: \.self) { i in
@@ -329,7 +437,7 @@ struct InvitationLetterSettingsView: View {
                             state.settings.letters.defaultSignerIds = ids
                         })) {
                         Text(i < AppConfig.current.invitationLetterSigners.count ? "From config: \(AppConfig.current.invitationLetterSigners[i])" : "None").tag("")
-                        ForEach(state.letters.users.isEmpty ? state.users.map { InvitationLetter.Signer(id: $0.id, name: $0.name, email: $0.email) } : state.letters.users) {
+                        ForEach(letterUsers) {
                             Text($0.name).tag($0.id)
                         }
                     }

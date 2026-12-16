@@ -63,6 +63,7 @@
     "letterSigner2" : "Invitation_Letter_Signer_2__c",
     "studyTourTypeValue" : "Study Tour",
     "topic" : "Study_Tour_Topic__c",
+    "topicDetails" : "Study_Tour_Topic_Details__c",
     "type" : "Type"
   },
   "programMember" : {

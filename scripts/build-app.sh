@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds "Fulbright Study Tours.app" into ./dist (release build, ad-hoc signed).
+# Builds "Fulbright Study Tours.app" into ./dist (release build; ad-hoc or Apple Development signed, or Developer ID + notarized — see below).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -49,8 +49,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>StudyTours</string>
   ICON_PLACEHOLDER
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.7</string>
-  <key>CFBundleVersion</key><string>8</string>
+  <key>CFBundleShortVersionString</key><string>1.11</string>
+  <key>CFBundleVersion</key><string>12</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>org.fulbright.studytours</string>
     <key>CFBundleURLSchemes</key><array><string>fulbright-tours</string></array>
@@ -65,11 +65,46 @@ PLIST
 # Sign with a stable identity so the Keychain recognises rebuilt apps ("Always Allow" sticks).
 # Override with SIGN_IDENTITY=…; falls back to the first Apple Development certificate, else ad-hoc
 # (ad-hoc builds get a new identity each time, so macOS asks for the Keychain password after every rebuild).
+#
+# Release build for the team (Gatekeeper-clean, notarized): sign with the "Developer ID Application" certificate:
+#   SIGN_IDENTITY="Developer ID Application: <Organisation> (<TEAMID>)" \
+#   NOTARY_PROFILE=<name from `xcrun notarytool store-credentials`> \
+#   TEAM_ID=<TEAMID> PROVISIONING_PROFILE=<path to the Developer ID .provisionprofile for org.fulbright.studytours> \
+#   ./scripts/build-app.sh
+# The hardened runtime is switched on for a Developer ID identity. NOTARY_PROFILE notarizes and staples the app.
+# TEAM_ID + PROVISIONING_PROFILE add the Keychain entitlements (the secrets then sync through iCloud Keychain, like on
+# the iPad); without them the app is still signed, but keeps its secrets on this Mac. The team id is deliberately not
+# in the repository.
 # Strip extended attributes (quarantine, Finder info, …) copied in with the resources — codesign rejects them.
 xattr -cr "$APP"
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ {print $2; exit}')}
-codesign --force --deep --sign "${IDENTITY:--}" "$APP"
+SIGN_FLAGS=(--force --deep)
+if [[ "${IDENTITY:-}" == *"Developer ID Application"* ]]; then
+  SIGN_FLAGS+=(--options runtime --timestamp)
+  if [[ -n "${TEAM_ID:-}" && -n "${PROVISIONING_PROFILE:-}" ]]; then
+    cp "$PROVISIONING_PROFILE" "$APP/Contents/embedded.provisionprofile"
+    ENTITLEMENTS="$STAGE/app.entitlements"
+    cat > "$ENTITLEMENTS" <<ENT
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.application-identifier</key><string>${TEAM_ID}.org.fulbright.studytours</string>
+  <key>com.apple.developer.team-identifier</key><string>${TEAM_ID}</string>
+  <key>keychain-access-groups</key><array><string>${TEAM_ID}.org.fulbright.studytours</string></array>
+</dict></plist>
+ENT
+    SIGN_FLAGS+=(--entitlements "$ENTITLEMENTS")
+  fi
+fi
+codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$APP"
 [[ -n "$IDENTITY" ]] || echo "Note: ad-hoc signed — the Keychain will ask again after each rebuild."
+if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+  [[ "${IDENTITY:-}" == *"Developer ID Application"* ]] || { echo "NOTARY_PROFILE needs a Developer ID Application identity (SIGN_IDENTITY)."; exit 1; }
+  ZIP="$STAGE/notarize.zip"
+  ditto -c -k --keepParent "$APP" "$ZIP"
+  xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$APP"
+fi
 mkdir -p dist
 rm -rf "$DEST"
 ditto --noextattr "$APP" "$DEST"

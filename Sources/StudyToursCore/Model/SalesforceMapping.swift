@@ -32,6 +32,7 @@ public enum SFMap {
             "followUpTypeValue": "Email",   // type of the thank-you and survey campaigns ("" = leave empty)
             "city": "Study_Tour_City__c",
             "topic": "Study_Tour_Topic__c",   // guiding theme; the meeting-request letters are written around it
+            "topicDetails": "Study_Tour_Topic_Details__c",   // background on the topic, for the AI
             "driveFolder": "Drive_Folder__c",
             "agendaDocument": "Agenda_Document__c", "knowledgeBase": "Knowledge_Base__c",
             "feedbackForm": "Feedback_Form__c",

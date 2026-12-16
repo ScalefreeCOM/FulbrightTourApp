@@ -131,8 +131,13 @@ public enum Keychain {
     private static func loadLocked() -> [String: String] {
         if let v = store.values { return v }
         var all: [String: String] = [:]
-        if let d = readData(bundleAccount), let dict = try? JSONDecoder().decode([String: String].self, from: d) {
-            all = dict
+        let items = readBundleItems()
+        if !items.isEmpty {
+            // Device-local items first, then synced ones on top: a key another device saved wins over an old local copy,
+            // and a key only this device has is kept.
+            for item in items.sorted(by: { !$0.synced && $1.synced }) { all.merge(item.values) { _, new in new } }
+            // Move an item that is still device-local (or a second copy) into the one synced item.
+            if syncEnabled, items.contains(where: { !$0.synced }) || items.count > 1 { write(all) }
         } else {
             // first start with this version: collect the old single items, store them as one, delete the old ones
             var found = false
@@ -141,15 +146,21 @@ public enum Keychain {
             }
             if found {
                 write(all)
-                if readData(bundleAccount) != nil { legacyKeys.forEach(delete) }
+                if !readBundleItems().isEmpty { legacyKeys.forEach(delete) }
             }
         }
         store.values = all
         return all
     }
 
+    /// Whether the secrets sync through iCloud Keychain to the user's other devices (same Apple Account). Off for
+    /// tests and snapshot runs, which use a separate service name and must never touch the real Keychain.
+    private static var syncEnabled: Bool { serviceOverride == nil }
+
+    /// Matches device-local and synced items alike.
     private static func base(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: activeService, kSecAttrAccount as String: account]
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: activeService, kSecAttrAccount as String: account,
+         kSecAttrSynchronizable as String: kSecAttrSynchronizableAny]
     }
 
     private static func write(_ all: [String: String]) {
@@ -159,6 +170,12 @@ public enum Keychain {
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         add[kSecAttrLabel as String] = "Fulbright Study Tours"
+        if syncEnabled {
+            add[kSecAttrSynchronizable as String] = true
+            if SecItemAdd(add as CFDictionary, nil) == errSecSuccess { return }
+            // iCloud Keychain not available to this build (e.g. an ad-hoc signed Mac build): keep the secrets on this device
+        }
+        add[kSecAttrSynchronizable as String] = false
         SecItemAdd(add as CFDictionary, nil)
     }
 
@@ -171,6 +188,21 @@ public enum Keychain {
         var out: AnyObject?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess else { return nil }
         return out as? Data
+    }
+
+    /// Every stored copy of the secrets item: a device-local one and/or one that arrived through iCloud Keychain.
+    /// Two queries, because macOS cannot return the data of several items at once.
+    private static func readBundleItems() -> [(values: [String: String], synced: Bool)] {
+        [false, true].compactMap { synced in
+            var q = base(bundleAccount)
+            q[kSecAttrSynchronizable as String] = synced
+            q[kSecReturnData as String] = true
+            q[kSecMatchLimit as String] = kSecMatchLimitOne
+            var out: AnyObject?
+            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
+                  let dict = try? JSONDecoder().decode([String: String].self, from: d) else { return nil }
+            return (dict, synced)
+        }
     }
 
     public enum Key {

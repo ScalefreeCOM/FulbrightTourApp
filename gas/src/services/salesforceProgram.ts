@@ -29,7 +29,7 @@ export function loadProgram(sf: SalesforceClient, id: string): ProgramRecord {
   const m = sf.mapping;
   const available = fieldNames(sf, 'Campaign');
   const optional: [keyof ProgramRecord, string][] = [
-    ['city', m.get('program.city')], ['topic', m.get('program.topic')], ['driveFolder', m.get('program.driveFolder')],
+    ['city', m.get('program.city')], ['topic', m.get('program.topic')], ['topicDetails', m.get('program.topicDetails')], ['driveFolder', m.get('program.driveFolder')],
     ['agendaDocument', m.get('program.agendaDocument')], ['knowledgeBase', m.get('program.knowledgeBase')],
     ['feedbackForm', m.get('program.feedbackForm')], ['feedbackResponses', m.get('program.feedbackResponses')],
     ['reportExternal', m.get('program.reportExternal')], ['reportInternal', m.get('program.reportInternal')],

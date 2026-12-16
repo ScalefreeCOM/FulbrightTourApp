@@ -13,6 +13,7 @@ const CONFIG_FIELDS: { key: string; label: string; kind: Kind; help?: string }[]
   { key: 'invitationLetterTemplateId', label: 'Invitation letter template (Google Doc)', kind: 'text' },
   { key: 'reportTemplateId', label: 'Report template (Google Doc)', kind: 'text' },
   { key: 'invitationLetterSigners', label: 'Default letter signers (names or emails, one per line)', kind: 'list' },
+  { key: 'invitationLetterContact', label: 'Letter contact person for scheduling', kind: 'text', help: 'Exactly as it should appear, e.g. Ms. Jane Doe. Empty: the person in the sample text stays.' },
   { key: 'googleChatSpace', label: 'Team chat space ("spaces/…" or link)', kind: 'text' },
   { key: 'calendarGuests', label: 'Calendar guests (emails, one per line)', kind: 'list' },
   { key: 'defaultCountryCallingCode', label: 'Default country calling code', kind: 'text', help: 'e.g. +49' },

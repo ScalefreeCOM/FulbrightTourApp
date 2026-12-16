@@ -19,6 +19,11 @@
         <editable>true</editable>
     </fieldPermissions>
     <fieldPermissions>
+        <field>Campaign.Study_Tour_Topic_Details__c</field>
+        <readable>true</readable>
+        <editable>true</editable>
+    </fieldPermissions>
+    <fieldPermissions>
         <field>Campaign.Study_Tour_Topic__c</field>
         <readable>true</readable>
         <editable>true</editable>

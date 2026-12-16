@@ -26,6 +26,7 @@ the last column. Names in *italics* are labels used in the Fulbright org (e.g. C
 | `Type` | Picklist | Standard | Value **`Study Tour`** marks study-tour programs; the program picker lists these (with a start date), newest first | `program.type`, `program.studyTourTypeValue` |
 | `Study_Tour_City__c` | Text (80) | Package | City / region | `program.city` |
 | `Study_Tour_Topic__c` | Text (255) | Package | Guiding theme of the tour (e.g. "European Sovereignty"); every meeting-request letter connects the host, the group and this topic | `program.topic` |
+| `Study_Tour_Topic_Details__c` | Long text area (5000) | Package | Background on the topic (questions, focus) for the AI that drafts the letters; not copied into them | `program.topicDetails` |
 | `Drive_Folder__c` | URL | Package | Tour folder in the shared Google Drive | `program.driveFolder` |
 | `Agenda_Document__c` | URL | Package | The tour's copy of the agenda template | `program.agendaDocument` |
 | `Knowledge_Base__c` | URL | Package | Knowledge base for the email assistant (default from config) | `program.knowledgeBase` |
