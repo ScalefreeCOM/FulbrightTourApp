@@ -167,6 +167,8 @@ final class InvitationLetterTests: XCTestCase {
         let p = InvitationLetter.bodyPrompt(sample: "Sample {{organization}}", values: InvitationLetter.values(context()), notes: "Mention the panel")
         XCTAssertTrue(p.prompt.contains("organization: Example Embassy"))
         XCTAssertFalse(p.prompt.contains("signature1"), "signature tags are not facts")
+        XCTAssertFalse(p.prompt.contains("signer") || p.prompt.contains("John Doe"), "the AI must not name signers as the contact")
+        XCTAssertTrue(p.system.contains("only point of contact"), "the sample's scheduling contact is kept")
         XCTAssertTrue(p.prompt.contains("Mention the panel"))
         XCTAssertTrue(p.prompt.contains("topic: Digital Democracy"), "the program's topic is a fact for the AI")
         XCTAssertTrue(p.system.contains("guiding topic") && p.system.contains("formal"), "letter is built around the topic, formal register")

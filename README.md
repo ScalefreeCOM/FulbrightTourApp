@@ -214,6 +214,7 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    `{{signer1_organization}}` (and the same for signer 2). The **sample text** (from Settings, else
    `invitationLetterSampleText` in the config file) goes where the template has `{{body}}`; the AI adapts it to the
    visit (institution, addressee, dates, topic, team notes) in a formal diplomatic register, without inventing facts.
+   The person the sample text names for scheduling stays the point of contact; the signers are never used for that.
    `{{signature1}}` and `{{signature2}}` mark where the signatures go; without them a signature block is added at the end.
 5. **Review in Google Docs.** *Ask team to review* sets the status to *In review* and puts the request with the link
    into the team chat box (you press Send). The team comments and suggests in the Doc; *Check comments* lists the open

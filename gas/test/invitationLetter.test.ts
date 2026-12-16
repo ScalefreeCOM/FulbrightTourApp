@@ -168,6 +168,9 @@ describe('AI prompts', () => {
     const p = bodyPrompt('Sample {{organization}}', values(context()), 'Mention the panel');
     expect(p.prompt).toContain('organization: Example Embassy');
     expect(p.prompt).not.toContain('signature1');
+    expect(p.prompt).not.toContain('signer');
+    expect(p.prompt).not.toContain('John Doe');
+    expect(p.system).toContain('only point of contact');
     expect(p.prompt).toContain('Mention the panel');
     expect(p.prompt).toContain('topic: Digital Democracy');
     expect(p.system).toContain('guiding topic');

@@ -208,6 +208,7 @@ public enum InvitationLetter {
     struct AdaptedBody: Decodable { var body: String }
 
     /// Adapts the sample text to one visit. Placeholders ({{…}}) are kept so they are filled afterwards.
+    /// The signers are not given to the AI: it used to name them as the point of contact instead of the sample's person.
     public static func bodyPrompt(sample: String, values: [String: String], notes: String = "") -> (system: String, prompt: String) {
         let system = """
         You adapt the sample text of a formal letter requesting a meeting. The sponsoring organizations of a study \
@@ -222,10 +223,12 @@ public enum InvitationLetter {
         (Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic \
         matters to this group. Do not attribute positions, quotes or events to the host that are not generally \
         known, and do not invent facts, names, numbers or promises that are not given. Keep every \
-        placeholder in double curly braces (e.g. {{organization}}) exactly as written. No greeting line and no \
+        placeholder in double curly braces (e.g. {{organization}}) exactly as written. If the sample names a person for \
+        scheduling, coordination or questions, keep that person, with name and form of address exactly as in the \
+        sample, as the only point of contact; never present the signers as the point of contact. No greeting line and no \
         signature (the template has them). Reply with JSON only: {"body": "the adapted text"} — paragraphs separated by \\n\\n.
         """
-        let facts = values.filter { !$0.value.isEmpty && !$0.key.hasPrefix("signature") && $0.key != "body" }
+        let facts = values.filter { !$0.value.isEmpty && !$0.key.hasPrefix("signature") && !$0.key.hasPrefix("signer") && $0.key != "body" }
             .sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
         var prompt = "FACTS ABOUT THIS VISIT:\n\(facts)\n\nSAMPLE TEXT:\n\(sample.prefix(8000))"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { prompt += "\n\nNOTES FROM THE TEAM:\n\(notes.prefix(2000))" }
