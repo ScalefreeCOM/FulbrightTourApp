@@ -321,6 +321,20 @@ export function setProgramTopic(sf: SalesforceClient, programId: string, topic: 
   return t;
 }
 
+function setField(sf: SalesforceClient, object: 'Campaign' | 'Contact', label: string, id: string, field: string, value: string): void {
+  if (!fieldNames(sf, object).has(field)) throw new AppError(`The field ${field} is not deployed on ${label} yet. Deploy the Salesforce metadata package first.`);
+  try { sf.call('PATCH', `/sobjects/${object}/${id}`, { [field]: value }); }
+  catch (err) { if (err instanceof HttpError) throw new AppError(err.detail); throw err; }
+}
+
+/** Saves the program's city (it is named in the letters). */
+export const setProgramCity = (sf: SalesforceClient, programId: string, city: string): void =>
+  setField(sf, 'Campaign', 'Program', programId, sf.mapping.get('program.city'), city.slice(0, 80));
+
+/** Saves the greeting on the Contact (used in letters and emails). */
+export const setContactGreeting = (sf: SalesforceClient, contactId: string, greeting: string): void =>
+  setField(sf, 'Contact', 'Contact', contactId, sf.mapping.get('contact.greeting'), greeting);
+
 /** Saves the background on the topic (for the AI). */
 export function setProgramTopicDetails(sf: SalesforceClient, programId: string, details: string): string {
   const field = sf.mapping.get('program.topicDetails');

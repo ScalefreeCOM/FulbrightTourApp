@@ -23,6 +23,9 @@ struct LetterState {
     var signerEdits: [String: InvitationLetter.Signer] = [:]
     /// AI answer per Contact Id.
     var aiChecks: [String: InvitationLetter.AICheck] = [:]
+    /// Greeting typed or suggested on the card and why it was suggested, per Contact Id (not saved yet).
+    var greetingEdits: [String: String] = [:]
+    var greetingReasons: [String: String] = [:]
     /// Last PandaDoc status per Opportunity.
     var pandaStatus: [String: String] = [:]
     /// Open review comments per Opportunity (shown before accepting).
@@ -127,6 +130,7 @@ extension AppState {
             l.topic = (try? await self.salesforce.programTopic(programId: cid)) ?? ""
             // keep what was picked/typed on the cards
             l.chosenAddressee = self.letters.chosenAddressee; l.signerEdits = self.letters.signerEdits
+            l.greetingEdits = self.letters.greetingEdits; l.greetingReasons = self.letters.greetingReasons
             l.aiChecks = self.letters.aiChecks; l.notes = self.letters.notes; l.pandaStatus = self.letters.pandaStatus
             self.letters = l
             // letters out for signature: ask PandaDoc whether they are signed
@@ -156,6 +160,57 @@ extension AppState {
         }
     }
 
+    /// Proposes a formal greeting (AI, else form of address and name). Nothing is saved until “Save on contact”.
+    func suggestGreeting(_ visit: HostVisit) {
+        guard let a = letters.addressee(for: visit.id) else { return }
+        guard ai.isConfigured else {
+            letters.greetingEdits[a.id] = InvitationLetter.formalGreeting(for: a)
+            letters.greetingReasons[a.id] = "From the form of address and name on the contact (no AI key is set up)."
+            return
+        }
+        run("Suggesting a greeting with \(ai.name)…") {
+            let p = InvitationLetter.greetingPrompt(a, organization: visit.organization, sample: self.settings.letters.effectiveSampleText)
+            let text = try await self.ai.generate(system: p.system, prompt: p.prompt, json: true, temperature: 0)
+            if let s = InvitationLetter.parseGreeting(text, for: a) {
+                self.letters.greetingEdits[a.id] = s.greeting
+                self.letters.greetingReasons[a.id] = s.explanation ?? ""
+            } else {
+                self.letters.greetingEdits[a.id] = InvitationLetter.formalGreeting(for: a)
+                self.letters.greetingReasons[a.id] = "\(self.ai.name) gave no usable greeting; this one uses the form of address and name on the contact."
+            }
+        }
+    }
+
+    /// Saves the greeting on the Contact.
+    func saveGreeting(contactId: String, _ greeting: String) {
+        let g = greeting.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !g.isEmpty else { return }
+        run("Saving the greeting…") {
+            guard g.count <= InvitationLetter.greetingLimit else { throw AppError("The greeting is too long (at most \(InvitationLetter.greetingLimit) characters).") }
+            try await self.salesforce.setContactGreeting(contactId: contactId, greeting: g)
+            for (visit, list) in self.letters.addressees {
+                self.letters.addressees[visit] = list.map { a in var a = a; if a.id == contactId { a.greeting = g }; return a }
+            }
+            self.letters.greetingEdits[contactId] = nil; self.letters.greetingReasons[contactId] = nil
+            self.flash("Greeting saved on the contact")
+        }
+    }
+
+    var letterCityProblem: InvitationLetter.CityProblem? {
+        InvitationLetter.cityProblem(city: tour.city, programName: tour.campaignName.isEmpty ? tour.name : tour.campaignName)
+    }
+
+    /// Saves the program's city (it is named in the letters).
+    func saveProgramCity(_ city: String) {
+        let cid = tour.campaignId, c = city.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !c.isEmpty else { return }
+        run("Saving the program's city…") {
+            try await self.salesforce.setProgramCity(programId: cid, city: c)
+            if self.tour.campaignId == cid { self.tour.city = c }
+            self.flash("City saved on the program")
+        }
+    }
+
     /// The user confirmed that the picked official currently holds the office → saved on the Opportunity.
     func confirmAddressee(_ visit: HostVisit) {
         guard let a = letters.addressee(for: visit.id) else { return }
@@ -180,6 +235,10 @@ extension AppState {
         }
         guard letters.addresseeConfirmed(visit.id), let addressee = letters.addressee(for: visit.id) else {
             throw AppError("Confirm the addressee first — it must be the person currently in office.")
+        }
+        if let p = letterCityProblem, p.isBlocking { throw AppError(p.message) }
+        guard !addressee.greeting.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw AppError("\(addressee.name) has no greeting — enter or suggest one on the card and save it on the contact.")
         }
         let template = letterTemplateId
         guard !template.isEmpty else { throw AppError("No letter template chosen — choose the Google Doc in Settings → Templates.") }

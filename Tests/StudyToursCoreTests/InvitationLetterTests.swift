@@ -66,6 +66,35 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertTrue(InvitationLetter.Concern.noAddressee.isBlocking)
     }
 
+    func testGreetingCheck() {
+        var a = addressee()   // Jane Doe, Ambassador
+        for g in ["Dear Ambassador Doe:", "Dear Ms. Doe:", "Your Excellency:", "Dear Ambassador:", "Dear Jane Doe:", "Sehr geehrte Damen und Herren,"] {
+            XCTAssertNil(InvitationLetter.greetingProblem(g, for: a), g)
+        }
+        XCTAssertEqual(InvitationLetter.greetingProblem("Dear Jane:", for: a), .firstName)
+        XCTAssertEqual(InvitationLetter.greetingProblem("Hi Ms. Doe,", for: a), .informal)
+        XCTAssertEqual(InvitationLetter.greetingProblem("Dear Ms. Example:", for: a), .otherPerson)
+        a.greeting = "Dear Jane:"
+        let c = InvitationLetter.concerns(for: a, officialCount: 1, visitAccountId: nil)
+        XCTAssertEqual(c, [.greeting(.firstName, "Dear Jane:")])
+        XCTAssertFalse(c[0].isBlocking)
+        // no guessed "Mr."/"Ms."
+        a.salutation = ""; XCTAssertEqual(InvitationLetter.formalGreeting(for: a), "Dear Jane Doe:")
+        a.salutation = "Dr."; XCTAssertEqual(InvitationLetter.formalGreeting(for: a), "Dear Dr. Doe:")
+        XCTAssertTrue(InvitationLetter.greetingPrompt(a, organization: "Example Embassy", sample: "Text").prompt.contains("Position: Ambassador"))
+        XCTAssertEqual(InvitationLetter.parseGreeting(#"{"greeting": " Dear Ambassador Doe: ", "explanation": "Office"}"#, for: a)?.greeting, "Dear Ambassador Doe:")
+        XCTAssertNil(InvitationLetter.parseGreeting(#"{"greeting": "Dear Jane:"}"#, for: a), "an informal suggestion is refused")
+    }
+
+    func testCityCheck() {
+        XCTAssertEqual(InvitationLetter.city(fromProgramName: "2027.04 Luxembourg Study Tour"), "Luxembourg")
+        XCTAssertEqual(InvitationLetter.cityProblem(city: " ", programName: "2027.04 Luxembourg Study Tour"), .missing(suggestion: "Luxembourg"))
+        XCTAssertEqual(InvitationLetter.cityProblem(city: "Berlin", programName: "2027.04 Luxembourg Study Tour"), .differs(fromName: "Luxembourg"))
+        XCTAssertNil(InvitationLetter.cityProblem(city: "Luxembourg", programName: "2027.04 Luxembourg Study Tour"))
+        XCTAssertNil(InvitationLetter.cityProblem(city: "New York City", programName: "Study Tour New York 2027"))
+        XCTAssertNil(InvitationLetter.cityProblem(city: "Berlin", programName: "Study Tour 2027"))
+    }
+
     func testProposedAddressee() {
         var a = addressee(); a.id = "003A"
         var b = addressee(); b.id = "003B"; b.isPrimary = true

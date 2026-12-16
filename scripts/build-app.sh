@@ -49,8 +49,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>StudyTours</string>
   ICON_PLACEHOLDER
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.10</string>
-  <key>CFBundleVersion</key><string>11</string>
+  <key>CFBundleShortVersionString</key><string>1.11</string>
+  <key>CFBundleVersion</key><string>12</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>org.fulbright.studytours</string>
     <key>CFBundleURLSchemes</key><array><string>fulbright-tours</string></array>

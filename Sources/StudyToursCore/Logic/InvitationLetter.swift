@@ -99,6 +99,7 @@ public enum InvitationLetter {
 
     public enum Concern: Hashable, Sendable {
         case noAddressee, severalOfficials(Int), formerTitle(String), provisionalTitle(String), noTitle, noGreeting
+        case greeting(GreetingProblem, String)
         case otherOrganization(String), stale(Date)
 
         /// Blocks creating the letter until resolved (others only need the user's confirmation).
@@ -113,7 +114,8 @@ public enum InvitationLetter {
             case .formerTitle(let t): return "The title “\(t)” suggests a former office holder — the letter must go to the person currently in office."
             case .provisionalTitle(let t): return "The title “\(t)” is acting/interim — check whether the letter should go to this person."
             case .noTitle: return "No title on the contact — the letter needs the official's current position."
-            case .noGreeting: return "No greeting (salutation) on the contact."
+            case .noGreeting: return "No greeting (salutation) on the contact — needed before the letter is created."
+            case .greeting(let p, let g): return "“\(g)” \(p.message)"
             case .otherOrganization(let o): return "The contact belongs to “\(o)”, not to the visited organization."
             case .stale(let d): return "Contact not updated since \(d.formatted(date: .abbreviated, time: .omitted)) — positions change; check that it is still current."
             }
@@ -135,6 +137,7 @@ public enum InvitationLetter {
             out.append(.provisionalTitle(title))
         }
         if a.greeting.trimmingCharacters(in: .whitespaces).isEmpty { out.append(.noGreeting) }
+        else if let p = greetingProblem(a.greeting, for: a) { out.append(.greeting(p, a.greeting)) }
         if let v = visitAccountId, let c = a.accountId, !v.isEmpty, !c.isEmpty, v.prefix(15) != c.prefix(15) {
             out.append(.otherOrganization(a.accountName))
         }
@@ -142,6 +145,117 @@ public enum InvitationLetter {
             out.append(.stale(m))
         }
         return out
+    }
+
+    // MARK: Greeting and city
+
+    public enum GreetingProblem: Hashable, Sendable {
+        case informal, firstName, otherPerson
+        public var message: String {
+            switch self {
+            case .informal: return "is too informal for an official letter."
+            case .firstName: return "uses only the first name — too informal for an official letter."
+            case .otherPerson: return "names neither the person nor their office — check that it is meant for them."
+            }
+        }
+    }
+
+    /// Words of a text, folded, for whole-word comparisons.
+    static func words(_ s: String) -> [String] { fold(s).split { !$0.isLetter }.map(String.init) }
+
+    static func containsWords(_ text: String, _ part: String) -> Bool {
+        let t = words(text), p = words(part)
+        guard !p.isEmpty, t.count >= p.count else { return false }
+        return (0...(t.count - p.count)).contains { Array(t[$0..<($0 + p.count)]) == p }
+    }
+
+    /// What makes a greeting unsuitable for a formal letter (nil = fine).
+    public static func greetingProblem(_ greeting: String, for a: Addressee) -> GreetingProblem? {
+        let g = words(greeting)
+        guard let first = g.first else { return nil }
+        if ["hi", "hello", "hey", "hallo", "liebe", "lieber", "moin", "servus"].contains(first) { return .informal }
+        if !a.lastName.isEmpty, containsWords(greeting, a.lastName) { return nil }
+        if !a.firstName.isEmpty, containsWords(greeting, a.firstName) { return .firstName }
+        // by office ("Dear Ambassador:", "Your Excellency:") or a neutral form
+        let neutral: Set = ["excellency", "excellencies", "eminence", "highness", "honorable", "honourable", "sir", "madam",
+                            "exzellenz", "hoheit", "damen", "herren"]
+        if g.contains(where: neutral.contains) || words(a.title).contains(where: { $0.count >= 4 && g.contains($0) }) { return nil }
+        return a.lastName.isEmpty ? nil : .otherPerson
+    }
+
+    /// A formal greeting without AI: form of address and last name, else the full name (never guesses "Mr." or "Ms.").
+    public static func formalGreeting(for a: Addressee) -> String {
+        let last = a.lastName.isEmpty ? a.name : a.lastName
+        return a.salutation.isEmpty ? "Dear \(a.name):" : "Dear \(a.salutation) \(last):"
+    }
+
+    public struct GreetingSuggestion: Decodable, Hashable, Sendable {
+        public var greeting: String
+        public var explanation: String?
+    }
+
+    /// Length of the greeting field on the contact.
+    public static let greetingLimit = 100
+
+    public static func greetingPrompt(_ a: Addressee, organization: String, sample: String) -> (system: String, prompt: String) {
+        let system = """
+        You write the greeting line of a formal letter to a senior official of an embassy or public institution, \
+        following diplomatic protocol. Use the form of address that fits the office (e.g. "Your Excellency:", \
+        "Dear Ambassador Doe:", "Dear Director General Doe:", "Sehr geehrte Frau Botschafterin Doe,"). Never use the \
+        first name alone. Never infer gender from a name: use Mr., Ms., Frau or Herr only if the form of address is \
+        given; otherwise use the office with the last name, or the full name. Write in the language of the letter's \
+        sample text, with that language's punctuation. At most \(greetingLimit) characters. Use only the facts given. \
+        Reply with JSON only: {"greeting": "the greeting line", "explanation": "one short sentence why"}
+        """
+        let prompt = """
+        Name: \(a.name)
+        First name: \(a.firstName)
+        Last name: \(a.lastName)
+        Form of address: \(a.salutation.isEmpty ? "(not given)" : a.salutation)
+        Position: \(a.title.isEmpty ? "(unknown)" : a.title)
+        Organization: \(organization.isEmpty ? a.accountName : organization)
+        Current greeting: \(a.greeting.isEmpty ? "(none)" : a.greeting)
+
+        START OF THE LETTER'S SAMPLE TEXT (for the language only):
+        \(sample.prefix(400))
+        """
+        return (system, prompt)
+    }
+
+    /// The AI's greeting, or nil if it is unusable or fails the same check as the contact's greeting.
+    public static func parseGreeting(_ text: String, for a: Addressee) -> GreetingSuggestion? {
+        guard var s = Assistant.decode(GreetingSuggestion.self, from: text) else { return nil }
+        s.greeting = s.greeting.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.greeting.isEmpty, s.greeting.count <= greetingLimit, !s.greeting.contains("\n"),
+              greetingProblem(s.greeting, for: a) == nil else { return nil }
+        return s
+    }
+
+    /// The city in a program name: "2027.04 Luxembourg Study Tour" → "Luxembourg" ("" if nothing is left).
+    public static func city(fromProgramName name: String) -> String {
+        name.replacingOccurrences(of: #"(?i)\b(fulbright|study|tours?|trip|visit|alumni|studienreise|program|programme)\b|[0-9]+"#, with: " ", options: .regularExpression)
+            .split { $0.isWhitespace || ".,:/–—-()|_".contains($0) }.joined(separator: " ")
+    }
+
+    public enum CityProblem: Hashable, Sendable {
+        case missing(suggestion: String), differs(fromName: String)
+        /// Without a city the letter has gaps ("… Fulbright Alumni in "); a difference only needs a look.
+        public var isBlocking: Bool { if case .missing = self { return true }; return false }
+        public var suggestion: String { switch self { case .missing(let s): return s; case .differs(let s): return s } }
+        public var message: String {
+            switch self {
+            case .missing: return "The program has no city — the letters name it, so set it before creating letters."
+            case .differs(let s): return "The city does not match the program's name (“\(s)”) — check that it is right."
+            }
+        }
+    }
+
+    /// Checks the program's city against its name (nil = fine).
+    public static func cityProblem(city: String, programName: String) -> CityProblem? {
+        let fromName = self.city(fromProgramName: programName)
+        if city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .missing(suggestion: fromName) }
+        if fromName.isEmpty || containsWords(city, fromName) || containsWords(fromName, city) { return nil }
+        return .differs(fromName: fromName)
     }
 
     /// The addressee proposed for a visit: the one saved on the Opportunity, else the primary official, else the first.

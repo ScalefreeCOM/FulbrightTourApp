@@ -111,7 +111,7 @@ const FORMER_PATTERNS: RegExp[] = [
 /** Words that suggest a temporary or not yet official role. */
 const PROVISIONAL_PATTERNS: RegExp[] = [/\bacting\b/, /\binterim\b/, /\bdesignate\b/, /\bkommissarisch/, /\bdesigniert/, /\bdesignated\b/];
 
-export type ConcernKind = 'noAddressee' | 'severalVIPs' | 'formerTitle' | 'provisionalTitle' | 'noTitle' | 'noGreeting' | 'otherOrganization' | 'stale';
+export type ConcernKind = 'noAddressee' | 'severalVIPs' | 'formerTitle' | 'provisionalTitle' | 'noTitle' | 'noGreeting' | 'greeting' | 'otherOrganization' | 'stale';
 
 export interface Concern {
   kind: ConcernKind;
@@ -141,7 +141,11 @@ export function concerns(a: Addressee | null | undefined, vipCount: number, visi
   } else if (PROVISIONAL_PATTERNS.some((r) => r.test(haystack))) {
     out.push(concern('provisionalTitle', `The title “${title}” is acting/interim: check whether the letter should go to this person.`));
   }
-  if (a.greeting.trim() === '') out.push(concern('noGreeting', 'No greeting (salutation) on the contact.'));
+  if (a.greeting.trim() === '') out.push(concern('noGreeting', 'No greeting (salutation) on the contact: needed before the letter is created.'));
+  else {
+    const p = greetingProblem(a.greeting, a);
+    if (p) out.push(concern('greeting', `“${a.greeting}” ${GREETING_MESSAGES[p]}`));
+  }
   if (visitAccountId && a.accountId && !same15(visitAccountId, a.accountId)) {
     out.push(concern('otherOrganization', `The contact belongs to “${a.accountName}”, not to the visited organization.`));
   }
@@ -152,6 +156,81 @@ export function concerns(a: Addressee | null | undefined, vipCount: number, visi
     }
   }
   return out;
+}
+
+// MARK: Greeting and city
+
+export type GreetingProblem = 'informal' | 'firstName' | 'otherPerson';
+
+const GREETING_MESSAGES: Record<GreetingProblem, string> = {
+  informal: 'is too informal for an official letter.',
+  firstName: 'uses only the first name: too informal for an official letter.',
+  otherPerson: 'names neither the person nor their office: check that it is meant for them.',
+};
+
+const words = (s: string): string[] => fold(s).split(/[^\p{L}]+/u).filter(Boolean);
+
+function containsWords(text: string, part: string): boolean {
+  const t = words(text), p = words(part);
+  return p.length > 0 && t.some((_, i) => p.every((w, k) => t[i + k] === w));
+}
+
+const INFORMAL = ['hi', 'hello', 'hey', 'hallo', 'liebe', 'lieber', 'moin', 'servus'];
+const NEUTRAL = ['excellency', 'excellencies', 'eminence', 'highness', 'honorable', 'honourable', 'sir', 'madam', 'exzellenz', 'hoheit', 'damen', 'herren'];
+
+/** What makes a greeting unsuitable for a formal letter (null = fine). */
+export function greetingProblem(greeting: string, a: Addressee): GreetingProblem | null {
+  const g = words(greeting);
+  if (g.length === 0) return null;
+  if (INFORMAL.includes(g[0])) return 'informal';
+  if (containsWords(greeting, a.lastName)) return null;
+  if (containsWords(greeting, a.firstName)) return 'firstName';
+  if (g.some((w) => NEUTRAL.includes(w)) || words(a.title).some((w) => w.length >= 4 && g.includes(w))) return null;
+  return a.lastName === '' ? null : 'otherPerson';
+}
+
+/** A formal greeting without AI: form of address and last name, else the full name (never guesses "Mr." or "Ms."). */
+export const formalGreeting = (a: Addressee): string => (a.salutation === '' ? `Dear ${a.name}:` : `Dear ${a.salutation} ${a.lastName || a.name}:`);
+
+/** Length of the greeting field on the contact. */
+export const GREETING_LIMIT = 100;
+
+export function greetingPrompt(a: Addressee, organization: string, sample: string): { system: string; prompt: string } {
+  const system = 'You write the greeting line of a formal letter to a senior official of an embassy or public institution, '
+    + 'following diplomatic protocol. Use the form of address that fits the office (e.g. "Your Excellency:", '
+    + '"Dear Ambassador Doe:", "Dear Director General Doe:", "Sehr geehrte Frau Botschafterin Doe,"). Never use the '
+    + 'first name alone. Never infer gender from a name: use Mr., Ms., Frau or Herr only if the form of address is '
+    + 'given; otherwise use the office with the last name, or the full name. Write in the language of the letter\'s '
+    + `sample text, with that language's punctuation. At most ${GREETING_LIMIT} characters. Use only the facts given. `
+    + 'Reply with JSON only: {"greeting": "the greeting line", "explanation": "one short sentence why"}';
+  const prompt = `Name: ${a.name}\nFirst name: ${a.firstName}\nLast name: ${a.lastName}\n`
+    + `Form of address: ${a.salutation || '(not given)'}\nPosition: ${a.title || '(unknown)'}\n`
+    + `Organization: ${organization || a.accountName}\nCurrent greeting: ${a.greeting || '(none)'}\n\n`
+    + `START OF THE LETTER'S SAMPLE TEXT (for the language only):\n${sample.slice(0, 400)}`;
+  return { system, prompt };
+}
+
+/** The AI's greeting, or null if it is unusable or fails the same check as the contact's greeting. */
+export function parseGreeting(text: string, a: Addressee): { greeting: string; explanation: string } | null {
+  const o = extractJson<Record<string, unknown>>(text);
+  const greeting = typeof o?.greeting === 'string' ? o.greeting.trim() : '';
+  if (greeting === '' || greeting.length > GREETING_LIMIT || greeting.includes('\n') || greetingProblem(greeting, a)) return null;
+  return { greeting, explanation: typeof o?.explanation === 'string' ? o.explanation : '' };
+}
+
+/** The city in a program name: "2027.04 Luxembourg Study Tour" -> "Luxembourg" ('' if nothing is left). */
+export const cityFromProgramName = (name: string): string => name
+  .replace(/\b(fulbright|study|tours?|trip|visit|alumni|studienreise|program|programme)\b|[0-9]+/gi, ' ')
+  .split(/[\s.,:/–—\-()|_]+/).filter(Boolean).join(' ');
+
+export interface CityProblem { message: string; suggestion: string; blocking: boolean }
+
+/** Checks the program's city against its name (null = fine). Without a city the letter has gaps. */
+export function cityProblem(city: string, programName: string): CityProblem | null {
+  const suggestion = cityFromProgramName(programName);
+  if (city.trim() === '') return { message: 'The program has no city: the letters name it, so set it before creating letters.', suggestion, blocking: true };
+  if (suggestion === '' || containsWords(city, suggestion) || containsWords(suggestion, city)) return null;
+  return { message: `The city does not match the program's name (“${suggestion}”): check that it is right.`, suggestion, blocking: false };
 }
 
 /** The addressee proposed for a visit: the one saved on the Opportunity, else the primary VIP, else the first. */

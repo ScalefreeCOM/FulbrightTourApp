@@ -65,6 +65,17 @@ extension SalesforceClient {
         try await call("PATCH", "/sobjects/Campaign/\(programId)", body: [F.programTopicDetails: details.isEmpty ? NSNull() : details] as [String: Any])
     }
 
+    public func setProgramCity(programId: String, city: String) async throws {
+        guard try await fieldNames(of: "Campaign").contains(F.city) else { throw AppError("The program field \(F.city) is missing — create it in Settings → Salesforce.") }
+        try await call("PATCH", "/sobjects/Campaign/\(programId)", body: [F.city: String(city.prefix(80))])
+    }
+
+    /// Saves the greeting on the Contact (used in letters and emails).
+    public func setContactGreeting(contactId: String, greeting: String) async throws {
+        guard try await fieldNames(of: "Contact").contains(F.greeting) else { throw AppError("The contact field \(F.greeting) is missing — create it in Settings → Salesforce.") }
+        try await call("PATCH", "/sobjects/Contact/\(contactId)", body: [F.greeting: greeting])
+    }
+
     /// Sets the program's two signers (used for every invitation letter of the program).
     public func setProgramLetterSigners(programId: String, userIds: [String]) async throws {
         try await call("PATCH", "/sobjects/Campaign/\(programId)", body: [

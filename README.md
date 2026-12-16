@@ -199,6 +199,9 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    checks from the AI's knowledge whether the person still holds the office (may be outdated), and a link searches
    the web. Nothing is created until a team member confirms *I checked: currently in office*; the person and the
    date are saved on the visit.
+   The app also checks the **greeting** (missing, first name only, too casual, or naming someone else) and the program's
+   **city** (missing, or different from the program's name). *Suggest* proposes a formal greeting for the office, never
+   guessing Mr. or Ms.; *Save on contact* stores it on the contact. Without a city or greeting no letter is created.
 2. **Signers.** Two team members (Salesforce users) sign all letters of a program; they are saved on the program
    (`Invitation_Letter_Signer_1__c`, `Invitation_Letter_Signer_2__c`) and chosen at the top of the card. Until then the
    app proposes the ones chosen in Settings, else `invitationLetterSigners` from the config file. Their **role** and

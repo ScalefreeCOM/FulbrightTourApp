@@ -23,7 +23,7 @@ const DESCRIBE: Record<string, string[]> = {
   User: ['Id', 'Signature_Role__c', 'Sponsoring_Organization__c'],
 };
 
-interface Opts { topic?: string; sample?: string; ai?: boolean; template?: boolean; title?: string; configSigners?: boolean }
+interface Opts { topic?: string; sample?: string; ai?: boolean; template?: boolean; title?: string; city?: string; greeting?: string; configSigners?: boolean }
 
 function setup(o: Opts = {}) {
   const p = fakePlatform({ now: new Date('2027-02-01T10:00:00Z') });
@@ -43,13 +43,13 @@ function setup(o: Opts = {}) {
     Visit_Start__c: '2027-05-12T09:30:00.000+0000', Visit_End__c: '2027-05-12T11:00:00.000+0000',
   };
   const campaign: Record<string, any> = {
-    Id: PROGRAM, Name: 'Study Tour Berlin 2027', StartDate: '2027-05-10', EndDate: '2027-05-14', Study_Tour_City__c: 'Berlin',
+    Id: PROGRAM, Name: 'Study Tour Berlin 2027', StartDate: '2027-05-10', EndDate: '2027-05-14', Study_Tour_City__c: o.city ?? 'Berlin',
     Study_Tour_Topic__c: o.topic ?? 'Digital Democracy', Drive_Folder__c: 'https://drive.google.com/drive/folders/TOURFOLDER12345',
     Invitation_Letter_Signer_1__c: null, Invitation_Letter_Signer_2__c: null,
   };
   const vip = {
     OpportunityId: VISIT, ContactId: CONTACT, IsPrimary: true,
-    Contact: { Name: 'Jane Doe', FirstName: 'Jane', LastName: 'Doe', Salutation: 'Ms.', Title: o.title ?? 'Ambassador', Email: 'jane.doe@example.com', AccountId: '001000000000001AAA', Account: { Name: 'Example Embassy' }, LastModifiedDate: '2027-01-15T10:00:00.000+0000', Greeting__c: 'Dear Ambassador Doe:' },
+    Contact: { Name: 'Jane Doe', FirstName: 'Jane', LastName: 'Doe', Salutation: 'Ms.', Title: o.title ?? 'Ambassador', Email: 'jane.doe@example.com', AccountId: '001000000000001AAA', Account: { Name: 'Example Embassy' }, LastModifiedDate: '2027-01-15T10:00:00.000+0000', Greeting__c: o.greeting ?? 'Dear Ambassador Doe:' },
   };
   const users = [
     { Id: USER1, Name: 'Jane Doe', Email: 'jane.doe@example.com', Signature_Role__c: 'Executive Director', Sponsoring_Organization__c: 'Example Commission' },
@@ -179,6 +179,34 @@ describe('addressee check', () => {
     expect(sfPatches(state, 'Opportunity')[0].body).toEqual({ Invitation_Letter_Addressee__c: CONTACT, Invitation_Letter_Checked__c: '2027-02-01T10:00:00.000Z' });
     expect(item).toMatchObject({ confirmed: true, checkedAt: '2027-02-01T10:00:00.000Z' });
     expect(() => call('confirmAddressee', ctx, { visitId: VISIT, contactId: '003000000000999AAA' })).toThrow(/not a VIP/);
+  });
+});
+
+describe('greeting and city', () => {
+  it('flags a first-name greeting, suggests a better one and saves it on the contact', () => {
+    const { ctx, state } = setup({ greeting: 'Dear Jane:' });
+    expect(call('letterOverview', ctx, { programId: PROGRAM }).items[0].concerns.map((c: any) => c.kind)).toEqual(['greeting']);
+    aiAnswer.text = '{"greeting": "Dear Ambassador Doe:", "explanation": "Office and last name."}';
+    expect(call('suggestGreeting', ctx, { visitId: VISIT })).toEqual({ contactId: CONTACT, greeting: 'Dear Ambassador Doe:', explanation: 'Office and last name.' });
+    expect(sfPatches(state, 'Contact')).toHaveLength(0);
+    aiAnswer.text = '{"greeting": "Hi Jane,"}';
+    expect(call('suggestGreeting', ctx, { visitId: VISIT }).greeting).toBe('Dear Ms. Doe:');
+    expect(call('saveGreeting', ctx, { visitId: VISIT, contactId: CONTACT, greeting: ' Dear Ambassador Doe: ' })).toEqual({ saved: true });
+    expect(sfPatches(state, 'Contact')[0].body).toEqual({ Greeting__c: 'Dear Ambassador Doe:' });
+    expect(() => call('saveGreeting', ctx, { visitId: VISIT, contactId: '003000000000999AAA', greeting: 'x' })).toThrow(/not a VIP/);
+  });
+
+  it('creates no letter without a city or greeting', () => {
+    const a = setup({ city: '' });
+    expect(call('letterOverview', a.ctx, { programId: PROGRAM }).cityProblem).toMatchObject({ suggestion: 'Berlin', blocking: true });
+    call('confirmAddressee', a.ctx, { visitId: VISIT });
+    expect(() => call('createLetter', a.ctx, { visitId: VISIT })).toThrow(/no city/);
+    call('saveProgramCity', a.ctx, { programId: PROGRAM, city: ' Berlin ' });
+    expect(call('letterOverview', a.ctx, { programId: PROGRAM }).cityProblem).toBeNull();
+    const b = setup({ greeting: '' });
+    call('confirmAddressee', b.ctx, { visitId: VISIT });
+    expect(() => call('createLetter', b.ctx, { visitId: VISIT })).toThrow(/no greeting/);
+    expect(call('letterOverview', setup({ city: 'Paris' }).ctx, { programId: PROGRAM }).cityProblem).toMatchObject({ blocking: false });
   });
 });
 
