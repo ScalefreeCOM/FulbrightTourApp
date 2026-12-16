@@ -214,7 +214,9 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    `{{signer1_organization}}` (and the same for signer 2). The **sample text** (from Settings, else
    `invitationLetterSampleText` in the config file) goes where the template has `{{body}}`; the AI adapts it to the
    visit (institution, addressee, dates, topic, team notes) in a formal diplomatic register, without inventing facts.
-   The person the sample text names for scheduling stays the point of contact; the signers are never used for that.
+   The **contact person for scheduling** is set in Settings → Templates (else `invitationLetterContact` in the config file,
+   else the person in the sample text); the app warns if the text does not name them or names a signer instead.
+   `{{contact}}` puts the person into the template or the sample text.
    `{{signature1}}` and `{{signature2}}` mark where the signatures go; without them a signature block is added at the end.
 5. **Review in Google Docs.** *Ask team to review* sets the status to *In review* and puts the request with the link
    into the team chat box (you press Send). The team comments and suggests in the Doc; *Check comments* lists the open
@@ -616,6 +618,7 @@ cp config/studytours.config.example.json config/studytours.config.json
 | `feedbackConsentKeywords` | Optional: words identifying the form's consent question (default: quote, publish, consent, zitieren, veröffentlichen …) |
 | `invitationLetterTemplateId` | Optional: Google Doc used as invitation letter template (can also be chosen in Settings) |
 | `invitationLetterSigners` | Optional: the two default signers of invitation letters — names, first names or emails of Salesforce users |
+| `invitationLetterContact` | Optional: contact person for scheduling, exactly as written in the letters (can also be set in Settings) |
 | `knowledgeBaseURL` | Default knowledge base (Google Doc) for the email assistant |
 | `googleChatSpace` | Optional: link to the team's Google Chat space (can also be picked in the app's Settings) |
 | `geminiSponsorKeySuffix` | Optional: last characters of a sponsored Gemini API key. With that key the footer says "… AI tokens sponsored by" the maintainer; any other key shows "Custom Gemini AI key applied · … tokens used". The token count is the lifetime total on that Mac |

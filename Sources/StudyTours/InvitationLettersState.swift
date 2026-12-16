@@ -186,7 +186,8 @@ extension AppState {
         if !sample.isEmpty, settings.letters.adaptWithAI, letters.topic.isEmpty {
             throw AppError("Enter the program's topic first — every letter is written around it.")
         }
-        let templateText = InvitationLetter.plainText(try await google.document(template))
+        let templateDoc = try await google.document(template)
+        let templateText = InvitationLetter.plainText(templateDoc)
         if !sample.isEmpty && !templateText.contains("{{body}}") {
             throw AppError("The template has no {{body}} placeholder — add it where the letter text goes (or clear the sample text in Settings).")
         }
@@ -194,7 +195,7 @@ extension AppState {
         if let acc = visit.accountId, !acc.isEmpty { address = try await salesforce.postalAddress(accountId: acc) }
         var ctx = InvitationLetter.Context(tourName: tour.name, city: tour.city, tourStart: tour.startDate, tourEnd: tour.endDate,
                                            visit: visit, addressee: addressee, address: address, signers: signers, body: sample,
-                                           topic: letters.topic)
+                                           topic: letters.topic, contact: settings.letters.effectiveContact)
         if !sample.isEmpty, settings.letters.adaptWithAI, ai.isConfigured {
             busy = "Adapting the letter text with \(ai.name)…"
             let p = InvitationLetter.bodyPrompt(sample: sample, values: InvitationLetter.values(ctx), notes: letters.notes[visit.id] ?? "")
@@ -209,7 +210,7 @@ extension AppState {
         let folder = try await google.subfolder(named: settings.letters.effectiveFolderName, in: tour.driveFolderId)
         let name = InvitationLetter.documentName(program: tour.name, organization: visit.organization.isEmpty ? visit.name : visit.organization)
         let doc = try await google.copyFile(template, name: name, parent: folder)
-        try await google.updateDocument(doc, requests: InvitationLetter.fillRequests(values: InvitationLetter.values(ctx), documentText: templateText))
+        try await google.updateDocument(doc, requests: InvitationLetter.fillRequests(values: InvitationLetter.values(ctx), documentText: templateText, document: templateDoc))
         let filled = try await google.document(doc)
         try await google.updateDocument(doc, requests: InvitationLetter.hideTagRequests(filled))
         try await salesforce.updateLetter(opportunityId: visit.id, [
@@ -218,7 +219,9 @@ extension AppState {
         ])
         try await reloadLetter(visit.id)
         let open = InvitationLetter.unfilledPlaceholders(in: InvitationLetter.plainText(filled))
-        flash(open.isEmpty ? "Letter created — review it in Google Docs" : "Letter created; not filled: \(open.joined(separator: ", "))")
+        let contactWarning = sample.isEmpty ? "" : InvitationLetter.contactWarning(body: ctx.body, sample: sample, contact: ctx.contact, signers: signers)
+        if !open.isEmpty { flash("Letter created; not filled: \(open.joined(separator: ", "))") }
+        else { flash(contactWarning.isEmpty ? "Letter created — review it in Google Docs" : "Letter created. \(contactWarning)") }
         if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
     }
 

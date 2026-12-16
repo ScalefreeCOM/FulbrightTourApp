@@ -36,6 +36,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var reportTemplateId: String = ""
     /// Default signers of invitation letters: names, first names or emails of Salesforce users (two). Optional.
     public var invitationLetterSigners: [String] = []
+    /// Contact person for scheduling in the invitation letters, as written there ("Ms. Jane Doe"). Optional; can be set in Settings.
+    public var invitationLetterContact: String = ""
     /// Sample text of the meeting-request letters (adapted per visit by the AI; goes where the template has {{body}}).
     /// Optional; Settings can override it on one Mac.
     public var invitationLetterSampleText: String = ""
@@ -65,6 +67,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         invitationLetterTemplateId = try s(.invitationLetterTemplateId)
         reportTemplateId = try s(.reportTemplateId)
         invitationLetterSigners = try c.decodeIfPresent([String].self, forKey: .invitationLetterSigners) ?? []
+        invitationLetterContact = try s(.invitationLetterContact)
         invitationLetterSampleText = try s(.invitationLetterSampleText)
     }
 

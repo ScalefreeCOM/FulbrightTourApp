@@ -240,9 +240,10 @@ export function bodyPrompt(sample: string, vals: Record<string, string>, notes =
     + '(Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic '
     + 'matters to this group. Do not attribute positions, quotes or events to the host that are not generally '
     + 'known, and do not invent facts, names, numbers or promises that are not given. Keep every '
-    + 'placeholder in double curly braces (e.g. {{organization}}) exactly as written. If the sample names a person for '
-    + 'scheduling, coordination or questions, keep that person, with name and form of address exactly as in the '
-    + 'sample, as the only point of contact; never present the signers as the point of contact. No greeting line and no '
+    + 'placeholder in double curly braces (e.g. {{organization}}) exactly as written. If the facts give a '
+    + '"contact", name exactly this person, written exactly as given, as the only point of contact for scheduling '
+    + 'and coordination, in place of anyone the sample names for that. Without that fact keep the sample\'s contact '
+    + 'person, name and form of address unchanged. Never present the signers as the point of contact. No greeting line and no '
     + 'signature (the template has them). Reply with JSON only: {"body": "the adapted text"}, paragraphs separated by \\n\\n.';
   const facts = Object.entries(vals)
     // Not the signers: the AI used to name them as the point of contact instead of the sample's person.
@@ -277,6 +278,8 @@ export interface LetterContext {
   date: Date;
   /** Guiding theme of the program; the letter connects host, group and topic. */
   topic: string;
+  /** Who handles the scheduling, as written in the letter; empty = as in the sample. */
+  contact?: string;
   /** Time zone for the visit time (default: the script's, Europe/Brussels). */
   timeZone?: string;
 }
@@ -337,7 +340,7 @@ export function values(c: LetterContext): Record<string, string> {
   const end = c.visit.visitEnd ? zonedParts(new Date(c.visit.visitEnd), tz) : undefined;
   const v: Record<string, string> = {
     date: en(today), date_de: de(today),
-    tour: c.tourName, city: c.city, topic: c.topic, dates: dateRange(c.tourStart, c.tourEnd),
+    tour: c.tourName, city: c.city, topic: c.topic, contact: c.contact ?? '', dates: dateRange(c.tourStart, c.tourEnd),
     organization: c.visit.organization === '' ? c.addressee.accountName : c.visit.organization,
     address: c.address,
     recipient_name: c.addressee.name, recipient_first_name: c.addressee.firstName,
@@ -376,11 +379,41 @@ export function signatureBlock(): string {
   return s;
 }
 
+/**
+ * What is wrong with the contact person in the letter text ('' = fine): the configured contact is missing, or a signer
+ * is named although the sample text does not name them.
+ */
+export function contactWarning(body: string, sample: string, contact: string, signers: Signer[]): string {
+  const c = contact.trim();
+  if (c !== '' && !body.includes(c) && !body.includes('{{contact}}')) return `The text does not name ${c} as the contact: correct it in the Doc.`;
+  for (const s of signers) {
+    const name = signerLastName(s) || s.name;
+    if (name !== '' && body.includes(name) && !sample.includes(name) && !c.includes(name)) {
+      return `The text names the signer ${s.name}: check the contact person in the Doc.`;
+    }
+  }
+  return '';
+}
+
 export type DocsRequest = Record<string, unknown>;
 
 /** Google Docs batchUpdate requests: optional signature block, then {{body}} first (it may contain placeholders itself), then every other placeholder. */
-export function fillRequests(vals: Record<string, string>, documentText: string): DocsRequest[] {
+export function fillRequests(vals: Record<string, string>, documentText: string, document?: Json): DocsRequest[] {
   const r: DocsRequest[] = [];
+  // With the unfilled Doc: paragraph spacing instead of empty lines (they added up with the template's spacing).
+  // Index-based, so before anything is inserted or replaced; the inserted paragraphs inherit this style.
+  const run = document && vals.body !== undefined ? textRuns(document).find((x) => x.text.includes('{{body}}')) : undefined;
+  if (run) {
+    const startIndex = run.start + run.text.indexOf('{{body}}');
+    vals = { ...vals, body: vals.body.replace(/\r\n/g, '\n').replace(/[ \t]*\n\s*/g, '\n') };
+    r.push({
+      updateParagraphStyle: {
+        range: { startIndex, endIndex: startIndex + '{{body}}'.length },
+        paragraphStyle: { spaceAbove: { magnitude: 0, unit: 'PT' }, spaceBelow: { magnitude: 8, unit: 'PT' } },
+        fields: 'spaceAbove,spaceBelow',
+      },
+    });
+  }
   if (!documentText.includes('{{signature1}}')) {
     r.push({ insertText: { endOfSegmentLocation: {}, text: signatureBlock() } });
   }

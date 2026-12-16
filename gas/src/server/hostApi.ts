@@ -2,7 +2,7 @@ import { AppError } from '../platform';
 import { googleId, letterSampleText } from '../core/config';
 import type { HostVisit, ProgramRecord } from '../core/types';
 import {
-  bodyPrompt, checkPrompt, concerns, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
+  bodyPrompt, checkPrompt, concerns, contactWarning, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
   statusLabel, statusSalesforceValue, statusStepIndex, values, DEFAULT_LETTER_FOLDER,
 } from '../core/invitationLetter';
 import type { Addressee, Concern, LetterRecord, LetterStatus, Signer } from '../core/invitationLetter';
@@ -251,6 +251,7 @@ export const hostApi: HandlerMap = {
     const context = {
       tourName: program.name, city: program.city, tourStart: program.start, tourEnd: program.end, visit, addressee,
       address, signers, body: sample, date: ctx.platform.now(), topic: program.topic.trim(),
+      contact: ctx.config.invitationLetterContact.trim(),
     };
     let warning = '';
     if (sample !== '' && ctx.ai.isConfigured) {
@@ -264,6 +265,10 @@ export const hostApi: HandlerMap = {
       }
     } else if (sample !== '') {
       warning = 'No AI key is set up: the sample text is used as it is; adjust it in Google Docs.';
+    }
+    if (sample !== '') {
+      const w = contactWarning(context.body, sample, context.contact, signers);
+      if (w !== '') warning = warning === '' ? w : `${warning} ${w}`;
     }
     const name = documentName(program.name, visit.organization === '' ? visit.name : visit.organization);
     const created = createLetterDocument(ctx.platform, {

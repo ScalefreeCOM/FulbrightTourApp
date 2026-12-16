@@ -74,7 +74,7 @@ export function createLetterDocument(p: Platform, o: {
 }): CreatedLetter {
   const folderId = letterFolder(p, o.tourFolderId, o.folderName);
   const doc = new Drive(p).copy(o.templateId, o.name, folderId);
-  updateDocument(p, doc.id, fillRequests(o.values, o.templateText));
+  updateDocument(p, doc.id, fillRequests(o.values, o.templateText, getDocument(p, doc.id)));
   const filled = getDocument(p, doc.id);
   updateDocument(p, doc.id, hideTagRequests(filled));
   return { id: doc.id, url: Drive.docUrl(doc.id), folderId, unfilled: unfilledPlaceholders(plainText(filled)) };

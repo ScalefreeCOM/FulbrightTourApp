@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bodyPrompt, checkPrompt, concerns, dateRange, defaultSigners, documentName, fillRequests, hideTagRequests, missingSignatureTags,
+  bodyPrompt, checkPrompt, concerns, contactWarning, dateRange, defaultSigners, documentName, fillRequests, hideTagRequests, missingSignatureTags,
   newAddressee, newSigner, oneLineAddress, parseBody, parseCheck, plainText, postalAddress, proposedAddressee, signatureTag,
   signerFirstName, signerLastName, statusFromSalesforce, statusSalesforceValue, statusStepIndex, STATUS_PICKLIST_VALUES, LETTER_STEPS, unfilledPlaceholders, values,
 } from '../src/core/invitationLetter';
@@ -134,6 +134,22 @@ describe('placeholders and Docs requests', () => {
     expect(replaced).toHaveLength(Object.keys(v).length);
     expect(fillRequests(v, '{{body}} {{signature1}} {{signature2}}')[0].insertText).toBeUndefined();
     expect(() => JSON.stringify({ requests: r })).not.toThrow();
+  });
+
+  it('separates body paragraphs by spacing instead of empty lines', () => {
+    const doc = { body: { content: [{ paragraph: { elements: [{ startIndex: 7, textRun: { content: '{{body}}\n' } }] } }] } };
+    const r = fillRequests(values(context('One.\n\nTwo. \n \n\nThree.')), 'Hello\n{{body}}\n', doc);
+    expect((r[0].updateParagraphStyle as any).range).toEqual({ startIndex: 7, endIndex: 15 });
+    expect((r.find((x) => x.replaceAllText)!.replaceAllText as any).replaceText).toBe('One.\nTwo.\nThree.');
+  });
+
+  it('names the configured contact and warns about signers', () => {
+    const c = { ...context(), contact: 'Ms. Erika Example' };
+    expect(bodyPrompt('Sample', values(c)).prompt).toContain('contact: Ms. Erika Example');
+    expect(contactWarning('Contact Ms. Erika Example.', 'Sample', c.contact, c.signers)).toBe('');
+    expect(contactWarning('Contact us.', 'Sample', c.contact, c.signers)).toContain('does not name');
+    expect(contactWarning('Contact Mr. Doe.', 'Sample', '', c.signers)).toContain('names the signer');
+    expect(contactWarning('Contact Mr. Doe.', 'Ask Mr. Doe.', '', c.signers)).toBe('');
   });
 
   it('finds unfilled placeholders and missing signature tags', () => {

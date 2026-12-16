@@ -223,9 +223,10 @@ public enum InvitationLetter {
         (Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic \
         matters to this group. Do not attribute positions, quotes or events to the host that are not generally \
         known, and do not invent facts, names, numbers or promises that are not given. Keep every \
-        placeholder in double curly braces (e.g. {{organization}}) exactly as written. If the sample names a person for \
-        scheduling, coordination or questions, keep that person, with name and form of address exactly as in the \
-        sample, as the only point of contact; never present the signers as the point of contact. No greeting line and no \
+        placeholder in double curly braces (e.g. {{organization}}) exactly as written. If the facts give a \
+        "contact", name exactly this person, written exactly as given, as the only point of contact for scheduling \
+        and coordination, in place of anyone the sample names for that. Without that fact keep the sample's contact \
+        person, name and form of address unchanged. Never present the signers as the point of contact. No greeting line and no \
         signature (the template has them). Reply with JSON only: {"body": "the adapted text"} — paragraphs separated by \\n\\n.
         """
         let facts = values.filter { !$0.value.isEmpty && !$0.key.hasPrefix("signature") && !$0.key.hasPrefix("signer") && $0.key != "body" }
@@ -254,12 +255,14 @@ public enum InvitationLetter {
         public var date: Date
         /// Guiding theme of the program (e.g. "European Sovereignty"); the letter connects host, group and topic.
         public var topic: String
+        /// Who handles the scheduling, as written in the letter ("Ms. Jane Doe (jane.doe@example.com)"); "" = as in the sample.
+        public var contact: String
 
         public init(tourName: String, city: String, tourStart: Date, tourEnd: Date, visit: HostVisit, addressee: Addressee,
-                    address: String, signers: [Signer], body: String, date: Date = Date(), topic: String = "") {
+                    address: String, signers: [Signer], body: String, date: Date = Date(), topic: String = "", contact: String = "") {
             self.tourName = tourName; self.city = city; self.tourStart = tourStart; self.tourEnd = tourEnd; self.visit = visit
             self.addressee = addressee; self.address = address; self.signers = signers; self.body = body; self.date = date
-            self.topic = topic
+            self.topic = topic; self.contact = contact
         }
     }
 
@@ -275,7 +278,7 @@ public enum InvitationLetter {
         let time = formatter("de_DE", "HH:mm")
         var v: [String: String] = [
             "date": en.string(from: c.date), "date_de": de.string(from: c.date),
-            "tour": c.tourName, "city": c.city, "topic": c.topic, "dates": dateRange(c.tourStart, c.tourEnd),
+            "tour": c.tourName, "city": c.city, "topic": c.topic, "contact": c.contact, "dates": dateRange(c.tourStart, c.tourEnd),
             "organization": c.visit.organization.isEmpty ? c.addressee.accountName : c.visit.organization,
             "address": c.address,
             "recipient_name": c.addressee.name, "recipient_first_name": c.addressee.firstName,
@@ -315,8 +318,20 @@ public enum InvitationLetter {
 
     /// Google Docs batchUpdate requests: optional signature block, then {{body}} first (it may contain
     /// placeholders itself), then every other placeholder.
-    public static func fillRequests(values: [String: String], documentText: String) -> [[String: Any]] {
+    /// With `document` (the unfilled Doc) the paragraphs of the body are separated by paragraph spacing instead of
+    /// empty lines, which added up with the template's own spacing.
+    public static func fillRequests(values: [String: String], documentText: String, document: [String: Any]? = nil) -> [[String: Any]] {
+        var values = values
         var r: [[String: Any]] = []
+        if let body = values["body"], let document, let p = ReportDocument.bodyPlaceholder(in: document) {
+            values["body"] = singleSpaced(body)
+            // index-based, so before anything is inserted or replaced; the inserted paragraphs inherit this style
+            r.append(["updateParagraphStyle": [
+                "range": ["startIndex": p.index, "endIndex": p.index + p.length],
+                "paragraphStyle": ["spaceAbove": ["magnitude": 0, "unit": "PT"], "spaceBelow": ["magnitude": paragraphSpacing, "unit": "PT"]],
+                "fields": "spaceAbove,spaceBelow",
+            ] as [String: Any]])
+        }
         if !documentText.contains("{{signature1}}") {
             r.append(["insertText": ["endOfSegmentLocation": [String: Any](), "text": signatureBlock([])]])
         }
@@ -326,6 +341,30 @@ public enum InvitationLetter {
         if let b = values["body"] { r.append(replace("body", b)) }
         for (k, v) in values.sorted(by: { $0.key < $1.key }) where k != "body" { r.append(replace(k, v)) }
         return r
+    }
+
+    /// Space after each paragraph of the letter text, in points.
+    static let paragraphSpacing = 8
+
+    /// One line break between paragraphs: no empty lines.
+    static func singleSpaced(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: #"[ \t]*\n\s*"#, with: "\n", options: .regularExpression)
+    }
+
+    /// What is wrong with the contact person in the letter text ("" = fine): the contact from the settings is missing,
+    /// or a signer is named although the sample text does not name them.
+    public static func contactWarning(body: String, sample: String, contact: String, signers: [Signer]) -> String {
+        let contact = contact.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !contact.isEmpty, !body.contains(contact), !body.contains("{{contact}}") {
+            return "The text does not name \(contact) as the contact — correct it in the Doc"
+        }
+        for s in signers {
+            let name = s.lastName.isEmpty ? s.name : s.lastName
+            if !name.isEmpty, body.contains(name), !sample.contains(name), !contact.contains(name) {
+                return "The text names the signer \(s.name) — check the contact person in the Doc"
+            }
+        }
+        return ""
     }
 
     /// Text runs of a Google Doc (body, tables) with their start index — Docs indexes count UTF-16 code units.
@@ -459,6 +498,8 @@ public struct InvitationLetterSettings: Codable, Hashable, Sendable {
     public var folderName: String = "Invitation letters"
     /// User Ids of the default signers (in order).
     public var defaultSignerIds: [String] = []
+    /// Contact person for scheduling, as written in the letters (name with form of address, optionally email or phone).
+    public var contact: String = ""
     /// Let the AI adapt the sample text to the visit (otherwise the sample is used as it is).
     public var adaptWithAI = true
     public init() {}
@@ -471,6 +512,7 @@ public struct InvitationLetterSettings: Codable, Hashable, Sendable {
         sampleText = try c.decodeIfPresent(String.self, forKey: .sampleText) ?? d.sampleText
         folderName = try c.decodeIfPresent(String.self, forKey: .folderName) ?? d.folderName
         defaultSignerIds = try c.decodeIfPresent([String].self, forKey: .defaultSignerIds) ?? d.defaultSignerIds
+        contact = try c.decodeIfPresent(String.self, forKey: .contact) ?? d.contact
         adaptWithAI = try c.decodeIfPresent(Bool.self, forKey: .adaptWithAI) ?? d.adaptWithAI
     }
 
@@ -478,6 +520,12 @@ public struct InvitationLetterSettings: Codable, Hashable, Sendable {
     public var effectiveSampleText: String {
         let s = sampleText.trimmingCharacters(in: .whitespacesAndNewlines)
         return s.isEmpty ? AppConfig.current.invitationLetterSampleText.trimmingCharacters(in: .whitespacesAndNewlines) : s
+    }
+
+    /// The contact person in use: entered in Settings, else the config file's, else "" (the sample text's stays).
+    public var effectiveContact: String {
+        let s = contact.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? AppConfig.current.invitationLetterContact.trimmingCharacters(in: .whitespacesAndNewlines) : s
     }
 
     /// The template in use: chosen in Settings, else the config file.

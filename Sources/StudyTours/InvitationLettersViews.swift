@@ -294,6 +294,10 @@ struct InvitationLetterSettingsView: View {
     @Environment(AppState.self) private var state
     @State private var choosing = false
 
+    private var letterUsers: [InvitationLetter.Signer] {
+        state.letters.users.isEmpty ? state.users.map { InvitationLetter.Signer(id: $0.id, name: $0.name, email: $0.email) } : state.letters.users
+    }
+
     var body: some View {
         @Bindable var state = state
         let l = state.settings.letters
@@ -308,7 +312,7 @@ struct InvitationLetterSettingsView: View {
             Text(!l.templateId.isEmpty ? l.templateName
                  : !AppConfig.current.invitationLetterTemplateId.isEmpty ? "From the config file" : "Not chosen — needed for “Create letter” (host outreach)")
                 .font(.caption).foregroundStyle(state.letterTemplateId.isEmpty ? Theme.warnOnDark : Theme.textSecondary)
-            Text("A Google Doc with placeholders: {{date}}, {{recipient_name}}, {{recipient_title}}, {{greeting}}, {{organization}}, {{address}}, {{visit_date}}, {{visit_time}}, {{tour}}, {{city}}, {{topic}}, {{dates}}, {{body}}, {{signer1_name}}, {{signer1_role}}, {{signer1_organization}} (same for signer2) and {{signature1}} / {{signature2}} where the signatures go (added at the end if missing).")
+            Text("A Google Doc with placeholders: {{date}}, {{recipient_name}}, {{recipient_title}}, {{greeting}}, {{organization}}, {{address}}, {{visit_date}}, {{visit_time}}, {{tour}}, {{city}}, {{topic}}, {{dates}}, {{contact}}, {{body}}, {{signer1_name}}, {{signer1_role}}, {{signer1_organization}} (same for signer2) and {{signature1}} / {{signature2}} where the signatures go (added at the end if missing).")
                 .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Text("Sample text (goes where the template has {{body}}; adapted per visit and to the program's topic by the AI)").font(.caption.bold())
             if l.sampleText.isEmpty && !AppConfig.current.invitationLetterSampleText.isEmpty {
@@ -317,6 +321,19 @@ struct InvitationLetterSettingsView: View {
             TextEditor(text: $state.settings.letters.sampleText)
                 .font(.callout).frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
             Toggle("Let the AI adapt the sample text to each visit", isOn: $state.settings.letters.adaptWithAI)
+            Text("Contact person for scheduling").font(.caption.bold())
+            HStack {
+                TextField(AppConfig.current.invitationLetterContact.isEmpty ? "e.g. Ms. Jane Doe (jane.doe@example.com)"
+                          : "From config: \(AppConfig.current.invitationLetterContact)", text: $state.settings.letters.contact)
+                Menu("Choose user") {
+                    ForEach(letterUsers) { u in
+                        Button(u.name) { state.settings.letters.contact = u.email.isEmpty ? u.name : "\(u.name) (\(u.email))" }
+                    }
+                }
+                .fixedSize().disabled(letterUsers.isEmpty)
+            }
+            Text("Named in new letters exactly as written here, so add “Mr.” or “Ms.” if you want it. Empty: the person in the sample text stays. The signers are never used as the contact.")
+                .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             TextField("Sub-folder in the tour folder", text: $state.settings.letters.folderName)
             HStack {
                 ForEach(0..<2, id: \.self) { i in
@@ -329,7 +346,7 @@ struct InvitationLetterSettingsView: View {
                             state.settings.letters.defaultSignerIds = ids
                         })) {
                         Text(i < AppConfig.current.invitationLetterSigners.count ? "From config: \(AppConfig.current.invitationLetterSigners[i])" : "None").tag("")
-                        ForEach(state.letters.users.isEmpty ? state.users.map { InvitationLetter.Signer(id: $0.id, name: $0.name, email: $0.email) } : state.letters.users) {
+                        ForEach(letterUsers) {
                             Text($0.name).tag($0.id)
                         }
                     }

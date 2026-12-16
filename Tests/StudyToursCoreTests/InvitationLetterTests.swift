@@ -137,6 +137,34 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertNotNil(try JSONSerialization.data(withJSONObject: ["requests": r]))
     }
 
+    func testBodyUsesParagraphSpacingInsteadOfEmptyLines() throws {
+        let doc: [String: Any] = ["body": ["content": [
+            ["paragraph": ["elements": [["startIndex": 1, "textRun": ["content": "Hello\n"]]]]],
+            ["paragraph": ["elements": [["startIndex": 7, "textRun": ["content": "{{body}}\n"]]]]],
+        ]]]
+        let v = InvitationLetter.values(context(body: "One.\n\nTwo. \n \n\nThree."))
+        let r = InvitationLetter.fillRequests(values: v, documentText: "Hello\n{{body}}\n", document: doc)
+        let style = try XCTUnwrap(r.first?["updateParagraphStyle"] as? [String: Any], "index-based request first")
+        XCTAssertEqual(style["range"] as? [String: Int], ["startIndex": 7, "endIndex": 15])
+        let body = r.compactMap { $0["replaceAllText"] as? [String: Any] }.first?["replaceText"] as? String
+        XCTAssertEqual(body, "One.\nTwo.\nThree.")
+    }
+
+    func testContactPerson() {
+        var c = context(); c.contact = "Ms. Erika Example"
+        let p = InvitationLetter.bodyPrompt(sample: "Sample", values: InvitationLetter.values(c))
+        XCTAssertTrue(p.prompt.contains("contact: Ms. Erika Example"))
+        func w(_ body: String, sample: String = "Sample", contact: String = "Ms. Erika Example") -> String {
+            InvitationLetter.contactWarning(body: body, sample: sample, contact: contact, signers: c.signers)
+        }
+        XCTAssertEqual(w("Please contact Ms. Erika Example."), "")
+        XCTAssertFalse(w("Please contact us.").isEmpty, "configured contact missing")
+        XCTAssertFalse(w("Please contact Mr. Doe.", contact: "").isEmpty, "signer named as contact")
+        XCTAssertEqual(w("Please contact Mr. Doe.", sample: "Ask Mr. Doe.", contact: ""), "", "the sample names them")
+        var s = InvitationLetterSettings(); s.contact = "  Ms. Erika Example "
+        XCTAssertEqual(s.effectiveContact, "Ms. Erika Example")
+    }
+
     func testUnfilledPlaceholdersAndMissingTags() {
         XCTAssertEqual(InvitationLetter.unfilledPlaceholders(in: "Dear {{greting}}, {{ city }} {{greting}}"), ["{{greting}}", "{{ city }}"])
         XCTAssertEqual(InvitationLetter.missingSignatureTags(in: "x [signature:signer1___] y"), ["signer2"])
