@@ -15,6 +15,8 @@ import {
   parseResearch, quoteComment, researchQuestion, researchText, unconfirmedQuotes, usedQuotes, verifyQuotes,
 } from '../core/letterResearch';
 import type { Research } from '../core/letterResearch';
+import { dateClaims, factCheck, factCheckQuestion, parseFactCheck } from '../core/letterFactCheck';
+import type { FactCheck } from '../core/letterFactCheck';
 import { loadProgram } from '../services/salesforceProgram';
 import {
   accountPostalAddress, hostVisits, invitationLetters, isDeclined, letterAddressees, letterSigners, setStage, missingLetterFields,
@@ -25,10 +27,12 @@ import type { Ctx, HandlerMap } from './registry';
 
 /** Phase 1 (host outreach) and the invitation letters. Letters end as Google Docs; signing stays in the desktop app. */
 
+/** A point in time as a day ('YYYY-MM-DD') in the tour's time zone. */
+const dayOf = (d: Date): string => { const p = zonedParts(d); return [p.y, String(p.m).padStart(2, '0'), String(p.d).padStart(2, '0')].join('-'); };
+
 /** The check of the program's dates against today and the planned visits, in the tour's time zone. */
 function programDateProblem(program: ProgramRecord, visits: HostVisit[], now: Date): DateProblem | null {
-  const day = (d: Date): string => { const p = zonedParts(d); return [p.y, String(p.m).padStart(2, '0'), String(p.d).padStart(2, '0')].join('-'); };
-  return dateProblem(program.start ?? '', program.end ?? '', visits.flatMap((v) => (v.visitStart ? [day(new Date(v.visitStart))] : [])), day(now));
+  return dateProblem(program.start ?? '', program.end ?? '', visits.flatMap((v) => (v.visitStart ? [dayOf(new Date(v.visitStart))] : [])), dayOf(now));
 }
 
 const same15 = (a: string, b: string): boolean => a.slice(0, 15) === b.slice(0, 15);
@@ -353,6 +357,36 @@ export const hostApi: HandlerMap = {
     updateLetter(sf, visit.id, { letterStatus: statusSalesforceValue('draft'), letterDocument: Drive.docUrl(created.id), letterSigningId: null });
     ctx.platform.log('host: invitation letter created');
     return { created: true, documentUrl: Drive.docUrl(created.id), unfilled: created.unfilled, warning, research, item: itemFor(ctx, visit) };
+  },
+
+  /** Checks the Doc as it is now against the program's data and the web. Nothing is changed. */
+  checkLetterFacts: (ctx, args): FactCheck => {
+    const { visit, programId } = loadVisit(ctx, sfId(args, 'visitId'));
+    const sf = ctx.sf, now = ctx.platform.now();
+    const record = invitationLetters(sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
+    requireLetter(record);
+    const addressee = proposedAddressee(letterAddressees(sf, [visit.id])[visit.id] ?? [], record.addresseeId);
+    if (!addressee) throw new AppError('No VIP contact is linked to this visit.');
+    const program = loadProgram(sf, programId);
+    const letter = documentText(ctx.platform, googleId(record.documentUrl));
+    const dp = programDateProblem(program, hostVisits(sf, programId, { extras: false }).filter((v) => !isDeclined(sf, v)), now);
+    const claims = [
+      ...(dp ? [{ text: '', verdict: dp.blocking ? 'wrong' as const : 'unclear' as const, note: dp.message, url: '' }] : []),
+      ...(program.start && program.end ? dateClaims(letter, program.start, program.end, visit.visitStart ? dayOf(new Date(visit.visitStart)) : '', dayOf(now)) : []),
+    ];
+    if (!ctx.ai.isConfigured) return factCheck(claims, [], 'Only the dates were checked: no AI key is set up.');
+    const { signers } = resolveSigners(ctx, program, letterSigners(sf));
+    const facts = values({
+      tourName: program.name, city: program.city, tourStart: program.start, tourEnd: program.end, visit, addressee,
+      address: visit.accountId ? accountPostalAddress(sf, visit.accountId) : '', signers, body: '', date: now, topic: program.topic.trim(),
+      contact: ctx.config.invitationLetterContact.trim(),
+    });
+    try {
+      const found = parseFactCheck(searchWeb(ctx.platform, ctx.config, factCheckQuestion(letter, facts), now.toISOString().slice(0, 10)), letter);
+      return found ? factCheck([...claims, ...found.claims], found.sources) : factCheck(claims, [], `Only the dates were checked: ${ctx.ai.name} gave no usable answer.`);
+    } catch (err) {
+      return factCheck(claims, [], `Only the dates were checked: ${(err as Error).message}`);
+    }
   },
 
   // MARK: 4 Review and accept

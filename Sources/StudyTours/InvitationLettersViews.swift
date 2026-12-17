@@ -97,7 +97,7 @@ struct InvitationLetterRow: View {
         } message: { Text(greetingWarning ?? "") }
         .confirmationDialog("Share the letter with \(state.letterSigners.map(\.name).joined(separator: " and ")) for review?", isPresented: $confirmReview) {
             Button("Share and send email") { state.requestLetterReview(visit) }
-        } message: { Text("Google emails the Doc to \(state.letterSigners.map(\.email).joined(separator: " and ")). They can comment and suggest changes, and Google asks them to approve the letter.") }
+        } message: { Text(factWarning + "Google emails the Doc to \(state.letterSigners.map(\.email).joined(separator: " and ")). They can comment and suggest changes, and Google asks them to approve the letter.") }
         .confirmationDialog("Create the letter with this greeting?", isPresented: $confirmGreeting) {
             Button("Create anyway") { state.createLetter(visit) }
         } message: { Text(greetingWarning ?? "") }
@@ -193,11 +193,13 @@ struct InvitationLetterRow: View {
                     .disabled(!canCreate)
             case .draft:
                 Button("Create again") { confirmRecreate = true }.disabled(!canCreate)
+                checkFactsButton
                 Button("Ask team to review…") { confirmReview = true }.glassButton(prominent: true)
                     .disabled(!state.googleConnected || state.letterSigners.count < 2 || state.letterSigners.contains { $0.email.isEmpty })
                     .help("Shares the Google Doc with both signers and asks them to approve it; Google emails them")
             case .inReview:
                 Button("Back to draft") { state.reopenLetter(visit) }
+                checkFactsButton
                 Button("Check review") { state.loadLetterComments(visit) }
                 Button("Accept") { state.acceptLetter(visit) }.glassButton(prominent: true)
             case .accepted:
@@ -235,6 +237,7 @@ struct InvitationLetterRow: View {
                 HStack(spacing: 10) { sourceLinks(r.sources) }
             }
         }
+        if rec.status == .draft || rec.status == .inReview, let c = state.letters.factChecks[visit.id] { factCheckResult(c) }
         if rec.status == .none && !state.letters.addresseeConfirmed(visit.id) {
             Text("Confirm the addressee first.").font(.caption).foregroundStyle(Theme.textSecondary)
         }
@@ -279,6 +282,36 @@ struct InvitationLetterRow: View {
                 Link(destination: u) { Label("\(f.title).\(f.fileExtension)", systemImage: "doc.richtext") }.font(.caption)
             }
         }
+    }
+
+    private var checkFactsButton: some View {
+        Button("Check facts") { state.checkLetterFacts(visit) }
+            .disabled(!state.googleConnected)
+            .help("Compares the Google Doc with the program's data and checks its statements on the web. Nothing in the Doc is changed.")
+    }
+
+    @ViewBuilder private func factCheckResult(_ c: InvitationLetter.FactCheck) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Fact check: \(c.summary)").font(.caption.bold())
+            if !c.incomplete.isEmpty { Label(c.incomplete, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.warnOnDark) }
+            ForEach(Array(c.claims.enumerated()), id: \.offset) { _, k in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: k.verdict == .wrong ? "xmark.octagon" : k.verdict == .unclear ? "questionmark.circle" : "checkmark.circle")
+                        .accessibilityLabel(k.verdict == .wrong ? "Wrong" : k.verdict == .unclear ? "To check" : "Confirmed")
+                    Text((k.text.isEmpty ? "" : "“\(k.text)” — ") + k.note).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    if let u = URL(string: k.url), !k.url.isEmpty { Link("Source", destination: u) }
+                }
+                .font(.caption)
+                .foregroundStyle(k.verdict == .wrong ? Theme.alertOnDark : k.verdict == .unclear ? Theme.warnOnDark : Theme.textSecondary)
+            }
+            if !c.sources.isEmpty { HStack(spacing: 10) { sourceLinks(c.sources) } }
+            Text("The web check is done by AI and can miss mistakes. Correct the Doc, then check again.").font(.caption).foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private var factWarning: String {
+        guard let c = state.letters.factChecks[visit.id] else { return "The facts were not checked in this session. " }
+        return c.count(.wrong) > 0 ? "The last fact check found \(c.count(.wrong)) mistake\(c.count(.wrong) == 1 ? "" : "s"). " : ""
     }
 
     /// The greeting on the contact is unsuitable: ask before creating the letter.

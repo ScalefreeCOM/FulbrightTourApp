@@ -79,6 +79,8 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
   const comments = new Map<string, string[]>();
   interface Research { facts: { text: string; url: string }[]; quotes: { text: string; speaker: string; url: string }[]; sources: { title: string; url: string }[]; unconfirmed: number }
   const researches = new Map<string, Research>();
+  interface FactCheck { claims: { text: string; verdict: 'wrong' | 'unclear' | 'confirmed'; note: string; url: string }[]; sources: { title: string; url: string }[]; incomplete: string; summary: string }
+  const factChecks = new Map<string, FactCheck>();
   const approvals = new Map<string, Approval | null>();
   const notes = new Map<string, string>();
 
@@ -234,11 +236,24 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
         if (recreate && !confirm('Create a new letter? The existing Google Doc stays in Drive, but the visit will point to the new one.')) return;
         void act(b, () => api<{ created: boolean; warning: string; unfilled: string[]; research?: Research | null }>('createLetter', { visitId: item.visitId, recreate, notes: noteInput.value }), (r) => {
           if (r.research) researches.set(item.visitId, r.research);
+          factChecks.delete(item.visitId);
           reloadAll();
+          // a call of its own: creating the letter already takes most of the script's time limit
+          if (r.created) {
+            void api<FactCheck>('checkLetterFacts', { visitId: item.visitId })
+              .then((f) => { factChecks.set(item.visitId, f); reloadAll(); toast(`Fact check: ${f.summary}`, 8000); })
+              .catch((e) => toast(`The fact check failed: ${(e as Error).message} Use “Check facts” on the card.`, 8000));
+          }
           const extra = [r.warning, r.unfilled.length ? `Not filled: ${r.unfilled.join(', ')}` : ''].filter(Boolean).join(' ');
-          return (r.created ? 'Letter created. Review it in Google Docs.' : 'The letter already exists.') + (extra ? ' ' + extra : '');
+          return (r.created ? 'Letter created. Review it in Google Docs; its facts are being checked now.' : 'The letter already exists.') + (extra ? ' ' + extra : '');
         });
       });
+      return b;
+    };
+    const factsBtn = (): HTMLButtonElement => {
+      const b = h('button', null, 'Check facts') as HTMLButtonElement;
+      b.title = "Compares the Google Doc with the program's data and checks its statements on the web. Nothing in the Doc is changed.";
+      b.addEventListener('click', () => void act(b, () => api<FactCheck>('checkLetterFacts', { visitId: item.visitId }), (r) => { factChecks.set(item.visitId, r); reloadAll(); return `Fact check: ${r.summary}`; }));
       return b;
     };
     const accept = (): HTMLButtonElement => {
@@ -256,7 +271,9 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
       b.title = 'Shares the Google Doc with both signers and asks them to approve it; Google emails them';
       b.disabled = o.signers.length !== 2 || o.signers.some((s) => !s.email);
       b.addEventListener('click', () => {
-        if (!confirm(`Share the letter for review? Google emails the Doc to ${o.signers.map((s) => `${s.name} (${s.email})`).join(' and ')}. They can comment and suggest changes, and Google asks them to approve the letter.`)) return;
+        const f = factChecks.get(item.visitId), wrong = f?.claims.filter((c) => c.verdict === 'wrong').length ?? 0;
+        const facts = !f ? 'The facts were not checked in this session. ' : wrong ? `The last fact check found ${wrong} mistake${wrong === 1 ? '' : 's'}. ` : '';
+        if (!confirm(`${facts}Share the letter for review? Google emails the Doc to ${o.signers.map((s) => `${s.name} (${s.email})`).join(' and ')}. They can comment and suggest changes, and Google asks them to approve the letter.`)) return;
         void act(b, () => api<{ sent: string[]; owners: string[]; note: string }>('requestLetterReview', { visitId: item.visitId }), (r) => {
           reloadAll();
           return `In review. ${r.note}` + (r.sent.length ? ` Google emailed the Doc to ${r.sent.join(' and ')}.` : '') + (r.owners.length ? ` ${r.owners.join(' and ')} owns the Doc, so no email was sent there.` : '');
@@ -271,8 +288,8 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     };
     switch (item.status) {
       case 'none': row.appendChild(create('Create letter', false, true)); break;
-      case 'draft': row.append(create('Create again', true, false), review()); break;
-      case 'inReview': row.append(status('Back to draft', 'draft'), commentsBtn(), accept()); break;
+      case 'draft': row.append(create('Create again', true, false), factsBtn(), review()); break;
+      case 'inReview': row.append(status('Back to draft', 'draft'), factsBtn(), commentsBtn(), accept()); break;
       case 'accepted': row.append(status('Back to draft', 'draft')); break;
       case 'sentForSignature': row.appendChild(h('span', { class: 'small muted' }, 'Out for signature (desktop app / PandaDoc).')); break;
       case 'signed': {
@@ -295,6 +312,17 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
         rs.facts.map((f) => h('div', { class: 'muted' }, `• ${f.text} `, f.url ? link({ title: 'Source', url: f.url }) : null)),
         rs.quotes.map((q) => h('div', { class: 'muted' }, `“${q.text}” — ${q.speaker} `, link({ title: 'Source', url: q.url }))),
         rs.sources.length ? h('div', { class: 'row' }, 'Sources:', rs.sources.slice(0, 5).map(link)) : null));
+    }
+    const fc = factChecks.get(item.visitId);
+    if (fc && (item.status === 'draft' || item.status === 'inReview')) {
+      const link = (s: { title: string; url: string }): HTMLElement => h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title);
+      const look = { wrong: ['err', '✕ Wrong: '], unclear: ['warn', '? To check: '], confirmed: ['muted', '✓ Confirmed: '] } as const;
+      box.appendChild(h('div', { class: 'small' },
+        h('strong', null, `Fact check: ${fc.summary}`),
+        fc.incomplete ? h('div', { class: 'warn' }, fc.incomplete) : null,
+        fc.claims.map((c) => h('div', { class: look[c.verdict][0] }, `${look[c.verdict][1]}${c.text ? `“${c.text}” — ` : ''}${c.note} `, c.url ? link({ title: 'Source', url: c.url }) : null)),
+        fc.sources.length ? h('div', { class: 'row' }, 'Sources:', fc.sources.slice(0, 5).map(link)) : null,
+        h('div', { class: 'muted' }, 'The web check is done by AI and can miss mistakes. Correct the Doc, then check again.')));
     }
     const ap = approvals.get(item.visitId);
     if (ap && item.status === 'inReview') box.appendChild(h('div', { class: `small ${ap.approved ? 'ok' : ap.status === 'DECLINED' ? 'err' : 'muted'}` }, `Approval: ${ap.summary}`));

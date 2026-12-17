@@ -224,6 +224,42 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertNotNil(try JSONSerialization.data(withJSONObject: ["requests": r]))
     }
 
+    func testFactCheckOfDates() {
+        let now = date("2026-12-17T10:00:00Z"), s = date("2027-04-04T10:00:00Z"), e = date("2027-04-07T10:00:00Z")
+        func check(_ t: String, visit: Date? = nil) -> [InvitationLetter.FactCheck.Claim] { InvitationLetter.dateClaims(in: t, start: s, end: e, visit: visit, now: now) }
+        let head = "17 December 2026\nDear Dr. Doe:\n"
+        XCTAssertEqual(check(head + "A time slot on 14 December 2026 would suit us.").map(\.verdict), [.wrong], "no date of the program")
+        XCTAssertTrue(check(head + "on 14 December 2026")[0].note.hasSuffix("Dates in the text: 17 December 2026; 14 December 2026."))
+        for ok in ["between April 4 and April 7, 2027", "from 4–7 April 2027", "April 4-7, 2027", "vom 4. bis 7. April 2027", "on 5 April 2027"] {
+            XCTAssertEqual(check(head + ok + ". The strategy dates from 3 March 2025."), [], ok)
+        }
+        let other = check(head + "We visit from 4–7 April 2027; a slot on 12. März 2028 is fine.")
+        XCTAssertEqual(other.map(\.text), ["12. März 2028"])
+        XCTAssertEqual(check(head + "on 5 April 2027", visit: date("2027-04-06T08:00:00Z")).map(\.verdict), [.unclear])
+        XCTAssertEqual(check(head + "on 6 April 2027", visit: date("2027-04-06T08:00:00Z")), [])
+    }
+
+    func testFactCheckAnswer() {
+        let letter = "The Example Ministry was founded in 1990. It visits Luxembourg and Brussels. It runs a digital program."
+        let page = ToolLink(title: "a", url: "https://example.com/a")
+        let answer = """
+        {"claims": [{"text": "founded in 1990", "verdict": "confirmed", "basis": "web", "note": "Yes.", "url": "https://example.com/a"},
+        {"text": "runs a digital program", "verdict": "confirmed", "basis": "web", "note": "", "url": ""},
+        {"text": "Example Ministry", "verdict": "confirmed", "basis": "data", "note": ""},
+        {"text": "never in the letter", "verdict": "confirmed", "basis": "web", "url": "https://example.com/a"},
+        {"text": "Luxembourg and Brussels", "verdict": "wrong", "basis": "data", "note": "Only Luxembourg.", "url": "http://localhost/x"}]}
+        """
+        let c = InvitationLetter.parseFactCheck(WebSearchResult(answer: answer, sources: [page]), letter: letter)!
+        XCTAssertEqual(c.claims.map(\.verdict), [.wrong, .unclear, .confirmed])
+        XCTAssertEqual(c.claims[0].url, "")
+        XCTAssertEqual(c.summary, "1 wrong, 1 to check, 1 confirmed")
+        let memory = InvitationLetter.parseFactCheck(WebSearchResult(answer: answer, sources: []), letter: letter)!
+        XCTAssertEqual(memory.count(.confirmed), 0, "without sources nothing is confirmed")
+        XCTAssertNil(InvitationLetter.parseFactCheck(WebSearchResult(answer: "no idea", sources: [page]), letter: letter))
+        let q = InvitationLetter.factCheckQuestion(letter: letter, values: ["city": "Luxembourg"])
+        XCTAssertTrue(q.contains("the only one): Luxembourg") && q.contains(letter) && q.contains("Planned time of this visit: (not set)"))
+    }
+
     func testDateProblem() {
         let now = date("2026-12-17T10:00:00Z"), visits = [date("2027-04-07T08:00:00Z"), date("2027-04-04T08:00:00Z")]
         func check(_ a: String, _ b: String, _ v: [Date]) -> InvitationLetter.DateProblem? {

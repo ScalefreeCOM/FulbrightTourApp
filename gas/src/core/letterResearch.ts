@@ -49,7 +49,7 @@ export function researchQuestion(a: Addressee, organization: string, topic: stri
 /** Words and numbers, folded ("5 %" and "50 %" must differ). */
 const quoteWords = (s: string): string[] => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-function containsText(text: string, part: string): boolean {
+export function containsText(text: string, part: string): boolean {
   const p = quoteWords(part);
   return p.length > 0 && ` ${quoteWords(text).join(' ')} `.includes(` ${p.join(' ')} `);
 }

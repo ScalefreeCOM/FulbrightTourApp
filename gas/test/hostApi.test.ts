@@ -207,6 +207,22 @@ describe('greeting and city', () => {
     expect(() => call('saveGreeting', ctx, { visitId: VISIT, contactId: '003000000000999AAA', greeting: 'x' })).toThrow(/not a VIP/);
   });
 
+  it('checks the facts of the created letter', () => {
+    const { ctx, p, state } = setup();
+    expect(() => call('checkLetterFacts', ctx, { visitId: VISIT })).toThrow();
+    state.opp.Invitation_Letter_Status__c = 'Draft'; state.opp.Invitation_Letter__c = `https://docs.google.com/document/d/${COPY}/edit`;
+    aiAnswer.text = '{"claims": [{"text": "Dear Ambassador Doe", "verdict": "wrong", "basis": "web", "note": "Left in 2026.", "url": "https://example.com/speech"}]}';
+    const before = state.patches.length;
+    const r = call('checkLetterFacts', ctx, { visitId: VISIT });
+    expect(r.claims.map((c: any) => [c.verdict, c.text])).toEqual([['wrong', ''], ['wrong', 'Dear Ambassador Doe']]);
+    expect(r.claims[0].note).toContain('10–14 May 2027');
+    expect(r.incomplete).toBe('');
+    expect(p.requests.filter((x) => x.url.includes('generativelanguage')).at(-1)!.body).toContain('Dear Ambassador Doe: [signature');
+    expect(state.patches.length).toBe(before);
+    aiAnswer.text = 'no idea';
+    expect(call('checkLetterFacts', ctx, { visitId: VISIT }).incomplete).toMatch(/Only the dates/);
+  });
+
   it('creates no letter while the program dates are in the past', () => {
     const { ctx, state } = setup();
     expect(call('letterOverview', ctx, { programId: PROGRAM }).dateProblem).toBeNull();

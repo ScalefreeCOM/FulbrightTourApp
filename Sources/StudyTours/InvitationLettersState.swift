@@ -34,6 +34,8 @@ struct LetterState {
     var openComments: [String: [String]] = [:]
     /// Web research used for the letter created in this session, per Opportunity.
     var research: [String: InvitationLetter.Research] = [:]
+    /// Fact check of the letter's Doc, per Opportunity (this session).
+    var factChecks: [String: InvitationLetter.FactCheck] = [:]
     /// Google's approval by the signers, per Opportunity (loaded with the comments and before accepting).
     var approvals: [String: InvitationLetter.Approval] = [:]
     /// Why "Accept" stopped (not approved by both), per Opportunity.
@@ -286,7 +288,46 @@ extension AppState {
     // MARK: 2 Create the Google Doc
 
     func createLetter(_ visit: HostVisit) {
-        run("Creating the invitation letter for \(visit.organization)…") { try await self.makeLetter(visit) }
+        run("Creating the invitation letter for \(visit.organization)…") {
+            try await self.makeLetter(visit)
+            let made = self.toast
+            do {
+                let c = try await self.factCheck(visit)
+                self.flash("\(made ?? "Letter created"). Fact check: \(c.summary)")
+            } catch { self.lastError = "The letter was created, but the fact check failed: \(error.localizedDescription) Use “Check facts” on the card." }
+        }
+    }
+
+    /// Checks the Doc as it is now, e.g. after it was edited.
+    func checkLetterFacts(_ visit: HostVisit) {
+        run("Checking the facts in the letter…") { self.flash("Fact check: \(try await self.factCheck(visit).summary)") }
+    }
+
+    @discardableResult
+    private func factCheck(_ visit: HostVisit) async throws -> InvitationLetter.FactCheck {
+        guard let doc = letters.record(visit.id).documentId else { throw AppError("There is no letter for this visit yet.") }
+        guard let addressee = letters.addressee(for: visit.id) else { throw AppError("No official is linked to this visit.") }
+        letters.factChecks[visit.id] = nil
+        busy = "Checking the facts in the letter…"
+        let letter = InvitationLetter.plainText(try await google.document(doc))
+        var address = ""
+        if let acc = visit.accountId, !acc.isEmpty { address = (try? await salesforce.postalAddress(accountId: acc)) ?? "" }
+        let ctx = InvitationLetter.Context(tourName: tour.name, city: tour.city, tourStart: tour.startDate, tourEnd: tour.endDate,
+                                           visit: visit, addressee: addressee, address: address, signers: letterSigners, body: "",
+                                           topic: letters.topic, topicDetails: letters.topicDetails, contact: settings.letters.effectiveContact)
+        let dates = InvitationLetter.dateClaims(in: letter, start: tour.startDate, end: tour.endDate, visit: visit.visitStart)
+        var result = InvitationLetter.FactCheck(claims: dates, incomplete: "Only the dates were checked: no AI key is set up.")
+        if ai.isConfigured {
+            do {
+                let r = try await ai.webSearch(InvitationLetter.factCheckQuestion(letter: letter, values: InvitationLetter.values(ctx)))
+                if let found = InvitationLetter.parseFactCheck(r, letter: letter) {
+                    result = .init(claims: dates + found.claims, sources: found.sources)
+                } else { result.incomplete = "Only the dates were checked: \(ai.name) gave no usable answer." }
+            } catch { result.incomplete = "Only the dates were checked: \(error.localizedDescription)" }
+        }
+        if let p = letterDateProblem { result = .init(claims: [.init(text: "", verdict: p.isBlocking ? .wrong : .unclear, note: p.message)] + result.claims, sources: result.sources, incomplete: result.incomplete) }
+        letters.factChecks[visit.id] = result
+        return result
     }
 
     private func makeLetter(_ visit: HostVisit) async throws {
