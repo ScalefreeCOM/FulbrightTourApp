@@ -1,4 +1,4 @@
-import { dateRange, fold } from './invitationLetter';
+import { dateRange, fold, isWeekend, workDays } from './invitationLetter';
 import { containsText, isPublicPage } from './letterResearch';
 import type { Source } from './letterResearch';
 import { extractJson } from '../services/ai';
@@ -37,25 +37,50 @@ export function factCheck(claims: Claim[], sources: Source[] = [], incomplete = 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
   'januar', 'februar', 'marz', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'dezember'];
 
-/** Full dates in a text, English or German, as 'YYYY-MM-DD' with the words they come from. Of a range it is the last day. */
+const TO = '\\s*(?:[–-]|to|and|until|through|bis|und)\\s*', MONTH = '(\\p{L}{3,9})';
+const DAY_FIRST = new RegExp(`(?<!\\d)(?:(\\d{1,2})\\.?${TO})?(\\d{1,2})\\.?\\s+${MONTH},?\\s+(\\d{4})(?!\\d)`, 'gu');
+const MONTH_FIRST = new RegExp(`${MONTH}\\s+(?:(\\d{1,2})${TO})?(\\d{1,2}),?\\s+(\\d{4})(?!\\d)`, 'gu');
+const BEFORE = new RegExp(`(?:(?<!\\d)(\\d{1,2})\\.?\\s+${MONTH}|${MONTH}\\s+(\\d{1,2}))${TO}$`, 'u');
+
+/**
+ * Dates in a text, English or German, as 'YYYY-MM-DD' with the words they come from. Of a range it gives the first and
+ * the last day, also if only the last has a year ("between April 4 and April 7, 2027").
+ */
 export function datesInText(text: string): { text: string; date: string }[] {
   const out: { at: number; text: string; date: string }[] = [];
-  const add = (m: RegExpMatchArray, day: string, month: string, year: string): void => {
-    const i = MONTHS.indexOf(fold(month));
-    if (i >= 0 && Number(day) >= 1 && Number(day) <= 31) out.push({ at: m.index ?? 0, text: m[0], date: `${year}-${String((i % 12) + 1).padStart(2, '0')}-${day.padStart(2, '0')}` });
+  const add = (at: number, words: string, day: string | undefined, month: string | undefined, year: string): void => {
+    const i = month ? MONTHS.indexOf(fold(month)) : -1;
+    if (day && i >= 0 && Number(day) >= 1 && Number(day) <= 31) out.push({ at, text: words, date: `${year}-${String((i % 12) + 1).padStart(2, '0')}-${day.padStart(2, '0')}` });
   };
-  for (const m of text.matchAll(/(?<!\d)(?:\d{1,2}\.?\s*[–-]\s*)?(\d{1,2})\.?\s+(\p{L}{3,9}),?\s+(\d{4})(?!\d)/gu)) add(m, m[1], m[2], m[3]);
-  for (const m of text.matchAll(/(\p{L}{3,9})\s+(?:\d{1,2}\s*[–-]\s*)?(\d{1,2}),?\s+(\d{4})(?!\d)/gu)) add(m, m[2], m[1], m[3]);
+  for (const [re, first, day, month] of [[DAY_FIRST, 1, 2, 3], [MONTH_FIRST, 2, 3, 1]] as const) {
+    for (const m of text.matchAll(re)) {
+      const at = m.index ?? 0, year = m[4];
+      add(at, m[0], m[first], m[month], year);
+      const from = Math.max(0, at - 40), b = BEFORE.exec(text.slice(from, at));
+      if (b) add(from + b.index, text.slice(from + b.index, at + m[0].length), b[1] ?? b[4], b[2] ?? b[3], year);
+      add(at, m[0], m[day], m[month], year);
+    }
+  }
   return out.sort((a, b) => a.at - b.at).map((d) => ({ text: d.text, date: d.date }));
 }
 
-/** Dates that cannot be right: after today but outside the program, or no date of the program (the visit) at all. All days 'YYYY-MM-DD'. */
+/**
+ * Dates that cannot be right: after today but outside the program or on a weekend (unless the visit is planned then), or
+ * no date of the program (the visit) at all. All days 'YYYY-MM-DD'.
+ */
 export function dateClaims(letter: string, start: string, end: string, visit: string, today: string): Claim[] {
-  const found = datesInText(letter), range = dateRange(start, end);
-  const out: Claim[] = found.filter((d) => d.date > today && (d.date < start || d.date > end))
-    .map((d) => ({ text: d.text, verdict: 'wrong', note: `This date is outside the program (${range}).`, url: '' }));
+  const found = datesInText(letter), days = workDays(start, end);
+  const wrong = (text: string, note: string): Claim => ({ text, verdict: 'wrong', note, url: '' });
+  const out = found.flatMap((d): Claim[] => {
+    if (d.date <= today || d.date === visit) return [];
+    if (d.date < start || d.date > end) return [wrong(d.text, `This date is outside the program (${dateRange(start, end)}).`)];
+    if (!isWeekend(d.date)) return [];
+    const name = new Date(`${d.date}T00:00:00Z`).getUTCDay() === 0 ? 'Sunday' : 'Saturday';
+    return [wrong(d.text, `${dateRange(d.date, d.date)} is a ${name}. Visits are only possible on working days (${days}).`)];
+  });
   if (!found.some((d) => d.date >= start && d.date <= end)) {
-    out.push({ text: '', verdict: 'wrong', note: `The letter names no date of the program (${range}).${found.length > 0 ? ` Dates in the text: ${found.map((d) => d.text).join('; ')}.` : ''}`, url: '' });
+    const named = [...new Set(found.map((d) => d.text))];
+    out.push(wrong('', `The letter names no date of the program (${days}).${named.length > 0 ? ` Dates in the text: ${named.join('; ')}.` : ''}`));
   } else if (visit !== '' && !found.some((d) => d.date === visit)) {
     out.push({ text: '', verdict: 'unclear', note: `The letter does not name the day planned for this visit (${dateRange(visit, visit)}).`, url: '' });
   }
@@ -63,7 +88,7 @@ export function dateClaims(letter: string, start: string, end: string, visit: st
 }
 
 const DATA: [string, string][] = [
-  ['Program', 'tour'], ['Dates of the program', 'dates'], ['City of the program (the only one)', 'city'], ['Topic', 'topic'], ['Host', 'organization'],
+  ['Program', 'tour'], ['Working days of the program (the only days for a visit)', 'dates'], ['City of the program (the only one)', 'city'], ['Topic', 'topic'], ['Host', 'organization'],
   ['Address of the host', 'address'], ['Addressee', 'recipient_name'], ['Position of the addressee', 'recipient_title'], ['Greeting', 'greeting'],
   ['Planned day of this visit', 'visit_date'], ['Planned time of this visit', 'visit_time'], ['Contact for scheduling', 'contact'],
   ['First signer', 'signer1_name'], ['Role and organization', 'signer1_role'], ['Organization', 'signer1_organization'],
@@ -79,7 +104,7 @@ export function factCheckQuestion(letter: string, v: Record<string, string>): st
     + 'another city or country of the tour, another date or an institution that is not this host. Report only the contradictions; '
     + 'leave out what agrees.\n'
     + '2. Against the web (always search): every statement about the host, the addressee, their mandate, goals, strategies, '
-    + 'programs, history, partnerships and figures, and every quote with its speaker. "confirmed" only if a page says so, "wrong" '
+    + 'programs, history, partnerships and figures, and every quote or view with its speaker: it is "wrong" if someone else said it and the page only cites or mentions that person. "confirmed" only if a page says so, "wrong" '
     + 'if a page says otherwise or it is out of date, "unclear" if you find no page for it.\n'
     + 'Leave out opinions, courtesies and the request itself. Copy each passage word for word from the letter (at most 25 words). '
     + 'At most 15 entries, mistakes first. Never guess an address of a page.\n'

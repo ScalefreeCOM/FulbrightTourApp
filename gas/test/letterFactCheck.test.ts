@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dateClaims, factCheckQuestion, parseFactCheck } from '../src/core/letterFactCheck';
+import { workDays } from '../src/core/invitationLetter';
 
 const head = '17 December 2026\nDear Dr. Doe:\n';
 const check = (t: string, visit = '') => dateClaims(head + t, '2027-04-04', '2027-04-07', visit, '2026-12-17');
@@ -8,12 +9,23 @@ describe('letter fact check', () => {
   it('checks the dates against the program', () => {
     expect(check('A time slot on 14 December 2026 would suit us.').map((c) => c.verdict)).toEqual(['wrong']);
     expect(check('on 14 December 2026')[0].note).toMatch(/Dates in the text: 17 December 2026; 14 December 2026\.$/);
-    for (const ok of ['between April 4 and April 7, 2027', 'from 4–7 April 2027', 'April 4-7, 2027', 'vom 4. bis 7. April 2027', 'on 5 April 2027']) {
+    for (const ok of ['between April 5 and April 7, 2027', 'from 5–7 April 2027', 'April 5-7, 2027', 'vom 5. bis 7. April 2027', 'on 5 April 2027']) {
       expect(check(`${ok}. The strategy dates from 3 March 2025.`), ok).toEqual([]);
     }
-    expect(check('We visit from 4–7 April 2027; a slot on 12. März 2028 is fine.').map((c) => c.text)).toEqual(['12. März 2028']);
+    for (const sunday of ['between April 4 and April 7, 2027', 'from 4–7 April 2027', 'April 4 to 7, 2027', 'vom 4. bis 7. April 2027', '4 April – 7 April 2027', 'on 4 April 2027']) {
+      expect(check(`${sunday}.`).map((c) => c.note), sunday).toEqual(['4 April 2027 is a Sunday. Visits are only possible on working days (5–7 April 2027).']);
+    }
+    expect(check('on 4 April 2027', '2027-04-04')).toEqual([]);
+    expect(check('We visit from 5–7 April 2027; a slot on 12. März 2028 is fine.').map((c) => c.text)).toEqual(['12. März 2028']);
     expect(check('on 5 April 2027', '2027-04-06').map((c) => c.verdict)).toEqual(['unclear']);
     expect(check('on 6 April 2027', '2027-04-06')).toEqual([]);
+  });
+
+  it('names only working days in the letter', () => {
+    expect(workDays('2027-04-04', '2027-04-07')).toBe('5–7 April 2027');
+    expect(workDays('2027-04-08', '2027-04-13')).toBe('8–9 April 2027 and 12–13 April 2027');
+    expect(workDays('2027-04-04', '2027-04-05')).toBe('5 April 2027');
+    expect(workDays('2027-04-03', '2027-04-04')).toBe('3–4 April 2027');
   });
 
   it('confirms only with a web page', () => {

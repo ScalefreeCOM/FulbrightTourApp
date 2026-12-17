@@ -50,7 +50,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   ICON_PLACEHOLDER
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.17</string>
-  <key>CFBundleVersion</key><string>19</string>
+  <key>CFBundleVersion</key><string>20</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>org.fulbright.studytours</string>
     <key>CFBundleURLSchemes</key><array><string>fulbright-tours</string></array>

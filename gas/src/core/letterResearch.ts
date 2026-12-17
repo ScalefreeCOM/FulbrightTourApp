@@ -40,6 +40,7 @@ export function researchQuestion(a: Addressee, organization: string, topic: stri
     + '2. Up to 4 short quotes (at most 40 words) that fit the topic, by the addressee, the host\'s leadership or an official '
     + 'document of the host. Copy them word for word from the page, as published, without omissions and without translating; '
     + `only quotes in the language of this text: "${sample.slice(0, 200)}". Give the address of the page with the exact words. `
+    + 'The speaker is who says these words: the author of the speech or text, not a person it only cites or mentions. '
     + 'Leave out anything partisan, controversial or critical of a government. If you find no fitting quote, return none; '
     + 'never compose or paraphrase one.\n'
     + 'Reply with JSON only: {"facts": [{"text": "...", "url": "..."}], "quotes": [{"text": "exact words", "speaker": "name of '

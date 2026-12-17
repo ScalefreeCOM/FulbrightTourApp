@@ -415,7 +415,8 @@ public enum InvitationLetter {
         organizations. Write in a formal, courteous diplomatic register: no contractions, no colloquialisms, no \
         exclamation marks, the request phrased with deference (e.g. "we would be most grateful if …"). Keep the \
         language, structure and length of the sample. Change what must fit this visit: the institution, the \
-        addressee, the city, the dates and the purpose. The program has a guiding topic (fact "topic"): build the \
+        addressee, the city, the dates and the purpose. The fact "dates" gives the working days of the program, the \
+        only days for a meeting: name "visit_date" if it is given, otherwise these dates, and never a Saturday or Sunday or any other day. The program has a guiding topic (fact "topic"): build the \
         letter around it. Replace the sample's theme with this topic and draw a clear, specific connection between \
         this host (its role and mandate, from the facts and generally known public information), the study group \
         (Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic \
@@ -490,7 +491,7 @@ public enum InvitationLetter {
         let time = formatter("de_DE", "HH:mm")
         var v: [String: String] = [
             "date": en.string(from: c.date), "date_de": de.string(from: c.date),
-            "tour": c.tourName, "city": c.city, "topic": c.topic, "contact": c.contact, "dates": dateRange(c.tourStart, c.tourEnd),
+            "tour": c.tourName, "city": c.city, "topic": c.topic, "contact": c.contact, "dates": workDays(c.tourStart, c.tourEnd),
             "organization": c.visit.organization.isEmpty ? c.addressee.accountName : c.visit.organization,
             "address": c.address,
             "recipient_name": c.addressee.name, "recipient_first_name": c.addressee.firstName,
@@ -713,6 +714,22 @@ public enum InvitationLetter {
         if m { return formatter("en_GB", "d").string(from: a) + "–" + formatter("en_GB", "d MMMM yyyy").string(from: b) }
         if y { return formatter("en_GB", "d MMMM").string(from: a) + " – " + formatter("en_GB", "d MMMM yyyy").string(from: b) }
         return formatter("en_GB", "d MMMM yyyy").string(from: a) + " – " + formatter("en_GB", "d MMMM yyyy").string(from: b)
+    }
+
+    static func isWeekend(_ d: Date) -> Bool { [1, 7].contains(Calendar.current.component(.weekday, from: d)) }
+
+    /// The program's days from Monday to Friday, as hosts only receive groups then: "5–7 April 2027" for a tour that
+    /// starts on Sunday the 4th; "8–9 April 2027 and 12–13 April 2027" around a weekend. Without any: all days.
+    public static func workDays(_ a: Date, _ b: Date) -> String {
+        let cal = Calendar.current, end = cal.startOfDay(for: b)
+        var blocks: [(Date, Date)] = [], d = cal.startOfDay(for: a), open = false, n = 0
+        while d <= end, n < 100 {
+            if isWeekend(d) { open = false } else if open { blocks[blocks.count - 1].1 = d } else { blocks.append((d, d)); open = true }
+            d = cal.date(byAdding: .day, value: 1, to: d)!; n += 1
+        }
+        let t = blocks.map { dateRange($0.0, $0.1) }
+        guard let last = t.last else { return dateRange(a, b) }
+        return t.count == 1 ? last : t.dropLast().joined(separator: ", ") + " and " + last
     }
 
     /// Multi-line postal address from Account billing fields.
