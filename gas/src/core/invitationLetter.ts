@@ -264,6 +264,26 @@ export function cityProblem(city: string, programName: string): CityProblem | nu
   return { message: `The city does not match the program's name (“${suggestion}”): check that it is right.`, suggestion, blocking: false };
 }
 
+export interface DateProblem { message: string; blocking: boolean }
+
+/**
+ * Checks the program's dates ('YYYY-MM-DD'), which the letters name (null = fine): they must lie in the future and
+ * fit the visits. `visits` and `today` are days in the same form.
+ */
+export function dateProblem(start: string, end: string, visits: string[], today: string): DateProblem | null {
+  if (start === '' || end === '') return { message: 'The program has no start or end date: the letters name them, so set them in the Setup phase first.', blocking: true };
+  const days = visits.filter((d) => d > today).sort();
+  const hint = days.length > 0 ? ` The host visits are planned for ${dateRange(days[0], days[days.length - 1])}.` : '';
+  const fix = ' Correct them in the Setup phase first.';
+  if (end < start) return { message: `The program ends before it starts.${fix}${hint}`, blocking: true };
+  const dates = `The program's dates are ${dateRange(start, end)}`;
+  if (start <= today) return { message: `${dates}, which is not in the future.${fix}${hint}`, blocking: true };
+  const outside = days.filter((d) => d < start || d > end);
+  if (outside.length === 0) return null;
+  if (outside.length === days.length) return { message: `${dates}, but no host visit is in that time.${fix}${hint}`, blocking: true };
+  return { message: `${dates}, but some host visits are outside that time: check that they are right.${hint}`, blocking: false };
+}
+
 /** The addressee proposed for a visit: the one saved on the Opportunity, else the primary VIP, else the first. */
 export function proposedAddressee(vips: Addressee[], saved?: string | null): Addressee | undefined {
   if (saved) {
@@ -351,7 +371,8 @@ export function bodyPrompt(sample: string, vals: Record<string, string>, notes =
     + 'organizations. Write in a formal, courteous diplomatic register: no contractions, no colloquialisms, no '
     + 'exclamation marks, the request phrased with deference (e.g. "we would be most grateful if ..."). Keep the '
     + 'language, structure and length of the sample. Change what must fit this visit: the institution, the '
-    + 'addressee, the city, the dates and the purpose. The program has a guiding topic (fact "topic"): build the '
+    + 'addressee, the city, the dates and the purpose. The fact "dates" gives the working days of the program, the only days '
+    + 'for a meeting: name "visit_date" if it is given, otherwise these dates, and never a Saturday or Sunday or any other day. The program has a guiding topic (fact "topic"): build the '
     + 'letter around it. Replace the sample\'s theme with this topic and draw a clear, specific connection between '
     + 'this host (its role and mandate, from the facts and generally known public information), the study group '
     + '(Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic '
@@ -461,6 +482,32 @@ export function dateRange(a: string, b: string): string {
   return `${en(x)} – ${en(y)}`;
 }
 
+const utcDay = (day: string): Date => new Date(`${day.slice(0, 10)}T00:00:00Z`);
+
+/** Saturday or Sunday ('YYYY-MM-DD'). */
+export const isWeekend = (day: string): boolean => [0, 6].includes(utcDay(day).getUTCDay());
+
+/**
+ * The program's days from Monday to Friday, as hosts only receive groups then: "5–7 April 2027" for a tour that starts
+ * on Sunday the 4th; "8–9 April 2027 and 12–13 April 2027" around a weekend. Without any: all days.
+ */
+export function workDays(a: string, b: string): string {
+  const blocks: [string, string][] = [];
+  let open = false;
+  if (a !== '' && b !== '') {
+    const d = utcDay(a), end = utcDay(b);
+    for (let n = 0; d <= end && n < 100; n += 1, d.setUTCDate(d.getUTCDate() + 1)) {
+      const day = d.toISOString().slice(0, 10);
+      if (isWeekend(day)) open = false;
+      else if (open) blocks[blocks.length - 1][1] = day;
+      else { blocks.push([day, day]); open = true; }
+    }
+  }
+  const t = blocks.map(([x, y]) => dateRange(x, y));
+  if (t.length === 0) return dateRange(a, b);
+  return t.length === 1 ? t[0] : `${t.slice(0, -1).join(', ')} and ${t[t.length - 1]}`;
+}
+
 /** Placeholder -> value. Keys without braces. */
 export function values(c: LetterContext): Record<string, string> {
   const tz = c.timeZone ?? DEFAULT_TIME_ZONE;
@@ -469,7 +516,7 @@ export function values(c: LetterContext): Record<string, string> {
   const end = c.visit.visitEnd ? zonedParts(new Date(c.visit.visitEnd), tz) : undefined;
   const v: Record<string, string> = {
     date: en(today), date_de: de(today),
-    tour: c.tourName, city: c.city, topic: c.topic, contact: c.contact ?? '', dates: dateRange(c.tourStart, c.tourEnd),
+    tour: c.tourName, city: c.city, topic: c.topic, contact: c.contact ?? '', dates: workDays(c.tourStart, c.tourEnd),
     organization: c.visit.organization === '' ? c.addressee.accountName : c.visit.organization,
     address: c.address,
     recipient_name: c.addressee.name, recipient_first_name: c.addressee.firstName,

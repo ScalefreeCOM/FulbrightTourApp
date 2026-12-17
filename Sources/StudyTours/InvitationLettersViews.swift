@@ -97,7 +97,7 @@ struct InvitationLetterRow: View {
         } message: { Text(greetingWarning ?? "") }
         .confirmationDialog("Share the letter with \(state.letterSigners.map(\.name).joined(separator: " and ")) for review?", isPresented: $confirmReview) {
             Button("Share and send email") { state.requestLetterReview(visit) }
-        } message: { Text("Google emails the Doc to \(state.letterSigners.map(\.email).joined(separator: " and ")). They can comment and suggest changes, and Google asks them to approve the letter.") }
+        } message: { Text(factWarning + "Google emails the Doc to \(state.letterSigners.map(\.email).joined(separator: " and ")). They can comment and suggest changes, and Google asks them to approve the letter.") }
         .confirmationDialog("Create the letter with this greeting?", isPresented: $confirmGreeting) {
             Button("Create anyway") { state.createLetter(visit) }
         } message: { Text(greetingWarning ?? "") }
@@ -193,11 +193,13 @@ struct InvitationLetterRow: View {
                     .disabled(!canCreate)
             case .draft:
                 Button("Create again") { confirmRecreate = true }.disabled(!canCreate)
+                checkFactsButton
                 Button("Ask team to review…") { confirmReview = true }.glassButton(prominent: true)
                     .disabled(!state.googleConnected || state.letterSigners.count < 2 || state.letterSigners.contains { $0.email.isEmpty })
                     .help("Shares the Google Doc with both signers and asks them to approve it; Google emails them")
             case .inReview:
                 Button("Back to draft") { state.reopenLetter(visit) }
+                checkFactsButton
                 Button("Check review") { state.loadLetterComments(visit) }
                 Button("Accept") { state.acceptLetter(visit) }.glassButton(prominent: true)
             case .accepted:
@@ -235,10 +237,14 @@ struct InvitationLetterRow: View {
                 HStack(spacing: 10) { sourceLinks(r.sources) }
             }
         }
+        if rec.status == .draft || rec.status == .inReview, let c = state.letters.factChecks[visit.id] { factCheckResult(c) }
         if rec.status == .none && !state.letters.addresseeConfirmed(visit.id) {
             Text("Confirm the addressee first.").font(.caption).foregroundStyle(Theme.textSecondary)
         }
         if rec.status == .none || rec.status == .draft {
+            if state.letterDateProblem?.isBlocking == true {
+                Text("Correct the program's dates first (top of this card).").font(.caption).foregroundStyle(Theme.warnOnDark)
+            }
             if state.letterCityProblem?.isBlocking == true {
                 Text("Set the program's city first (top of this card).").font(.caption).foregroundStyle(Theme.warnOnDark)
             }
@@ -278,6 +284,36 @@ struct InvitationLetterRow: View {
         }
     }
 
+    private var checkFactsButton: some View {
+        Button("Check facts") { state.checkLetterFacts(visit) }
+            .disabled(!state.googleConnected)
+            .help("Compares the Google Doc with the program's data and checks its statements on the web. Nothing in the Doc is changed.")
+    }
+
+    @ViewBuilder private func factCheckResult(_ c: InvitationLetter.FactCheck) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Fact check: \(c.summary)").font(.caption.bold())
+            if !c.incomplete.isEmpty { Label(c.incomplete, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.warnOnDark) }
+            ForEach(Array(c.claims.enumerated()), id: \.offset) { _, k in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: k.verdict == .wrong ? "xmark.octagon" : k.verdict == .unclear ? "questionmark.circle" : "checkmark.circle")
+                        .accessibilityLabel(k.verdict == .wrong ? "Wrong" : k.verdict == .unclear ? "To check" : "Confirmed")
+                    Text((k.text.isEmpty ? "" : "“\(k.text)” — ") + k.note).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    if let u = URL(string: k.url), !k.url.isEmpty { Link("Source", destination: u) }
+                }
+                .font(.caption)
+                .foregroundStyle(k.verdict == .wrong ? Theme.alertOnDark : k.verdict == .unclear ? Theme.warnOnDark : Theme.textSecondary)
+            }
+            if !c.sources.isEmpty { HStack(spacing: 10) { sourceLinks(c.sources) } }
+            Text("The web check is done by AI and can miss mistakes. Correct the Doc, then check again.").font(.caption).foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private var factWarning: String {
+        guard let c = state.letters.factChecks[visit.id] else { return "The facts were not checked in this session. " }
+        return c.count(.wrong) > 0 ? "The last fact check found \(c.count(.wrong)) mistake\(c.count(.wrong) == 1 ? "" : "s"). " : ""
+    }
+
     /// The greeting on the contact is unsuitable: ask before creating the letter.
     private var greetingWarning: String? {
         guard let a = state.letters.addressee(for: visit.id), let p = InvitationLetter.greetingProblem(a.greeting, for: a) else { return nil }
@@ -285,7 +321,7 @@ struct InvitationLetterRow: View {
     }
 
     private var canCreate: Bool {
-        state.letterCityProblem?.isBlocking != true
+        state.letterCityProblem?.isBlocking != true && state.letterDateProblem?.isBlocking != true
             && !(state.letters.addressee(for: visit.id)?.greeting.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
             && state.letters.addresseeConfirmed(visit.id) && !state.letterTemplateId.isEmpty && state.googleConnected
             && !state.tour.driveFolderId.isEmpty && state.letterSigners.count == 2 && state.letters.missingFields.isEmpty
@@ -320,6 +356,37 @@ struct GreetingEditor: View {
             Text([why, "Not saved yet — the letter uses the greeting on the contact."].filter { !$0.isEmpty }.joined(separator: " "))
                 .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Shown when the program's dates cannot be right; proposes the days of the host visits.
+struct ProgramDatesCheck: View {
+    @Environment(AppState.self) private var state
+    @State private var start = Date()
+    @State private var end = Date()
+
+    var body: some View {
+        if let p = state.letterDateProblem {
+            Label(p.message, systemImage: p.isBlocking ? "xmark.octagon" : "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(p.isBlocking ? Theme.alertOnDark : Theme.warnOnDark)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Dates of this program").font(.subheadline.bold())
+                DatePicker("Start", selection: $start, displayedComponents: .date).fixedSize()
+                DatePicker("End", selection: $end, displayedComponents: .date).fixedSize()
+                Button("Save") { state.saveProgramDates(start: start, end: end) }
+                    .disabled(end < start)
+                    .help("Saves the start and end date on the program in the database")
+            }
+            .onAppear { propose(p) }
+            .onChange(of: p) { _, new in propose(new) }
+            Divider()
+        }
+    }
+
+    private func propose(_ p: InvitationLetter.DateProblem) {
+        start = p.suggestion?.start ?? state.tour.startDate
+        end = p.suggestion?.end ?? state.tour.endDate
     }
 }
 
@@ -358,6 +425,7 @@ struct ProgramSignersView: View {
 
     var body: some View {
         let signers = state.letterSigners
+        ProgramDatesCheck()
         ProgramCityCheck()
         HStack {
             Text("Topic of this program").font(.subheadline.bold())

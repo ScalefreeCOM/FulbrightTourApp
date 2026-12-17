@@ -206,6 +206,16 @@ describe('salesforce tools: changes', () => {
     expect(plan.targets).toEqual([{ kind: 'new', system: 'salesforce', object: 'Opportunity', fields: { Name: 'Example Ministry 2028', StageName: 'Qualification', CampaignId: PROGRAM } }]);
   });
 
+  it('warns when a new account has the name of an existing one', () => {
+    const s = setup();
+    s.p.respond((r) => (r.url === `${BASE}/sobjects/Account/describe` ? json({ label: 'Account', fields: [{ name: 'Name', label: 'Account Name', type: 'string', nameField: true, createable: true, updateable: true, nillable: false, defaultedOnCreate: false }] }) : undefined));
+    s.queries.push(['FROM Account WHERE Name IN', [{ Name: 'Example Ministry' }]]);
+    const plan = tool(s.integration, 'salesforce_create').plan!({ object: 'Account', records: [{ Name: 'Example Ministry' }, { Name: "Children's Example Agency" }] }, ctx);
+    expect(plan.warnings).toEqual(['An Account named “Example Ministry” already exists.']);
+    expect(s.soql.some((q) => q.includes("'Children\\'s Example Agency'"))).toBe(true);
+    expect(plan.targets).toHaveLength(2);
+  });
+
   it('runs an approved create and links the new records by name', () => {
     const s = withDescribes();
     s.p.respond((r) => (r.url === `${BASE}/composite/sobjects` && r.method === 'post' ? json([{ id: OPP, success: true }]) : undefined));
@@ -251,10 +261,10 @@ describe('salesforce scope: what Bill may change', () => {
       .toEqual(['Contact 003000000000002AAA does not belong to the selected program', 'Lead 00Q000000000002AAA does not belong to the selected program']);
   });
 
-  it('treats accounts and unknown objects as read-only', () => {
+  it('treats existing accounts and unknown objects as read-only, but allows new accounts', () => {
     const s = setup();
     expect(scope(s).violations([existing('Account', '001000000000001AAA')])).toHaveLength(1);
-    expect(scope(s).violations([fresh('Account', { Name: 'x' })])).toEqual(['Account records are read-only for Bill']);
+    expect(scope(s).violations([fresh('Account', { Name: 'x' })])).toEqual([]);
     expect(scope(s).violations([fresh('Report', {})])).toEqual(['Report records are read-only for Bill']);
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bodyPrompt, checkQuestion, concerns, contactWarning, dateRange, defaultSigners, documentName, fillRequests, hideTagRequests, missingSignatureTags,
+  bodyPrompt, checkQuestion, concerns, contactWarning, dateProblem, dateRange, defaultSigners, documentName, fillRequests, hideTagRequests, missingSignatureTags,
   newAddressee, newSigner, oneLineAddress, parseBody, parseCheck, plainText, postalAddress, proposedAddressee, signatureTag,
   signerFirstName, signerLastName, statusFromSalesforce, statusSalesforceValue, statusStepIndex, STATUS_PICKLIST_VALUES, LETTER_STEPS, unfilledPlaceholders, values,
 } from '../src/core/invitationLetter';
@@ -122,6 +122,20 @@ describe('placeholders and Docs requests', () => {
     expect(dateRange('2027-04-30', '2027-05-03')).toBe('30 April – 3 May 2027');
     expect(dateRange('2027-05-10', '2027-05-10')).toBe('10 May 2027');
     expect(dateRange('2027-12-30', '2028-01-02')).toBe('30 December 2027 – 2 January 2028');
+  });
+
+  it('checks the program dates', () => {
+    const v = ['2027-04-07', '2027-04-04'], today = '2026-12-17';
+    expect(dateProblem('2027-04-04', '2027-04-07', v, today)).toBeNull();
+    expect(dateProblem('2027-04-04', '2027-04-07', [], today)).toBeNull();
+    const past = dateProblem('2026-12-14', '2026-12-14', v, today);
+    expect(past?.blocking).toBe(true);
+    expect(past?.message).toContain('14 December 2026');
+    expect(past?.message).toContain('4–7 April 2027');
+    expect(dateProblem('2027-04-07', '2027-04-04', v, today)?.blocking).toBe(true);
+    expect(dateProblem('2027-09-10', '2027-09-14', v, today)?.blocking).toBe(true);
+    expect(dateProblem('2027-04-05', '2027-04-07', v, today)?.blocking).toBe(false);
+    expect(dateProblem('', '', [], today)?.blocking).toBe(true);
   });
 
   it('names the person in the address without the job title', () => {

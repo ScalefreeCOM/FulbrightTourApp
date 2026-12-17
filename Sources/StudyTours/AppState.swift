@@ -669,10 +669,12 @@ final class AppState {
 
     /// Reloads everything the team shares: program fields, links, child programs, checklist, host visits.
     func refreshProgram() async {
-        let cid = tour.campaignId
+        let cid = tour.campaignId, localId = tour.id
         guard !cid.isEmpty, salesforce.isConnected, pendingProgramSave == nil else { return }
         do {
             let r = try await salesforce.loadProgram(cid)
+            // another program was selected meanwhile: it loads by itself, this answer must not end up in it
+            guard tour.id == localId, tour.campaignId == cid else { return }
             var t = tour
             t.name = r.name; t.campaignName = r.name
             if let s = r.startDate { t.startDate = s }
@@ -696,9 +698,11 @@ final class AppState {
                 t.tasks = try await salesforce.checklist(programId: cid)
             }
             lastSavedBasics[cid] = Basics(t)
-            if let i = data.tours.firstIndex(where: { $0.campaignId == cid }) { data.tours[i] = t }
+            if let i = data.tours.firstIndex(where: { $0.id == localId }) { data.tours[i] = t }
             try? Store.save(data)
-            hostVisits = (try? await salesforce.hostVisits(programId: cid)) ?? hostVisits
+            let visits = try? await salesforce.hostVisits(programId: cid)
+            guard tour.id == localId, tour.campaignId == cid else { return }
+            hostVisits = visits ?? hostVisits
             await syncVisitsIntoAgenda()
             syncStatus = "Up to date \(Date().formatted(date: .omitted, time: .shortened))"
             await refreshMetrics()
@@ -713,10 +717,11 @@ final class AppState {
         init(_ t: Tour) { name = t.name; start = t.startDate; end = t.endDate; city = t.city }
     }
 
-    /// Debounced save of name / dates / city to the program fields.
+    /// Debounced save of name / dates / city to the program fields. Only once the program was read: until then the tour
+    /// holds placeholders (today as start and end) or old data, which must never replace what the team entered.
     func scheduleSync() {
         let cid = tour.campaignId
-        guard !cid.isEmpty, salesforce.isConnected, Basics(tour) != lastSavedBasics[cid] else { return }
+        guard !cid.isEmpty, salesforce.isConnected, let known = lastSavedBasics[cid], Basics(tour) != known else { return }
         pendingProgramSave?.cancel()
         pendingProgramSave = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))

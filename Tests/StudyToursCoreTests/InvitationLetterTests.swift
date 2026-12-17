@@ -224,6 +224,75 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertNotNil(try JSONSerialization.data(withJSONObject: ["requests": r]))
     }
 
+    func testFactCheckOfDates() {
+        let now = date("2026-12-17T10:00:00Z"), s = date("2027-04-04T10:00:00Z"), e = date("2027-04-07T10:00:00Z")
+        func check(_ t: String, visit: Date? = nil) -> [InvitationLetter.FactCheck.Claim] { InvitationLetter.dateClaims(in: t, start: s, end: e, visit: visit, now: now) }
+        let head = "17 December 2026\nDear Dr. Doe:\n"
+        XCTAssertEqual(check(head + "A time slot on 14 December 2026 would suit us.").map(\.verdict), [.wrong], "no date of the program")
+        XCTAssertTrue(check(head + "on 14 December 2026")[0].note.hasSuffix("Dates in the text: 17 December 2026; 14 December 2026."))
+        for ok in ["between April 5 and April 7, 2027", "from 5–7 April 2027", "April 5-7, 2027", "vom 5. bis 7. April 2027", "on 5 April 2027"] {
+            XCTAssertEqual(check(head + ok + ". The strategy dates from 3 March 2025."), [], ok)
+        }
+        for sunday in ["between April 4 and April 7, 2027", "from 4–7 April 2027", "April 4 to 7, 2027", "vom 4. bis 7. April 2027", "4 April – 7 April 2027", "on 4 April 2027"] {
+            let c = check(head + sunday + ".")
+            XCTAssertEqual(c.map(\.verdict), [.wrong], sunday)
+            XCTAssertEqual(c.first?.note, "4 April 2027 is a Sunday. Visits are only possible on working days (5–7 April 2027).")
+        }
+        XCTAssertEqual(check(head + "on 4 April 2027", visit: date("2027-04-04T08:00:00Z")), [], "planned on the Sunday")
+        let other = check(head + "We visit from 5–7 April 2027; a slot on 12. März 2028 is fine.")
+        XCTAssertEqual(other.map(\.text), ["12. März 2028"])
+        XCTAssertEqual(check(head + "on 5 April 2027", visit: date("2027-04-06T08:00:00Z")).map(\.verdict), [.unclear])
+        XCTAssertEqual(check(head + "on 6 April 2027", visit: date("2027-04-06T08:00:00Z")), [])
+    }
+
+    func testLettersNameWorkingDaysOnly() {
+        func days(_ a: String, _ b: String) -> String { InvitationLetter.workDays(date("\(a)T10:00:00Z"), date("\(b)T10:00:00Z")) }
+        XCTAssertEqual(days("2027-04-04", "2027-04-07"), "5–7 April 2027", "starts on a Sunday")
+        XCTAssertEqual(days("2027-04-05", "2027-04-07"), "5–7 April 2027")
+        XCTAssertEqual(days("2027-04-08", "2027-04-13"), "8–9 April 2027 and 12–13 April 2027")
+        XCTAssertEqual(days("2027-04-04", "2027-04-05"), "5 April 2027")
+        XCTAssertEqual(days("2027-04-03", "2027-04-04"), "3–4 April 2027", "only a weekend")
+        XCTAssertTrue(InvitationLetter.bodyPrompt(sample: "x", values: [:]).system.contains("never a Saturday or Sunday"))
+    }
+
+    func testFactCheckAnswer() {
+        let letter = "The Example Ministry was founded in 1990. It visits Luxembourg and Brussels. It runs a digital program."
+        let page = ToolLink(title: "a", url: "https://example.com/a")
+        let answer = """
+        {"claims": [{"text": "founded in 1990", "verdict": "confirmed", "basis": "web", "note": "Yes.", "url": "https://example.com/a"},
+        {"text": "runs a digital program", "verdict": "confirmed", "basis": "web", "note": "", "url": ""},
+        {"text": "Example Ministry", "verdict": "confirmed", "basis": "data", "note": ""},
+        {"text": "never in the letter", "verdict": "confirmed", "basis": "web", "url": "https://example.com/a"},
+        {"text": "Luxembourg and Brussels", "verdict": "wrong", "basis": "data", "note": "Only Luxembourg.", "url": "http://localhost/x"}]}
+        """
+        let c = InvitationLetter.parseFactCheck(WebSearchResult(answer: answer, sources: [page]), letter: letter)!
+        XCTAssertEqual(c.claims.map(\.verdict), [.wrong, .unclear, .confirmed])
+        XCTAssertEqual(c.claims[0].url, "")
+        XCTAssertEqual(c.summary, "1 wrong, 1 to check, 1 confirmed")
+        let memory = InvitationLetter.parseFactCheck(WebSearchResult(answer: answer, sources: []), letter: letter)!
+        XCTAssertEqual(memory.count(.confirmed), 0, "without sources nothing is confirmed")
+        XCTAssertNil(InvitationLetter.parseFactCheck(WebSearchResult(answer: "no idea", sources: [page]), letter: letter))
+        let q = InvitationLetter.factCheckQuestion(letter: letter, values: ["city": "Luxembourg"])
+        XCTAssertTrue(q.contains("the only one): Luxembourg") && q.contains(letter) && q.contains("Planned time of this visit: (not set)"))
+    }
+
+    func testDateProblem() {
+        let now = date("2026-12-17T10:00:00Z"), visits = [date("2027-04-07T08:00:00Z"), date("2027-04-04T08:00:00Z")]
+        func check(_ a: String, _ b: String, _ v: [Date]) -> InvitationLetter.DateProblem? {
+            InvitationLetter.dateProblem(start: date("\(a)T10:00:00Z"), end: date("\(b)T10:00:00Z"), visits: v, now: now)
+        }
+        XCTAssertNil(check("2027-04-04", "2027-04-07", visits))
+        XCTAssertNil(check("2027-04-04", "2027-04-07", []), "no visit times yet")
+        let past = check("2026-12-14", "2026-12-14", visits)
+        XCTAssertEqual(past?.isBlocking, true)
+        XCTAssertTrue(past!.message.contains("14 December 2026") && past!.message.contains("4–7 April 2027"), past!.message)
+        XCTAssertEqual(past?.suggestion.map { InvitationLetter.dateRange($0.start, $0.end) }, "4–7 April 2027")
+        XCTAssertEqual(check("2026-12-17", "2026-12-17", [])?.isBlocking, true, "the placeholder: today")
+        XCTAssertEqual(check("2027-04-07", "2027-04-04", [])?.isBlocking, true)
+        XCTAssertEqual(check("2027-09-10", "2027-09-14", visits)?.isBlocking, true)
+        XCTAssertEqual(check("2027-04-05", "2027-04-07", visits)?.isBlocking, false, "one visit the day before is possible")
+    }
+
     func testAddressNamesThePersonWithoutJobTitle() {
         /// The template text after the requests ran in order, as Google Docs does it.
         func filled(_ template: String, salutation: String) -> String {

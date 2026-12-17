@@ -206,6 +206,10 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    app proposes the ones chosen in Settings, else `invitationLetterSigners` from the config file. Their **role** and
    **sponsoring organization** come from two fields on the user record (`Signature_Role__c`, `Sponsoring_Organization__c`);
    they can be changed on the card or saved on the user record.
+   The program's **dates** are checked too: no letter is created while they are in the past or no host visit falls into
+   them; the card proposes the days of the host visits and saves them on the program.
+   Letters only name the program's **working days** (`{{dates}}`): a tour from Sunday 4 to Wednesday 7 April gives
+   *5–7 April*. The fact check flags a Saturday or Sunday, unless the visit itself is planned then.
 3. **Topic.** Each program has a guiding topic (`Study_Tour_Topic__c` on the program, e.g. *European Sovereignty*),
    entered at the top of the card. Letters are only created once it is set: the AI builds every letter around it and
    connects the host, the group and the topic.
@@ -227,6 +231,10 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    strategies, speeches, initiatives) and uses the topic as the bridge to the delegation; the card lists the findings with links. It may also use one fitting quote. The app opens
    the source pages and only passes on quotes whose exact words and speaker it finds there; the source of a used quote
    is added as a comment to the Doc, and a quote without a confirmed source is flagged.
+   **Fact check.** Once the Doc exists, the app checks it: the dates by rule against the program and the visit, and every
+   other statement by AI against the program's data (names, city, institution) and the web. The card lists what is wrong,
+   what needs a look and what a web page confirms, with links. *Check facts* repeats it after the Doc was edited. Nothing
+   in the Doc is changed, and the AI can miss mistakes, so the letter still needs to be read.
 5. **Review in Google Docs.** *Ask team to review* shares the Doc with both signers through Google Drive and asks them
    for a formal **approval** (after you confirm, Google emails them), and sets the status to *In review*. They comment
    and suggest in the Doc and approve or decline it there. *Check review* lists the open comments and who has approved.
@@ -416,7 +424,8 @@ counts, never post content).
 Slides, open comments, create Docs in the program folder), Gmail, the tour calendar (read), the team's Google Chat space
 (read, and post after approval), the app's agenda (read; add or change entries that are not host visits, after
 approval), the feedback results (anonymous answers without names), PandaDoc, Stripe, LinkedIn and, on the Mac, the
-program's WhatsApp group (read-only). Every change is shown
+program's WhatsApp group (read-only). In Salesforce Bill can also add new members, contacts and host
+organisations (Accounts); existing organisations stay read-only for Bill. Every change is shown
 as a card and only made after approval; the tools are listed in `docs/plans/assistant-chat-mvp.md`.
 
 <p align="center">

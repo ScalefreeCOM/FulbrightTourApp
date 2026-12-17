@@ -300,6 +300,31 @@ public enum InvitationLetter {
         return .differs(fromName: fromName)
     }
 
+    public struct DateProblem: Hashable, Sendable {
+        public var message: String
+        /// No letter until it is solved; otherwise it only needs a look.
+        public var isBlocking: Bool
+        /// First and last day with a visit, as a proposal for the program's dates.
+        public var suggestion: Suggestion?
+        public struct Suggestion: Hashable, Sendable { public var start: Date; public var end: Date }
+    }
+
+    /// Checks the program's dates, which the letters name (nil = fine): they must lie in the future and fit the visits.
+    public static func dateProblem(start: Date, end: Date, visits: [Date], now: Date = Date()) -> DateProblem? {
+        let cal = Calendar.current
+        let s = cal.startOfDay(for: start), e = cal.startOfDay(for: end), today = cal.startOfDay(for: now)
+        let days = visits.map { cal.startOfDay(for: $0) }.filter { $0 > today }.sorted()
+        let proposal = days.first.map { DateProblem.Suggestion(start: $0, end: days.last!) }
+        let is_ = "The program's dates are \(dateRange(start, end))"
+        let hint = proposal.map { " The host visits are planned for \(dateRange($0.start, $0.end))." } ?? ""
+        if e < s { return .init(message: "The program ends before it starts. Correct its dates before creating letters.\(hint)", isBlocking: true, suggestion: proposal) }
+        if s <= today { return .init(message: "\(is_), which is not in the future. The letters name them, so correct them first.\(hint)", isBlocking: true, suggestion: proposal) }
+        let outside = days.filter { $0 < s || $0 > e }
+        if outside.isEmpty { return nil }
+        if outside.count == days.count { return .init(message: "\(is_), but no host visit is in that time. Correct the dates first.\(hint)", isBlocking: true, suggestion: proposal) }
+        return .init(message: "\(is_), but some host visits are outside that time. Check that they are right.\(hint)", isBlocking: false, suggestion: proposal)
+    }
+
     /// The addressee proposed for a visit: the one saved on the Opportunity, else the primary official, else the first.
     public static func proposedAddressee(_ officials: [Addressee], saved: String?) -> Addressee? {
         if let saved, let a = officials.first(where: { $0.id.prefix(15) == saved.prefix(15) }) { return a }
@@ -390,7 +415,8 @@ public enum InvitationLetter {
         organizations. Write in a formal, courteous diplomatic register: no contractions, no colloquialisms, no \
         exclamation marks, the request phrased with deference (e.g. "we would be most grateful if …"). Keep the \
         language, structure and length of the sample. Change what must fit this visit: the institution, the \
-        addressee, the city, the dates and the purpose. The program has a guiding topic (fact "topic"): build the \
+        addressee, the city, the dates and the purpose. The fact "dates" gives the working days of the program, the \
+        only days for a meeting: name "visit_date" if it is given, otherwise these dates, and never a Saturday or Sunday or any other day. The program has a guiding topic (fact "topic"): build the \
         letter around it. Replace the sample's theme with this topic and draw a clear, specific connection between \
         this host (its role and mandate, from the facts and generally known public information), the study group \
         (Fulbright grantees and alumni) and the topic, so the addressee sees why their perspective on the topic \
@@ -465,7 +491,7 @@ public enum InvitationLetter {
         let time = formatter("de_DE", "HH:mm")
         var v: [String: String] = [
             "date": en.string(from: c.date), "date_de": de.string(from: c.date),
-            "tour": c.tourName, "city": c.city, "topic": c.topic, "contact": c.contact, "dates": dateRange(c.tourStart, c.tourEnd),
+            "tour": c.tourName, "city": c.city, "topic": c.topic, "contact": c.contact, "dates": workDays(c.tourStart, c.tourEnd),
             "organization": c.visit.organization.isEmpty ? c.addressee.accountName : c.visit.organization,
             "address": c.address,
             "recipient_name": c.addressee.name, "recipient_first_name": c.addressee.firstName,
@@ -688,6 +714,22 @@ public enum InvitationLetter {
         if m { return formatter("en_GB", "d").string(from: a) + "–" + formatter("en_GB", "d MMMM yyyy").string(from: b) }
         if y { return formatter("en_GB", "d MMMM").string(from: a) + " – " + formatter("en_GB", "d MMMM yyyy").string(from: b) }
         return formatter("en_GB", "d MMMM yyyy").string(from: a) + " – " + formatter("en_GB", "d MMMM yyyy").string(from: b)
+    }
+
+    static func isWeekend(_ d: Date) -> Bool { [1, 7].contains(Calendar.current.component(.weekday, from: d)) }
+
+    /// The program's days from Monday to Friday, as hosts only receive groups then: "5–7 April 2027" for a tour that
+    /// starts on Sunday the 4th; "8–9 April 2027 and 12–13 April 2027" around a weekend. Without any: all days.
+    public static func workDays(_ a: Date, _ b: Date) -> String {
+        let cal = Calendar.current, end = cal.startOfDay(for: b)
+        var blocks: [(Date, Date)] = [], d = cal.startOfDay(for: a), open = false, n = 0
+        while d <= end, n < 100 {
+            if isWeekend(d) { open = false } else if open { blocks[blocks.count - 1].1 = d } else { blocks.append((d, d)); open = true }
+            d = cal.date(byAdding: .day, value: 1, to: d)!; n += 1
+        }
+        let t = blocks.map { dateRange($0.0, $0.1) }
+        guard let last = t.last else { return dateRange(a, b) }
+        return t.count == 1 ? last : t.dropLast().joined(separator: ", ") + " and " + last
     }
 
     /// Multi-line postal address from Account billing fields.

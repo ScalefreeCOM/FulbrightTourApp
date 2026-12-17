@@ -216,20 +216,26 @@ public struct SalesforceIntegration: AssistantIntegration {
         - To turn a Lead into a Contact, use salesforce_convert_lead (Salesforce's own conversion), not \
         salesforce_create. Any Lead can be converted, also one outside the selected program. Search for an existing \
         Contact (to merge into) and the Account first; give a missing greeting in leadFields.
-        - If a create fails with DUPLICATES_DETECTED, the person probably exists already (also as a Lead or \
-        Contact): search for them and use the existing record instead of retrying.
+        - If a create fails with DUPLICATES_DETECTED, the person or organisation probably exists already (a person \
+        also as a Lead or Contact): search for it and use the existing record instead of retrying.
         - You cannot delete records (Leads, Contacts, Accounts, programs, host visits, tasks …). You can only remove \
         relationships of the selected program with salesforce_remove_relationship: a member from the program \
         (CampaignMember) or a contact from one of its host visits (OpportunityContactRole). Query their ids first. If a \
         record itself should be deleted, say so and ask the user to delete it in Salesforce.
         - Every create and update is shown to the user for approval and must belong to the selected \
         program: the program and its child campaigns, its host visits and their contact roles, contacts and \
-        members linked to it, and tasks on these. Accounts and other objects are read-only.
+        members linked to it, and tasks on these. Existing Accounts and all other objects are read-only.
         - Exception: new Leads (members) and Contacts (officials) may be created regardless of the program. Look \
         them up first (name and email) so you do not create duplicates. To make a new person part of the selected \
         program, also create a CampaignMember (CampaignId = the program) or, for a host official, an \
         OpportunityContactRole on one of its host visits. Changing existing people still needs them to belong to \
         the program.
+        - New Accounts (host organisations) may also be created regardless of the program. Search first by parts of \
+        the name, also in other languages and by abbreviation, and use the existing Account if there is one. Fill the \
+        billing address only with what the user gave or a source confirms. You cannot change an Account afterwards, \
+        so get it right before creating it. To make the organisation a host of the selected program, also create an \
+        Opportunity with its AccountId and CampaignId = the program; create the Account first, because the \
+        Opportunity needs its id.
         """
     }
 
@@ -475,7 +481,7 @@ public struct SalesforceIntegration: AssistantIntegration {
 
     var createTool: AssistantTool {
         .write("salesforce_create",
-               "Creates records of one object (at most \(Self.maxRecordsPerChange)). The user approves first. New records must be tied to the selected program, except Leads and Contacts. Fill every field salesforce_describe marks as required.",
+               "Creates records of one object (at most \(Self.maxRecordsPerChange)). The user approves first. New records must be tied to the selected program, except Leads, Contacts and Accounts. Fill every field salesforce_describe marks as required.",
                schema: ["type": "object",
                         "properties": ["object": ["type": "string"],
                                        "records": ["type": "array", "items": ["type": "object"],
@@ -499,6 +505,7 @@ public struct SalesforceIntegration: AssistantIntegration {
                    let n = records.count
                    return ActionPlan(title: BillPersona.approvalTitle("create \(n) \(object) record\(n == 1 ? "" : "s")"),
                                      rows: rows,
+                                     warnings: object == "Account" ? try await Self.sameNameWarnings(records, api: api) : [],
                                      targets: records.map { .new(system: "salesforce", object: object, fields: .object($0)) },
                                      payload: ["object": .string(object), "records": .array(records.map { .object($0) })])
                },
@@ -510,6 +517,19 @@ public struct SalesforceIntegration: AssistantIntegration {
                    let results = try await api.compositeCreate(records)
                    return Self.output(results, verb: "Created", object: object, api: api)
                })
+    }
+
+    /// One warning per new Account whose name already exists, so the user can decline a duplicate.
+    static func sameNameWarnings(_ records: [[String: JSONValue]], api: any SalesforceAPI) async throws -> [String] {
+        let names = Set(records.compactMap { $0["Name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }).sorted()
+        var found = Set<String>()
+        for start in stride(from: 0, to: names.count, by: 50) {
+            let list = names[start..<min(start + 50, names.count)].map { "'\(SalesforceClient.esc($0))'" }.joined(separator: ",")
+            for r in try await api.queryAll("SELECT Name FROM Account WHERE Name IN (\(list))") {
+                if let n = r["Name"]?.string { found.insert(n) }
+            }
+        }
+        return found.sorted().map { "An Account named “\($0)” already exists." }
     }
 
     /// Leads per conversion (each is one SOAP call).
@@ -977,7 +997,7 @@ struct SalesforceScope {
             }
             return ok
         default:
-            return []   // Account and every other object: read-only
+            return []   // existing Accounts and every other object: read-only
         }
     }
 
@@ -1005,9 +1025,9 @@ struct SalesforceScope {
         case "LeadConversion":
             // Salesforce's lead conversion: allowed for any Lead and into any Contact
             ok = SFIds.objectType(of: id("LeadId") ?? "") == "Lead"
-        case "Lead", "Contact":
-            // New people may be created regardless of the program (e.g. a new host official or an applicant);
-            // adding them to the program is a separate CampaignMember / contact role, checked as usual.
+        case "Lead", "Contact", "Account":
+            // New people and host organisations may be created regardless of the program (e.g. a new host official or an applicant);
+            // adding them to the program is a separate CampaignMember / contact role / host visit, checked as usual.
             ok = true
         case "Task", "Event":
             // Every link given must point into the program, and at least one must be given.
