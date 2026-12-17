@@ -538,7 +538,7 @@ struct PartnerFooter: View {
                 }
                 .font(.caption).foregroundStyle(.white.opacity(0.8))
                 if let sf = BrandImage.load("scalefree-white", trimWhitespace: false) {
-                    Platform.image(sf).resizable().scaledToFit().frame(height: 34)
+                    SharpLogo(image: sf, key: "scalefree-white", height: 34)
                         .accessibilityLabel("Scalefree")
                 } else {
                     Text("Scalefree").font(.caption.bold()).foregroundStyle(.white)

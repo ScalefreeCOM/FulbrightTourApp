@@ -245,13 +245,30 @@ struct PartnerLogo: View {
     var white = false
     var body: some View {
         if let img = white ? partner.whiteImage : partner.image {
-            Platform.image(img).resizable().scaledToFit().frame(height: height)
+            SharpLogo(image: img, key: partner.rawValue + (white ? "#white" : ""), height: height)
         } else {
             VStack(alignment: .leading, spacing: 1) {
                 Text(partner.name).font(.caption.weight(.semibold))
                 Text(partner.subtitle).font(.caption2).opacity(0.75)
             }
             .frame(minHeight: height, alignment: .leading)
+        }
+    }
+}
+
+/// A logo at a small size. The files are many times larger than shown; letting SwiftUI shrink them while drawing skips
+/// pixels and leaves broken edges. So the image is first reduced with high quality to exactly the pixels needed.
+struct SharpLogo: View {
+    let image: PlatformImage
+    let key: String
+    let height: CGFloat
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        if let r = BrandImage.reduced(image, key: key, pixelHeight: Int((height * scale).rounded())) {
+            Image(decorative: r, scale: scale).interpolation(.high)
+        } else {
+            Platform.image(image).resizable().interpolation(.high).scaledToFit().frame(height: height)
         }
     }
 }
@@ -266,6 +283,27 @@ enum BrandImage {
     static let hero = "Gemini_Generated_Image_sln0tjsln0tjsln0"
 
     private static var cache: [String: PlatformImage] = [:]
+    private static var reducedCache: [String: CGImage] = [:]
+
+    /// The image at this height in pixels; nil if it is not larger than that.
+    static func reduced(_ image: PlatformImage, key: String, pixelHeight: Int) -> CGImage? {
+        let k = "\(key)@\(pixelHeight)"
+        if let c = reducedCache[k] { return c }
+        guard pixelHeight > 0, var cg = Platform.cgImage(image), cg.height > pixelHeight else { return nil }
+        let width = max(1, Int((Double(cg.width) * Double(pixelHeight) / Double(cg.height)).rounded()))
+        func draw(_ src: CGImage, _ w: Int, _ h: Int) -> CGImage? {
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            ctx.interpolationQuality = .high
+            ctx.draw(src, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return ctx.makeImage()
+        }
+        // halve until close, so every source pixel counts
+        while cg.height > pixelHeight * 2, let half = draw(cg, max(width, cg.width / 2), max(pixelHeight, cg.height / 2)) { cg = half }
+        guard let out = draw(cg, width, pixelHeight) else { return nil }
+        reducedCache[k] = out
+        return out
+    }
 
     static func load(_ name: String, trimWhitespace: Bool = false) -> PlatformImage? {
         let key = name + (trimWhitespace ? "#trim" : "")
