@@ -514,9 +514,23 @@ public enum InvitationLetter {
         func replace(_ key: String, _ value: String) -> [String: Any] {
             ["replaceAllText": ["containsText": ["text": "{{\(key)}}", "matchCase": true], "replaceText": value]]
         }
+        // the person in the address is form of address and name ("Dr. Jane Doe"), never with the job title in between
+        let person = personLine(salutation: values["recipient_salutation"] ?? "", name: values["recipient_name"] ?? "")
+        for key in personPlaceholders where documentText.contains("{{\(key)}}") { r.append(replace(key, person)) }
         if let b = values["body"] { r.append(replace("body", singleSpaced(b))) }
         for (k, v) in values.sorted(by: { $0.key < $1.key }) where k != "body" { r.append(replace(k, v)) }
         return r
+    }
+
+    /// Placeholders next to each other that together name the person, longest first (without the outer braces).
+    static let personPlaceholders = ["recipient_salutation}} {{recipient_title}} {{recipient_name",
+                                     "recipient_title}} {{recipient_salutation}} {{recipient_name",
+                                     "recipient_salutation}} {{recipient_name", "recipient_title}} {{recipient_name"]
+
+    /// "Dr. Jane Doe"; just the name if the contact has no form of address.
+    static func personLine(salutation: String, name: String) -> String {
+        let s = salutation.trimmingCharacters(in: .whitespacesAndNewlines), n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty || n.hasPrefix(s + " ") ? n : "\(s) \(n)"
     }
 
     /// One line break between paragraphs: no empty lines.

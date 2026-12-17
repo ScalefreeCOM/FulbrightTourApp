@@ -232,6 +232,9 @@ public struct ToolRegistry: Sendable {
 
     public func tool(named name: String) -> AssistantTool? { tools.first { $0.spec.name == name } }
 
+    /// Whether a finished call of this tool may have changed data the app is showing (unknown tools count as changes).
+    public func mayChangeData(tool name: String) -> Bool { tool(named: name)?.spec.kind != .read }
+
     /// The integration a tool belongs to (by name prefix).
     public func owner(ofTool name: String) -> (any AssistantIntegration)? {
         integrations.first { name.hasPrefix($0.id + "_") }

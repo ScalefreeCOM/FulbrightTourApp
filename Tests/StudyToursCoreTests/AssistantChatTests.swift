@@ -159,6 +159,14 @@ final class ChatEngineTests: XCTestCase {
         XCTAssertEqual(entries[0].user, "jane.doe")
     }
 
+    func testWhichToolsMayChangeData() {
+        let lookup = AssistantTool.read("fake_lookup", "Looks up", schema: objectSchema) { _ in ToolOutput(content: [:], summary: "") }
+        let r = ToolRegistry([FakeIntegration(tools: [lookup, updateTool(runs: Recorder())])])
+        XCTAssertFalse(r.mayChangeData(tool: "fake_lookup"))
+        XCTAssertTrue(r.mayChangeData(tool: "fake_update"))
+        XCTAssertTrue(r.mayChangeData(tool: "gone_tool"))
+    }
+
     private func updateTool(runs: Recorder<ActionPlan>) -> AssistantTool {
         .write("fake_update", "Updates", schema: objectSchema,
                plan: { args in

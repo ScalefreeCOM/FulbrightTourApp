@@ -224,6 +224,23 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertNotNil(try JSONSerialization.data(withJSONObject: ["requests": r]))
     }
 
+    func testAddressNamesThePersonWithoutJobTitle() {
+        /// The template text after the requests ran in order, as Google Docs does it.
+        func filled(_ template: String, salutation: String) -> String {
+            var v = InvitationLetter.values(context()); v["recipient_salutation"] = salutation
+            return InvitationLetter.fillRequests(values: v, documentText: template).reduce(template) { t, r in
+                guard let a = r["replaceAllText"] as? [String: Any], let k = (a["containsText"] as? [String: Any])?["text"] as? String,
+                      let x = a["replaceText"] as? String else { return t }
+                return t.replacingOccurrences(of: k, with: x)
+            }
+        }
+        let line = "Attn: {{recipient_salutation}} {{recipient_title}} {{recipient_name}} {{signature1}}"
+        XCTAssertTrue(filled(line, salutation: "Dr.").hasPrefix("Attn: Dr. Jane Doe ["))
+        XCTAssertTrue(filled(line, salutation: "").hasPrefix("Attn: Jane Doe ["), "no double space without a form of address")
+        XCTAssertTrue(filled("{{recipient_salutation}} {{recipient_name}} {{signature1}}", salutation: "").hasPrefix("Jane Doe ["))
+        XCTAssertTrue(filled("{{recipient_name}}\n{{recipient_title}}\n{{signature1}}", salutation: "Dr.").hasPrefix("Jane Doe\nAmbassador\n"), "a title on its own line stays")
+    }
+
     func testBodyHasNoEmptyLines() {
         let v = InvitationLetter.values(context(body: "One.\n\nTwo. \n \n\nThree."))
         let r = InvitationLetter.fillRequests(values: v, documentText: "{{body}} {{signature1}}")

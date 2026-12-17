@@ -122,8 +122,14 @@ extension AppState {
 
     func loadLetters(force: Bool = false) {
         guard salesforceConnected, !tour.campaignId.isEmpty else { return }
-        if !force && letters.loadedFor == tour.campaignId { return }
+        if !force && letters.loadedFor == tour.campaignId {
+            // back on this screen: show what was changed meanwhile
+            Task { try? await refreshLetterContacts(unlessWithin: 5) }
+            return
+        }
         let cid = tour.campaignId
+        letterReads += 1
+        let read = letterReads
         run("Loading invitation letters…") {
             if force || self.hostVisits.isEmpty { self.hostVisits = try await self.salesforce.hostVisits(programId: cid) }
             let ids = self.hostVisits.map(\.id)
@@ -144,6 +150,7 @@ extension AppState {
             for id in InvitationLetter.changedOfficials(old: self.letters.addressees, new: l.addressees) { l.aiChecks[id] = nil }
             self.letters = l
             self.letters.contactsLoadedAt = Date()
+            if read != self.letterReads { try await self.refreshLetterContacts() }    // changed while this was loading
             if force { self.flash("Invitation letters and contacts reloaded") }
             // letters out for signature: ask PandaDoc whether they are signed
             if self.pandaDoc.isConfigured {
@@ -160,11 +167,14 @@ extension AppState {
         let cid = tour.campaignId
         guard salesforceConnected, !cid.isEmpty, letters.loadedFor == cid else { return }
         if seconds > 0, let t = letters.contactsLoadedAt, Date().timeIntervalSince(t) < seconds { return }
-        letters.contactsLoadedAt = Date()
+        letterReads += 1
+        let read = letterReads
         let ids = hostVisits.map(\.id)
         let people = try await salesforce.letterAddressees(opportunityIds: ids)
         let records = try await salesforce.invitationLetters(opportunityIds: ids)
-        guard letters.loadedFor == cid, tour.campaignId == cid else { return }     // another program meanwhile
+        // another program or a newer read meanwhile
+        guard letters.loadedFor == cid, tour.campaignId == cid, read == letterReads else { return }
+        letters.contactsLoadedAt = Date()
         for id in InvitationLetter.changedOfficials(old: letters.addressees, new: people) { letters.aiChecks[id] = nil }
         letters.addressees = people
         letters.records = records

@@ -189,7 +189,7 @@ final class RemoteControl {
         case "refresh":
             state.run("Reloading study tour…") {
                 await state.refreshProgram()
-                await state.refreshMetrics()
+                try await state.refreshLetterContacts()
             }
         case "loadPrograms": state.loadPrograms()
         case "reconnectSalesforce": state.reconnectSalesforce()

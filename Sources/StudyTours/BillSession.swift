@@ -222,6 +222,8 @@ final class BillSession {
 
     /// Events of a conversation the user has since replaced ("New chat") are dropped.
     private func handle(_ e: ChatEvent, chat: UUID) {
+        // also for a chat the user has left, and after an error: part of the change may have been saved
+        if case .toolFinished(_, let name, _, _, _) = e, registry.mayChangeData(tool: name) { app.billChangedData() }
         guard chat == conversation.id else { return }
         switch e {
         case .textDelta(let t): streaming += t

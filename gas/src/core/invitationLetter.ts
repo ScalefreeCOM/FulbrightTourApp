@@ -526,6 +526,19 @@ export function contactWarning(body: string, sample: string, contact: string, si
 
 export type DocsRequest = Record<string, unknown>;
 
+/** Placeholders next to each other that together name the person, longest first (without the outer braces). */
+const PERSON_PLACEHOLDERS = [
+  'recipient_salutation}} {{recipient_title}} {{recipient_name',
+  'recipient_title}} {{recipient_salutation}} {{recipient_name',
+  'recipient_salutation}} {{recipient_name', 'recipient_title}} {{recipient_name',
+];
+
+/** "Dr. Jane Doe"; just the name if the contact has no form of address. */
+function personLine(salutation: string, name: string): string {
+  const s = salutation.trim(), n = name.trim();
+  return s === '' || n.startsWith(`${s} `) ? n : `${s} ${n}`;
+}
+
 /** Google Docs batchUpdate requests: optional signature block, then {{body}} first (it may contain placeholders itself), then every other placeholder. */
 export function fillRequests(vals: Record<string, string>, documentText: string): DocsRequest[] {
   const r: DocsRequest[] = [];
@@ -533,6 +546,9 @@ export function fillRequests(vals: Record<string, string>, documentText: string)
     r.push({ insertText: { endOfSegmentLocation: {}, text: signatureBlock() } });
   }
   const replace = (key: string, value: string): DocsRequest => ({ replaceAllText: { containsText: { text: `{{${key}}}`, matchCase: true }, replaceText: value } });
+  // the person in the address is form of address and name ("Dr. Jane Doe"), never with the job title in between
+  const person = personLine(vals.recipient_salutation ?? '', vals.recipient_name ?? '');
+  for (const k of PERSON_PLACEHOLDERS) if (documentText.includes(`{{${k}}}`)) r.push(replace(k, person));
   if (vals.body !== undefined) {
     // no empty lines between paragraphs: the template's paragraph spacing separates them
     r.push(replace('body', vals.body.replace(/\r\n/g, '\n').replace(/[ \t]*\n\s*/g, '\n')));

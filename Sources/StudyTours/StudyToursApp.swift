@@ -265,8 +265,8 @@ struct ProgramSelector: View {
                         ForEach(state.programsInOrg, id: \.id) { Text($0.name).tag($0.id) }
                     }
                     .labelsHidden()
-                    Button { state.loadPrograms() } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.plain).help("Reload programs")
+                    Button { state.reloadSalesforce() } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.plain).help("Reload from the database: programs, host visits and contacts")
                     if !state.tour.campaignId.isEmpty, let u = state.salesforce.recordURL(state.tour.campaignId) {
                         Link(destination: u) { Image(systemName: "arrow.up.right.square") }.help("Open program in the database")
                     }
