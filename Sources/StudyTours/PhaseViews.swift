@@ -238,6 +238,7 @@ struct HostsTools: View {
                             }
                         }
                     }
+                    .textSelection(.enabled)
                     Spacer()
                     Text(v.statusLabel).font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 2)
                         .background((v.isConfirmed ? Theme.okFill : v.isDeclined ? Theme.usRed : Theme.fbMid).opacity(0.75), in: Capsule())

@@ -196,8 +196,7 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
 1. **Check the addressee.** The app proposes the contact linked to the visit with the contact role "Official" (the primary one first) and
    flags what needs a second look: a title like *former*, *ehemalig*, *a. D.*, *retired* or *acting*, a contact not
    updated for a year, a contact of another organization, a missing title or greeting, several officials. *Ask Gemini/Claude*
-   searches the web for whether the person still holds the office and lists its sources, and a link opens a web
-   search of your own. Nothing is created until a team member confirms *I checked: currently in office*; the person and the
+   searches the web for whether the person still holds the office and lists its sources. Nothing is created until a team member confirms *I checked: currently in office*; the person and the
    date are saved on the visit.
    The app also checks the **greeting** (missing, first name only, too casual, or naming someone else) and the program's
    **city** (missing, or different from the program's name). *Suggest* proposes a formal greeting for the office, never

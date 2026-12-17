@@ -190,7 +190,6 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     if (a) {
       box.appendChild(h('div', null, h('strong', null, [a.salutation, a.name].filter(Boolean).join(' ')), ' · ', a.title || 'No title'));
       box.appendChild(h('div', { class: 'small muted' }, [a.accountName, a.email, a.lastModified ? `Contact last updated ${when(a.lastModified)}` : ''].filter(Boolean).join(' · ')));
-      box.appendChild(h('a', { class: 'small', target: '_blank', rel: 'noopener', href: `https://www.google.com/search?q=${encodeURIComponent(`${a.name} ${a.title} ${item.organization}`)}` }, 'Search the web for the office holder'));
       const g = greetingRow(item, () => picked);
       showGreeting = g.refresh;
       box.appendChild(g.row);

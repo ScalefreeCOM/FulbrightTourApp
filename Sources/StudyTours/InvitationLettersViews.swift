@@ -127,12 +127,8 @@ struct InvitationLetterRow: View {
                     Text("Contact last updated \(m.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
-            HStack(spacing: 8) {
-                if let u = state.salesforce.recordURL(a.id) { Link("Open contact", destination: u).font(.caption) }
-                if let u = URL(string: "https://www.google.com/search?q=" + "\(a.title) \(visit.organization)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!) {
-                    Link("Search the web for the office holder", destination: u).font(.caption)
-                }
-            }
+            .textSelection(.enabled)
+            if let u = state.salesforce.recordURL(a.id) { Link("Open contact", destination: u).font(.caption) }
             GreetingEditor(visit: visit, addressee: a)
         }
         ForEach(concerns, id: \.self) { c in
@@ -144,6 +140,7 @@ struct InvitationLetterRow: View {
             Label("\(state.ai.name): \(check.status) — \(check.explanation)\((check.currentHolder ?? "").isEmpty ? "" : " Current holder: \(check.currentHolder!).")",
                   systemImage: check.isCurrent ? "checkmark.seal" : "questionmark.diamond")
                 .font(.caption).foregroundStyle(check.isCurrent ? Theme.textSecondary : Theme.warnOnDark)
+                .textSelection(.enabled)        // e.g. the name of the current holder
                 .fixedSize(horizontal: false, vertical: true)
             if check.sources.isEmpty {
                 Text("No web sources — this is only the AI's own knowledge and may be outdated. Check the person yourself.")
