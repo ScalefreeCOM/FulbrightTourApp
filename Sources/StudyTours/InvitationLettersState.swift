@@ -243,6 +243,23 @@ extension AppState {
         InvitationLetter.cityProblem(city: tour.city, programName: tour.campaignName.isEmpty ? tour.name : tour.campaignName)
     }
 
+    var letterDateProblem: InvitationLetter.DateProblem? {
+        InvitationLetter.dateProblem(start: tour.startDate, end: tour.endDate, visits: hostVisits.filter { !$0.isDeclined }.compactMap(\.visitStart))
+    }
+
+    /// Saves the program's dates (they are named in the letters).
+    func saveProgramDates(start: Date, end: Date) {
+        let cid = tour.campaignId
+        run("Saving the program's dates…") {
+            guard end >= start else { throw AppError("The program cannot end before it starts.") }
+            let t = self.tour
+            guard !cid.isEmpty, t.campaignId == cid else { return }
+            try await self.salesforce.saveProgramBasics(cid, name: t.name, start: start, end: end, city: t.city)
+            await self.refreshProgram()
+            self.flash("Dates saved on the program")
+        }
+    }
+
     /// Saves the program's city (it is named in the letters).
     func saveProgramCity(_ city: String) {
         let cid = tour.campaignId, c = city.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -280,6 +297,7 @@ extension AppState {
             throw AppError("Confirm the addressee first — it must be the person currently in office.")
         }
         if let p = letterCityProblem, p.isBlocking { throw AppError(p.message) }
+        if let p = letterDateProblem, p.isBlocking { throw AppError(p.message) }
         guard !addressee.greeting.trimmingCharacters(in: .whitespaces).isEmpty else {
             throw AppError("\(addressee.name) has no greeting — enter or suggest one on the card and save it on the contact.")
         }

@@ -239,6 +239,9 @@ struct InvitationLetterRow: View {
             Text("Confirm the addressee first.").font(.caption).foregroundStyle(Theme.textSecondary)
         }
         if rec.status == .none || rec.status == .draft {
+            if state.letterDateProblem?.isBlocking == true {
+                Text("Correct the program's dates first (top of this card).").font(.caption).foregroundStyle(Theme.warnOnDark)
+            }
             if state.letterCityProblem?.isBlocking == true {
                 Text("Set the program's city first (top of this card).").font(.caption).foregroundStyle(Theme.warnOnDark)
             }
@@ -285,7 +288,7 @@ struct InvitationLetterRow: View {
     }
 
     private var canCreate: Bool {
-        state.letterCityProblem?.isBlocking != true
+        state.letterCityProblem?.isBlocking != true && state.letterDateProblem?.isBlocking != true
             && !(state.letters.addressee(for: visit.id)?.greeting.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
             && state.letters.addresseeConfirmed(visit.id) && !state.letterTemplateId.isEmpty && state.googleConnected
             && !state.tour.driveFolderId.isEmpty && state.letterSigners.count == 2 && state.letters.missingFields.isEmpty
@@ -320,6 +323,37 @@ struct GreetingEditor: View {
             Text([why, "Not saved yet — the letter uses the greeting on the contact."].filter { !$0.isEmpty }.joined(separator: " "))
                 .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Shown when the program's dates cannot be right; proposes the days of the host visits.
+struct ProgramDatesCheck: View {
+    @Environment(AppState.self) private var state
+    @State private var start = Date()
+    @State private var end = Date()
+
+    var body: some View {
+        if let p = state.letterDateProblem {
+            Label(p.message, systemImage: p.isBlocking ? "xmark.octagon" : "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(p.isBlocking ? Theme.alertOnDark : Theme.warnOnDark)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Dates of this program").font(.subheadline.bold())
+                DatePicker("Start", selection: $start, displayedComponents: .date).fixedSize()
+                DatePicker("End", selection: $end, displayedComponents: .date).fixedSize()
+                Button("Save") { state.saveProgramDates(start: start, end: end) }
+                    .disabled(end < start)
+                    .help("Saves the start and end date on the program in the database")
+            }
+            .onAppear { propose(p) }
+            .onChange(of: p) { _, new in propose(new) }
+            Divider()
+        }
+    }
+
+    private func propose(_ p: InvitationLetter.DateProblem) {
+        start = p.suggestion?.start ?? state.tour.startDate
+        end = p.suggestion?.end ?? state.tour.endDate
     }
 }
 
@@ -358,6 +392,7 @@ struct ProgramSignersView: View {
 
     var body: some View {
         let signers = state.letterSigners
+        ProgramDatesCheck()
         ProgramCityCheck()
         HStack {
             Text("Topic of this program").font(.subheadline.bold())

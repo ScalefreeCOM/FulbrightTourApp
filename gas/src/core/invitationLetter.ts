@@ -264,6 +264,26 @@ export function cityProblem(city: string, programName: string): CityProblem | nu
   return { message: `The city does not match the program's name (“${suggestion}”): check that it is right.`, suggestion, blocking: false };
 }
 
+export interface DateProblem { message: string; blocking: boolean }
+
+/**
+ * Checks the program's dates ('YYYY-MM-DD'), which the letters name (null = fine): they must lie in the future and
+ * fit the visits. `visits` and `today` are days in the same form.
+ */
+export function dateProblem(start: string, end: string, visits: string[], today: string): DateProblem | null {
+  if (start === '' || end === '') return { message: 'The program has no start or end date: the letters name them, so set them in the Setup phase first.', blocking: true };
+  const days = visits.filter((d) => d > today).sort();
+  const hint = days.length > 0 ? ` The host visits are planned for ${dateRange(days[0], days[days.length - 1])}.` : '';
+  const fix = ' Correct them in the Setup phase first.';
+  if (end < start) return { message: `The program ends before it starts.${fix}${hint}`, blocking: true };
+  const dates = `The program's dates are ${dateRange(start, end)}`;
+  if (start <= today) return { message: `${dates}, which is not in the future.${fix}${hint}`, blocking: true };
+  const outside = days.filter((d) => d < start || d > end);
+  if (outside.length === 0) return null;
+  if (outside.length === days.length) return { message: `${dates}, but no host visit is in that time.${fix}${hint}`, blocking: true };
+  return { message: `${dates}, but some host visits are outside that time: check that they are right.${hint}`, blocking: false };
+}
+
 /** The addressee proposed for a visit: the one saved on the Opportunity, else the primary VIP, else the first. */
 export function proposedAddressee(vips: Addressee[], saved?: string | null): Addressee | undefined {
   if (saved) {

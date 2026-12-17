@@ -2,10 +2,10 @@ import { AppError } from '../platform';
 import { googleId, letterSampleText } from '../core/config';
 import type { HostVisit, ProgramRecord } from '../core/types';
 import {
-  GREETING_LIMIT, bodyPrompt, checkQuestion, cityProblem, concerns, contactWarning, formalGreeting, greetingPrompt, parseGreeting, reviewMessage, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
-  statusLabel, statusSalesforceValue, statusStepIndex, values, DEFAULT_LETTER_FOLDER,
+  GREETING_LIMIT, bodyPrompt, checkQuestion, cityProblem, concerns, contactWarning, dateProblem, formalGreeting, greetingPrompt, parseGreeting, reviewMessage, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
+  statusLabel, statusSalesforceValue, statusStepIndex, values, zonedParts, DEFAULT_LETTER_FOLDER,
 } from '../core/invitationLetter';
-import type { Addressee, CityProblem, Concern, LetterRecord, LetterStatus, Signer } from '../core/invitationLetter';
+import type { Addressee, CityProblem, Concern, DateProblem, LetterRecord, LetterStatus, Signer } from '../core/invitationLetter';
 import { Drive } from '../services/drive';
 import {
   addComment, approval, canRequestApproval, cancelApproval, createLetterDocument, documentText, openComments, requestApproval, shareForReview,
@@ -24,6 +24,12 @@ import { need } from './registry';
 import type { Ctx, HandlerMap } from './registry';
 
 /** Phase 1 (host outreach) and the invitation letters. Letters end as Google Docs; signing stays in the desktop app. */
+
+/** The check of the program's dates against today and the planned visits, in the tour's time zone. */
+function programDateProblem(program: ProgramRecord, visits: HostVisit[], now: Date): DateProblem | null {
+  const day = (d: Date): string => { const p = zonedParts(d); return [p.y, String(p.m).padStart(2, '0'), String(p.d).padStart(2, '0')].join('-'); };
+  return dateProblem(program.start ?? '', program.end ?? '', visits.flatMap((v) => (v.visitStart ? [day(new Date(v.visitStart))] : [])), day(now));
+}
 
 const same15 = (a: string, b: string): boolean => a.slice(0, 15) === b.slice(0, 15);
 
@@ -59,6 +65,7 @@ export interface LetterOverview {
   programId: string;
   /** The program's city is missing or does not match its name. */
   cityProblem: CityProblem | null;
+  dateProblem: DateProblem | null;
   topic: string;
   /** Background on the topic for the AI. */
   topicDetails: string;
@@ -155,7 +162,7 @@ export const hostApi: HandlerMap = {
     const { signers, saved } = resolveSigners(ctx, program, letterSigners(ctx.sf));
     const now = ctx.platform.now();
     return {
-      programId, cityProblem: cityProblem(program.city, program.name), topic: program.topic, topicDetails: program.topicDetails ?? '', topicDetailsAvailable: program.topicDetails !== undefined, signers, signersSaved: saved,
+      programId, cityProblem: cityProblem(program.city, program.name), dateProblem: programDateProblem(program, visits, now), topic: program.topic, topicDetails: program.topicDetails ?? '', topicDetailsAvailable: program.topicDetails !== undefined, signers, signersSaved: saved,
       missingFields: missingLetterFields(ctx.sf),
       templateConfigured: ctx.config.invitationLetterTemplateId !== '',
       folderConfigured: !!program.driveFolder,
@@ -285,6 +292,8 @@ export const hostApi: HandlerMap = {
     if (tourFolderId === '') throw new AppError('Create the tour folder in Drive first (Setup phase).');
     const cp = cityProblem(program.city, program.name);
     if (cp?.blocking) throw new AppError(cp.message);
+    const dp = programDateProblem(program, hostVisits(sf, programId, { extras: false }).filter((v) => !isDeclined(sf, v)), ctx.platform.now());
+    if (dp?.blocking) throw new AppError(dp.message);
     if (addressee.greeting.trim() === '') throw new AppError(`${addressee.name} has no greeting: enter or suggest one on the card and save it on the contact.`);
     if (program.topic.trim() === '') throw new AppError("Enter the program's topic first: every letter is written around it.");
     const { signers, saved } = resolveSigners(ctx, program, letterSigners(sf));

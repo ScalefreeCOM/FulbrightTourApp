@@ -206,6 +206,8 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    app proposes the ones chosen in Settings, else `invitationLetterSigners` from the config file. Their **role** and
    **sponsoring organization** come from two fields on the user record (`Signature_Role__c`, `Sponsoring_Organization__c`);
    they can be changed on the card or saved on the user record.
+   The program's **dates** are checked too: no letter is created while they are in the past or no host visit falls into
+   them; the card proposes the days of the host visits and saves them on the program.
 3. **Topic.** Each program has a guiding topic (`Study_Tour_Topic__c` on the program, e.g. *European Sovereignty*),
    entered at the top of the card. Letters are only created once it is set: the AI builds every letter around it and
    connects the host, the group and the topic.

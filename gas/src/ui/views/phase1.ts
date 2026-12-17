@@ -17,7 +17,7 @@ interface LetterItem {
 }
 interface Signer { id: string; name: string; email: string; role: string; organization: string }
 interface Overview {
-  programId: string; cityProblem: { message: string; suggestion: string; blocking: boolean } | null; topic: string; topicDetails: string; topicDetailsAvailable: boolean; signers: Signer[]; signersSaved: boolean; missingFields: string[];
+  programId: string; cityProblem: { message: string; suggestion: string; blocking: boolean } | null; dateProblem: { message: string; blocking: boolean } | null; topic: string; topicDetails: string; topicDetailsAvailable: boolean; signers: Signer[]; signersSaved: boolean; missingFields: string[];
   templateConfigured: boolean; folderConfigured: boolean; folderName: string; sampleTextSet: boolean;
   aiConfigured: boolean; aiName: string; items: LetterItem[];
 }
@@ -99,6 +99,7 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     if (!o.templateConfigured) body.appendChild(notice('No letter template is set up (an administrator chooses the Google Doc under Settings).', 'warn'));
     if (!o.folderConfigured) body.appendChild(notice('The program has no Drive folder yet (Setup phase).', 'warn'));
     if (!o.sampleTextSet) body.appendChild(notice('No sample text is set up: the letters get no body text.', 'warn'));
+    if (o.dateProblem) body.appendChild(h('p', { class: `small ${o.dateProblem.blocking ? 'err' : 'warn'}` }, o.dateProblem.message));
     if (o.cityProblem) body.appendChild(cityBox(o.cityProblem));
     body.appendChild(topicBox(o));
     body.appendChild(signerBox(o, users));
@@ -226,7 +227,7 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     };
     const create = (label: string, recreate: boolean, primary: boolean): HTMLButtonElement => {
       const b = h('button', { class: primary ? 'primary' : '' }, label) as HTMLButtonElement;
-      b.disabled = !item.confirmed || !!o.cityProblem?.blocking || !a?.greeting;
+      b.disabled = !item.confirmed || !!o.cityProblem?.blocking || !!o.dateProblem?.blocking || !a?.greeting;
       b.addEventListener('click', () => {
         const g = item.concerns.find((c) => c.kind === 'greeting');
         if (g && !confirm(`${g.message} Create the letter anyway?`)) return;

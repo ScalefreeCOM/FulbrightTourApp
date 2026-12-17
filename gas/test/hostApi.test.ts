@@ -207,6 +207,15 @@ describe('greeting and city', () => {
     expect(() => call('saveGreeting', ctx, { visitId: VISIT, contactId: '003000000000999AAA', greeting: 'x' })).toThrow(/not a VIP/);
   });
 
+  it('creates no letter while the program dates are in the past', () => {
+    const { ctx, state } = setup();
+    expect(call('letterOverview', ctx, { programId: PROGRAM }).dateProblem).toBeNull();
+    call('confirmAddressee', ctx, { visitId: VISIT });
+    state.campaign.StartDate = '2027-01-14'; state.campaign.EndDate = '2027-01-14';
+    expect(call('letterOverview', ctx, { programId: PROGRAM }).dateProblem).toMatchObject({ blocking: true });
+    expect(() => call('createLetter', ctx, { visitId: VISIT })).toThrow(/14 January 2027, which is not in the future.*12 May 2027/);
+  });
+
   it('creates no letter without a city or greeting', () => {
     const a = setup({ city: '' });
     expect(call('letterOverview', a.ctx, { programId: PROGRAM }).cityProblem).toMatchObject({ suggestion: 'Berlin', blocking: true });

@@ -224,6 +224,23 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertNotNil(try JSONSerialization.data(withJSONObject: ["requests": r]))
     }
 
+    func testDateProblem() {
+        let now = date("2026-12-17T10:00:00Z"), visits = [date("2027-04-07T08:00:00Z"), date("2027-04-04T08:00:00Z")]
+        func check(_ a: String, _ b: String, _ v: [Date]) -> InvitationLetter.DateProblem? {
+            InvitationLetter.dateProblem(start: date("\(a)T10:00:00Z"), end: date("\(b)T10:00:00Z"), visits: v, now: now)
+        }
+        XCTAssertNil(check("2027-04-04", "2027-04-07", visits))
+        XCTAssertNil(check("2027-04-04", "2027-04-07", []), "no visit times yet")
+        let past = check("2026-12-14", "2026-12-14", visits)
+        XCTAssertEqual(past?.isBlocking, true)
+        XCTAssertTrue(past!.message.contains("14 December 2026") && past!.message.contains("4–7 April 2027"), past!.message)
+        XCTAssertEqual(past?.suggestion.map { InvitationLetter.dateRange($0.start, $0.end) }, "4–7 April 2027")
+        XCTAssertEqual(check("2026-12-17", "2026-12-17", [])?.isBlocking, true, "the placeholder: today")
+        XCTAssertEqual(check("2027-04-07", "2027-04-04", [])?.isBlocking, true)
+        XCTAssertEqual(check("2027-09-10", "2027-09-14", visits)?.isBlocking, true)
+        XCTAssertEqual(check("2027-04-05", "2027-04-07", visits)?.isBlocking, false, "one visit the day before is possible")
+    }
+
     func testAddressNamesThePersonWithoutJobTitle() {
         /// The template text after the requests ran in order, as Google Docs does it.
         func filled(_ template: String, salutation: String) -> String {

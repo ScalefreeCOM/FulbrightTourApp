@@ -300,6 +300,31 @@ public enum InvitationLetter {
         return .differs(fromName: fromName)
     }
 
+    public struct DateProblem: Hashable, Sendable {
+        public var message: String
+        /// No letter until it is solved; otherwise it only needs a look.
+        public var isBlocking: Bool
+        /// First and last day with a visit, as a proposal for the program's dates.
+        public var suggestion: Suggestion?
+        public struct Suggestion: Hashable, Sendable { public var start: Date; public var end: Date }
+    }
+
+    /// Checks the program's dates, which the letters name (nil = fine): they must lie in the future and fit the visits.
+    public static func dateProblem(start: Date, end: Date, visits: [Date], now: Date = Date()) -> DateProblem? {
+        let cal = Calendar.current
+        let s = cal.startOfDay(for: start), e = cal.startOfDay(for: end), today = cal.startOfDay(for: now)
+        let days = visits.map { cal.startOfDay(for: $0) }.filter { $0 > today }.sorted()
+        let proposal = days.first.map { DateProblem.Suggestion(start: $0, end: days.last!) }
+        let is_ = "The program's dates are \(dateRange(start, end))"
+        let hint = proposal.map { " The host visits are planned for \(dateRange($0.start, $0.end))." } ?? ""
+        if e < s { return .init(message: "The program ends before it starts. Correct its dates before creating letters.\(hint)", isBlocking: true, suggestion: proposal) }
+        if s <= today { return .init(message: "\(is_), which is not in the future. The letters name them, so correct them first.\(hint)", isBlocking: true, suggestion: proposal) }
+        let outside = days.filter { $0 < s || $0 > e }
+        if outside.isEmpty { return nil }
+        if outside.count == days.count { return .init(message: "\(is_), but no host visit is in that time. Correct the dates first.\(hint)", isBlocking: true, suggestion: proposal) }
+        return .init(message: "\(is_), but some host visits are outside that time. Check that they are right.\(hint)", isBlocking: false, suggestion: proposal)
+    }
+
     /// The addressee proposed for a visit: the one saved on the Opportunity, else the primary official, else the first.
     public static func proposedAddressee(_ officials: [Addressee], saved: String?) -> Addressee? {
         if let saved, let a = officials.first(where: { $0.id.prefix(15) == saved.prefix(15) }) { return a }
