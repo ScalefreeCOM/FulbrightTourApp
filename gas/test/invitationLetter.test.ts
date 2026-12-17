@@ -124,6 +124,14 @@ describe('placeholders and Docs requests', () => {
     expect(dateRange('2027-12-30', '2028-01-02')).toBe('30 December 2027 – 2 January 2028');
   });
 
+  it('names the person in the address without the job title', () => {
+    const line = 'Attn: {{recipient_salutation}} {{recipient_title}} {{recipient_name}} {{signature1}}';
+    const filled = (salutation: string): string => fillRequests({ ...values(context()), recipient_salutation: salutation }, line)
+      .reduce((t, r) => { const a = r.replaceAllText as any; return a ? t.split(a.containsText.text).join(a.replaceText) : t; }, line);
+    expect(filled('Dr.').startsWith('Attn: Dr. Jane Doe [')).toBe(true);
+    expect(filled('').startsWith('Attn: Jane Doe [')).toBe(true);
+  });
+
   it('replaces the body first and adds a signature block when the template has none', () => {
     const v = values(context());
     const r = fillRequests(v, 'Hello {{recipient_name}}\n{{body}}\n');

@@ -370,6 +370,10 @@ final class AppState {
         }
     }
 
+    /// Counts Bill's changes and the reads of the letters' officials (an older answer never replaces a newer one).
+    @ObservationIgnored private var billChanges = 0
+    @ObservationIgnored var letterReads = 0
+
     func flash(_ s: String) {
         toast = s
         Task { try? await Task.sleep(for: .seconds(4)); if toast == s { toast = nil } }
@@ -517,6 +521,30 @@ final class AppState {
 
     // MARK: Setup
 
+    /// The refresh arrow of the database: programs, the selected program, its host visits and the letters' officials.
+    func reloadSalesforce() {
+        run("Reloading from Salesforce…") {
+            do { self.programsInOrg = try await self.salesforce.campaigns(); self.salesforceProblem = nil }
+            catch { self.salesforceProblem = error.localizedDescription; throw error }
+            self.applyPendingProgram()
+            await self.refreshProgram()
+            try await self.refreshLetterContacts()
+        }
+    }
+
+    /// Bill saved something: show it. Several changes in a row lead to one reload.
+    func billChangedData() {
+        billChanges += 1
+        let change = billChanges
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard change == billChanges else { return }
+            await refreshProgram()
+            do { try await refreshLetterContacts() }
+            catch { flash("Bill's change could not be shown yet. Use the refresh arrow next to the program.") }
+        }
+    }
+
     func loadPrograms() {
         run("Loading programs…") {
             do { self.programsInOrg = try await self.salesforce.campaigns(); self.salesforceProblem = nil }
@@ -560,6 +588,7 @@ final class AppState {
                 self.salesforceProblem = nil
                 self.lastError = nil
                 await self.refreshProgram()
+                try await self.refreshLetterContacts()
                 self.flash("Salesforce reconnected")
             } catch {
                 self.salesforceProblem = error.localizedDescription

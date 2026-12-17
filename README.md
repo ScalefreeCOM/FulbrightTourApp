@@ -214,6 +214,7 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
 4. **Create the letter.** The template (a Google Doc, chosen in Settings → Templates) is copied into the tour folder's
    sub-folder **Invitation letters** (name configurable) and filled in: `{{date}}`, `{{recipient_name}}`,
    `{{recipient_title}}`, `{{greeting}}`, `{{organization}}`, `{{address}}` (the organization's billing address),
+   (`{{recipient_salutation}} {{recipient_title}} {{recipient_name}}` in one line gives only *Dr. Jane Doe*, without the job title),
    `{{visit_date}}`, `{{visit_time}}`, `{{tour}}`, `{{city}}`, `{{topic}}`, `{{dates}}`, `{{signer1_name}}`, `{{signer1_role}}`,
    `{{signer1_organization}}` (and the same for signer 2). The **sample text** (from Settings, else
    `invitationLetterSampleText` in the config file) goes where the template has `{{body}}`; the AI adapts it to the
