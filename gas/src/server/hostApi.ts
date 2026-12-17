@@ -2,12 +2,19 @@ import { AppError } from '../platform';
 import { googleId, letterSampleText } from '../core/config';
 import type { HostVisit, ProgramRecord } from '../core/types';
 import {
-  GREETING_LIMIT, bodyPrompt, checkPrompt, cityProblem, concerns, contactWarning, formalGreeting, greetingPrompt, parseGreeting, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
+  GREETING_LIMIT, bodyPrompt, checkQuestion, cityProblem, concerns, contactWarning, formalGreeting, greetingPrompt, parseGreeting, reviewMessage, defaultSigners, documentName, parseBody, parseCheck, proposedAddressee,
   statusLabel, statusSalesforceValue, statusStepIndex, values, DEFAULT_LETTER_FOLDER,
 } from '../core/invitationLetter';
 import type { Addressee, CityProblem, Concern, LetterRecord, LetterStatus, Signer } from '../core/invitationLetter';
 import { Drive } from '../services/drive';
-import { createLetterDocument, documentText, openComments } from '../services/docsLetters';
+import {
+  addComment, approval, canRequestApproval, cancelApproval, createLetterDocument, documentText, openComments, requestApproval, shareForReview,
+} from '../services/docsLetters';
+import { searchWeb } from '../services/bill/web';
+import {
+  parseResearch, quoteComment, researchQuestion, researchText, unconfirmedQuotes, usedQuotes, verifyQuotes,
+} from '../core/letterResearch';
+import type { Research } from '../core/letterResearch';
 import { loadProgram } from '../services/salesforceProgram';
 import {
   accountPostalAddress, hostVisits, invitationLetters, isDeclined, letterAddressees, letterSigners, setStage, missingLetterFields,
@@ -169,20 +176,21 @@ export const hostApi: HandlerMap = {
 
   // MARK: 1 Addressee check
 
-  /** Asks the AI whether the addressee still holds the office. From the AI's knowledge only: may be outdated. */
+  /** Searches the web through the AI: does the addressee still hold the office? */
   checkAddressee: (ctx, args) => {
     const { visit } = loadVisit(ctx, sfId(args, 'visitId'));
     const record = invitationLetters(ctx.sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
     const a = chosenAddressee(letterAddressees(ctx.sf, [visit.id])[visit.id] ?? [], record, typeof args.contactId === 'string' ? args.contactId : undefined);
     if (!a) throw new AppError('No VIP contact is linked to this visit.');
     if (!ctx.ai.isConfigured) throw new AppError('No AI key of yours is set up (Settings → My API keys).');
-    const p = checkPrompt(a, visit.organization, ctx.platform.now());
-    const check = parseCheck(ctx.ai.generate({ system: p.system, prompt: p.prompt, json: true }));
+    const today = ctx.platform.now().toISOString().slice(0, 10);
+    const check = parseCheck(searchWeb(ctx.platform, ctx.config, checkQuestion(a, visit.organization), today));
     if (!check) throw new AppError(`${ctx.ai.name} gave no usable answer. Check the person yourself.`);
     return {
       contactId: a.id, provider: ctx.ai.name,
-      status: check.status, isCurrent: check.isCurrent, explanation: check.explanation, currentHolder: check.currentHolder ?? '',
-      note: `${ctx.ai.name} answers from its own knowledge, which may be outdated. Check the person yourself before you confirm.`,
+      status: check.status, isCurrent: check.isCurrent, explanation: check.explanation, currentHolder: check.currentHolder ?? '', sources: check.sources.slice(0, 5),
+      note: check.sources.length > 0 ? 'From a web search. Open the sources before you confirm.'
+        : `No web sources: this is only ${ctx.ai.name}'s own knowledge and may be outdated. Check the person yourself before you confirm.`,
     };
   },
 
@@ -295,15 +303,27 @@ export const hostApi: HandlerMap = {
       contact: ctx.config.invitationLetterContact.trim(),
     };
     let warning = '';
+    let research: Research | null = null;
+    const notes = typeof args.notes === 'string' ? args.notes : '';
     if (sample !== '' && ctx.ai.isConfigured) {
+      let researchProblem = '';
       try {
-        const notes = typeof args.notes === 'string' ? args.notes : '';
-        const p = bodyPrompt(sample, values(context), notes, program.topicDetails ?? '');
+        const today = ctx.platform.now().toISOString().slice(0, 10);
+        const found = parseResearch(searchWeb(ctx.platform, ctx.config, researchQuestion(addressee, visit.organization, context.topic, program.topicDetails ?? '', sample), today));
+        if (found) {
+          research = verifyQuotes(found, (url) => {
+            try { const r = ctx.platform.http({ url }); return r.status === 200 ? r.body : null; } catch { return null; }
+          });
+        } else researchProblem = 'The web research found nothing usable.';
+      } catch (err) { researchProblem = `Without web research: ${(err as Error).message}`; }
+      try {
+        const p = bodyPrompt(sample, values(context), notes, program.topicDetails ?? '', researchText(research));
         const body = parseBody(ctx.ai.generate({ system: p.system, prompt: p.prompt, json: true }));
         if (body) context.body = body; else warning = `${ctx.ai.name} gave no usable text: the sample text is used; adjust it in Google Docs.`;
       } catch {
         warning = `${ctx.ai.name} could not adapt the text: the sample text is used; adjust it in Google Docs.`;
       }
+      if (researchProblem) warning = `${warning} ${researchProblem}`.trim();
     } else if (sample !== '') {
       warning = 'No AI key is set up: the sample text is used as it is; adjust it in Google Docs.';
     }
@@ -311,13 +331,19 @@ export const hostApi: HandlerMap = {
       const w = contactWarning(context.body, sample, context.contact, signers);
       if (w !== '') warning = warning === '' ? w : `${warning} ${w}`;
     }
-    const name = documentName(program.name, visit.organization === '' ? visit.name : visit.organization);
+    if (sample !== '' && unconfirmedQuotes(context.body, research, [sample, context.topic, program.topicDetails ?? '', notes]).length > 0) {
+      warning = `The text has a quote without a confirmed source: remove or check it. ${warning}`.trim();
+    }
+    const name = documentName(addressee, visit.organization === '' ? visit.name : visit.organization);
     const created = createLetterDocument(ctx.platform, {
       templateId, templateText, tourFolderId, folderName: DEFAULT_LETTER_FOLDER, name, values: values(context),
     });
+    for (const q of research ? usedQuotes(context.body, research) : []) {
+      try { addComment(ctx.platform, created.id, quoteComment(q)); } catch { warning = `${warning} The source of the quote could not be added as a comment.`.trim(); }
+    }
     updateLetter(sf, visit.id, { letterStatus: statusSalesforceValue('draft'), letterDocument: Drive.docUrl(created.id), letterSigningId: null });
     ctx.platform.log('host: invitation letter created');
-    return { created: true, documentUrl: Drive.docUrl(created.id), unfilled: created.unfilled, warning, item: itemFor(ctx, visit) };
+    return { created: true, documentUrl: Drive.docUrl(created.id), unfilled: created.unfilled, warning, research, item: itemFor(ctx, visit) };
   },
 
   // MARK: 4 Review and accept
@@ -334,7 +360,42 @@ export const hostApi: HandlerMap = {
     updateLetter(ctx.sf, visit.id, target === 'draft'
       ? { letterStatus: statusSalesforceValue('draft'), letterSigningId: null }
       : { letterStatus: statusSalesforceValue(target) });
+    if (target === 'draft') {
+      try { cancelApproval(ctx.platform, googleId(record.documentUrl)); } catch { /* the letter is a draft again either way */ }
+    }
     return itemFor(ctx, visit);
+  },
+
+  /** Shares the Doc with both signers (Google emails them the link), then the letter is "in review". */
+  requestLetterReview: (ctx, args) => {
+    const { visit, programId } = loadVisit(ctx, sfId(args, 'visitId'));
+    const record = invitationLetters(ctx.sf, [visit.id])[visit.id] ?? { status: 'none' as const, documentUrl: '', signingId: '' };
+    requireLetter(record);
+    if (record.status !== 'draft') throw new AppError('Only a draft can be sent for review.');
+    const program = loadProgram(ctx.sf, programId);
+    const { signers } = resolveSigners(ctx, program, letterSigners(ctx.sf));
+    if (signers.length !== 2 || signers.some((s) => s.email === '')) throw new AppError('Choose two signers with an email address first.');
+    const doc = googleId(record.documentUrl);
+    let canApprove = false;
+    try { canApprove = canRequestApproval(ctx.platform, doc); } catch { /* then without the approval */ }
+    const message = reviewMessage(visit.organization || visit.name, program.name, canApprove);
+    const sent: string[] = [], owners: string[] = [];
+    for (const s of signers) {
+      try {
+        (shareForReview(ctx.platform, doc, s.email, message) ? sent : owners).push(s.name);
+      } catch (err) {
+        const before = sent.length ? ` ${sent.join(' and ')} already got the email.` : '';
+        throw new AppError(`The letter could not be shared with ${s.name} (${s.email}): ${(err as Error).message}${before} The letter is still a draft.`);
+      }
+    }
+    let note = 'Google does not offer approvals for this Doc, so ask for a yes by comment.';
+    if (canApprove) {
+      try { requestApproval(ctx.platform, doc, signers.map((s) => s.email), message); note = 'Approval requested from both.'; }
+      catch (err) { note = `The approval could not be requested: ${(err as Error).message}`; }
+    }
+    updateLetter(ctx.sf, visit.id, { letterStatus: statusSalesforceValue('inReview') });
+    ctx.platform.log('host: letter shared for review');
+    return { sent, owners, note };
   },
 
   /** Open review comments of the letter's Doc (shown before accepting). */
@@ -343,7 +404,8 @@ export const hostApi: HandlerMap = {
     const record = invitationLetters(ctx.sf, [visit.id])[visit.id];
     if (!record) throw new AppError('There is no letter for this visit yet.');
     requireLetter(record);
-    return { comments: openComments(ctx.platform, googleId(record.documentUrl)) };
+    const doc = googleId(record.documentUrl);
+    return { comments: openComments(ctx.platform, doc), approval: approval(ctx.platform, doc) };
   },
 
   /** After the signed letter went out: the visit's stage becomes "letter sent". */

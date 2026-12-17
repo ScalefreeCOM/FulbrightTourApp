@@ -1,8 +1,8 @@
 import { AppError, HttpError, readableError } from '../platform';
 import type { Platform } from '../platform';
 import { Drive } from './drive';
-import { fillRequests, hideTagRequests, plainText, unfilledPlaceholders } from '../core/invitationLetter';
-import type { DocsRequest } from '../core/invitationLetter';
+import { fillRequests, hideTagRequests, latestApproval, plainText, reviewRole, unfilledPlaceholders } from '../core/invitationLetter';
+import type { Approval, DocsRequest } from '../core/invitationLetter';
 
 /**
  * Google Docs / Drive calls of the invitation-letter workflow, through REST with the signed-in user's token
@@ -60,6 +60,55 @@ export function openComments(p: Platform, id: string): string[] {
       const who = typeof c.author?.displayName === 'string' ? c.author.displayName : '';
       return (who === '' ? '' : `${who}: `) + (typeof c.content === 'string' ? c.content : '');
     });
+}
+
+/**
+ * Shares the Doc with one person through Google Drive; Google emails them the link with the message.
+ * Returns false if they own the Doc (nothing to share, no email).
+ */
+export function shareForReview(p: Platform, id: string, email: string, message: string): boolean {
+  const base = `${DRIVE_FILES}/${encodeURIComponent(id)}/permissions?supportsAllDrives=true`;
+  let existing: { email: string; role: string }[] = [];
+  try {
+    const r = call(p, 'get', `${base}&pageSize=100&fields=${encodeURIComponent('permissions(emailAddress,role)')}`);
+    existing = ((r.permissions as Json[] | undefined) ?? []).map((x) => ({ email: String(x.emailAddress ?? ''), role: String(x.role ?? '') }));
+  } catch { /* not readable for everyone (shared drives): then commenter, which never lowers inherited access there */ }
+  const role = reviewRole(existing, email);
+  if (!role) return false;
+  call(p, 'post', `${base}&sendNotificationEmail=true&emailMessage=${encodeURIComponent(message)}`, { type: 'user', role, emailAddress: email });
+  return true;
+}
+
+/** Google allows an approval on this file (depends on the Workspace edition, the admin's settings and the owner's domain). */
+export function canRequestApproval(p: Platform, id: string): boolean {
+  const r = call(p, 'get', `${DRIVE_FILES}/${encodeURIComponent(id)}?supportsAllDrives=true&fields=${encodeURIComponent('capabilities(canStartApproval)')}`);
+  return r.capabilities?.canStartApproval === true;
+}
+
+/** The running approval of the file, else the latest one; null = none was requested. */
+export function approval(p: Platform, id: string): Approval | null {
+  const fields = 'items(approvalId,status,createTime,reviewerResponses(reviewer(displayName,emailAddress),response))';
+  return latestApproval(call(p, 'get', `${DRIVE_FILES}/${encodeURIComponent(id)}/approvals?pageSize=100&fields=${encodeURIComponent(fields)}`));
+}
+
+/** Cancels the running approval, if any. */
+export function cancelApproval(p: Platform, id: string): void {
+  const a = approval(p, id);
+  if (a?.running) call(p, 'post', `${DRIVE_FILES}/${encodeURIComponent(id)}/approvals/${encodeURIComponent(a.id)}:cancel?fields=approvalId`, {});
+}
+
+/**
+ * Asks the people to approve the file; Google notifies them. An approval resets when the text changes, and the file is
+ * locked once all approved. A request still running is replaced.
+ */
+export function requestApproval(p: Platform, id: string, emails: string[], message: string): void {
+  cancelApproval(p, id);
+  call(p, 'post', `${DRIVE_FILES}/${encodeURIComponent(id)}/approvals:start?fields=approvalId`, { reviewerEmails: emails, message, fileContentChangeBehavior: 'RESET_APPROVAL' });
+}
+
+/** Adds a comment to the file as a whole. */
+export function addComment(p: Platform, id: string, content: string): void {
+  call(p, 'post', `${DRIVE_FILES}/${encodeURIComponent(id)}/comments?fields=id`, { content });
 }
 
 export interface CreatedLetter { id: string; url: string; folderId: string; unfilled: string[] }

@@ -44,6 +44,10 @@ struct InvitationLettersCard: View {
         .task(id: "\(state.tour.campaignId)|\(state.hostVisits.count)") {
             if state.salesforceConnected && !state.hostVisits.isEmpty { state.loadLetters() }
         }
+        // back from Salesforce in the browser: show what was changed there
+        .onReceive(NotificationCenter.default.publisher(for: Platform.didBecomeActive)) { _ in
+            Task { try? await state.refreshLetterContacts(unlessWithin: 5) }
+        }
     }
 
     private func setupHint(_ text: String) -> some View {
@@ -61,6 +65,7 @@ struct InvitationLetterRow: View {
     @State private var confirmSend = false
     @State private var confirmRecreate = false
     @State private var confirmGreeting = false
+    @State private var confirmReview = false
 
     var body: some View {
         let rec = state.letters.record(visit.id)
@@ -90,6 +95,9 @@ struct InvitationLetterRow: View {
         .confirmationDialog("Create a new letter? The current Doc stays in the folder but is no longer linked.", isPresented: $confirmRecreate) {
             Button("Create new letter") { state.createLetter(visit) }
         } message: { Text(greetingWarning ?? "") }
+        .confirmationDialog("Share the letter with \(state.letterSigners.map(\.name).joined(separator: " and ")) for review?", isPresented: $confirmReview) {
+            Button("Share and send email") { state.requestLetterReview(visit) }
+        } message: { Text("Google emails the Doc to \(state.letterSigners.map(\.email).joined(separator: " and ")). They can comment and suggest changes, and Google asks them to approve the letter.") }
         .confirmationDialog("Create the letter with this greeting?", isPresented: $confirmGreeting) {
             Button("Create anyway") { state.createLetter(visit) }
         } message: { Text(greetingWarning ?? "") }
@@ -119,12 +127,8 @@ struct InvitationLetterRow: View {
                     Text("Contact last updated \(m.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
-            HStack(spacing: 8) {
-                if let u = state.salesforce.recordURL(a.id) { Link("Open contact", destination: u).font(.caption) }
-                if let u = URL(string: "https://www.google.com/search?q=" + "\(a.title) \(visit.organization)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!) {
-                    Link("Search the web for the office holder", destination: u).font(.caption)
-                }
-            }
+            .textSelection(.enabled)
+            if let u = state.salesforce.recordURL(a.id) { Link("Open contact", destination: u).font(.caption) }
             GreetingEditor(visit: visit, addressee: a)
         }
         ForEach(concerns, id: \.self) { c in
@@ -136,7 +140,17 @@ struct InvitationLetterRow: View {
             Label("\(state.ai.name): \(check.status) — \(check.explanation)\((check.currentHolder ?? "").isEmpty ? "" : " Current holder: \(check.currentHolder!).")",
                   systemImage: check.isCurrent ? "checkmark.seal" : "questionmark.diamond")
                 .font(.caption).foregroundStyle(check.isCurrent ? Theme.textSecondary : Theme.warnOnDark)
+                .textSelection(.enabled)        // e.g. the name of the current holder
                 .fixedSize(horizontal: false, vertical: true)
+            if check.sources.isEmpty {
+                Text("No web sources — this is only the AI's own knowledge and may be outdated. Check the person yourself.")
+                    .font(.caption).foregroundStyle(Theme.warnOnDark).fixedSize(horizontal: false, vertical: true)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { sourceLinks(check.sources) }
+                    VStack(alignment: .leading, spacing: 2) { sourceLinks(check.sources) }
+                }
+            }
         }
         HStack {
             if confirmed, let d = state.letters.record(visit.id).addresseeCheckedAt {
@@ -146,10 +160,17 @@ struct InvitationLetterRow: View {
             Spacer()
             Button("Ask \(state.ai.name)") { state.aiCheckAddressee(visit) }
                 .disabled(a == nil || !state.ai.isConfigured)
-                .help("Asks the AI whether this person still holds the office. From the AI's knowledge — may be outdated; check yourself.")
+                .help("Searches the web for whether this person still holds the office and shows the sources. Open them before you confirm.")
             Button(confirmed ? "Confirm again" : "I checked: currently in office") { state.confirmAddressee(visit) }
                 .disabled(a == nil || concerns.contains(where: \.isBlocking) || !state.letters.missingFields.isEmpty)
                 .help("Saves the addressee and the date of the check on the host visit")
+        }
+    }
+
+    @ViewBuilder private func sourceLinks(_ links: [ToolLink]) -> some View {
+        Text("Sources:").font(.caption.bold())
+        ForEach(links.prefix(5), id: \.url) { l in
+            if let u = URL(string: l.url) { Link(l.title, destination: u).font(.caption).lineLimit(1) }
         }
     }
 
@@ -172,10 +193,12 @@ struct InvitationLetterRow: View {
                     .disabled(!canCreate)
             case .draft:
                 Button("Create again") { confirmRecreate = true }.disabled(!canCreate)
-                Button("Ask team to review") { state.requestLetterReview(visit) }.glassButton(prominent: true)
+                Button("Ask team to review…") { confirmReview = true }.glassButton(prominent: true)
+                    .disabled(!state.googleConnected || state.letterSigners.count < 2 || state.letterSigners.contains { $0.email.isEmpty })
+                    .help("Shares the Google Doc with both signers and asks them to approve it; Google emails them")
             case .inReview:
                 Button("Back to draft") { state.reopenLetter(visit) }
-                Button("Check comments") { state.loadLetterComments(visit) }
+                Button("Check review") { state.loadLetterComments(visit) }
                 Button("Accept") { state.acceptLetter(visit) }.glassButton(prominent: true)
             case .accepted:
                 Button("Back to draft") { state.reopenLetter(visit) }
@@ -194,6 +217,24 @@ struct InvitationLetterRow: View {
                 }
             }
         }
+        if rec.status == .draft || rec.status == .inReview, let r = state.letters.research[visit.id], !r.sources.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Web research for this letter (open the links to check what it uses)" + (r.quotes.isEmpty ? ": no confirmed quote found" : ": quotes confirmed on their web pages")
+                     + (r.unconfirmed > 0 ? " (\(r.unconfirmed) left out, not found word for word)" : ""))
+                    .font(.caption.bold())
+                ForEach(r.facts, id: \.self) { f in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("• \(f.text)").font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                        if let s = f.url, s.hasPrefix("https://"), let u = URL(string: s) { Link(u.host ?? "Source", destination: u).font(.caption).lineLimit(1) }
+                    }
+                }
+                ForEach(r.quotes, id: \.self) { q in
+                    Text("“\(q.text)” — \(q.speaker)").font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    if let u = URL(string: q.url ?? "") { Link(u.host ?? "Source", destination: u).font(.caption) }
+                }
+                HStack(spacing: 10) { sourceLinks(r.sources) }
+            }
+        }
         if rec.status == .none && !state.letters.addresseeConfirmed(visit.id) {
             Text("Confirm the addressee first.").font(.caption).foregroundStyle(Theme.textSecondary)
         }
@@ -209,6 +250,17 @@ struct InvitationLetterRow: View {
             Text("PandaDoc: \(s.replacingOccurrences(of: "document.", with: ""))")
                 .font(.caption).foregroundStyle(InvitationLetter.isStopped(pandaDoc: s) ? Theme.alertOnDark : Theme.textSecondary)
         }
+        if rec.status == .inReview, let a = state.letters.approvals[visit.id] {
+            Label("Approval — \(a.summary)", systemImage: a.isApproved ? "checkmark.seal.fill" : a.status == "DECLINED" ? "xmark.seal" : "hourglass")
+                .font(.caption).foregroundStyle(a.isApproved ? Theme.okOnDark : a.status == "DECLINED" ? Theme.alertOnDark : Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if rec.status == .inReview, let w = state.letters.acceptWarning[visit.id] {
+            HStack {
+                Label(w, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.warnOnDark)
+                Button("Accept anyway") { state.acceptLetter(visit, anyway: true) }.font(.caption)
+            }
+        }
         if rec.status == .inReview, let comments = state.letters.openComments[visit.id] {
             if comments.isEmpty {
                 Label("No open comments in the Doc", systemImage: "checkmark.bubble").font(.caption).foregroundStyle(Theme.textSecondary)
@@ -218,7 +270,7 @@ struct InvitationLetterRow: View {
                 ForEach(comments.prefix(8), id: \.self) { Text("• \($0)").font(.caption).lineLimit(2) }
             }
         }
-        let files = visit.documents.filter { $0.title.localizedCaseInsensitiveContains("invitation letter") }
+        let files = visit.documents.filter { $0.title.localizedCaseInsensitiveContains("invitation letter") || $0.title.hasPrefix("Letter to ") }
         ForEach(files) { f in
             if let u = state.salesforce.recordURL(f.documentId) {
                 Link(destination: u) { Label("\(f.title).\(f.fileExtension)", systemImage: "doc.richtext") }.font(.caption)

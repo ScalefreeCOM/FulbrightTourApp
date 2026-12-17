@@ -66,6 +66,64 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertTrue(InvitationLetter.Concern.noAddressee.isBlocking)
     }
 
+    func testResearchQuotesAreCheckedOnTheirPages() async {
+        let page = ToolLink(title: "example.com", url: "https://example.com/speech")
+        let answer = #"""
+        {"facts": [{"text": "The embassy runs an investment program."}], "quotes": [
+          {"text": "We will spend 5 percent on grüne energy.", "speaker": "Jane Doe", "occasion": "Speech, 2026", "url": "https://example.com/speech"},
+          {"text": "We will spend 50 percent on grüne energy.", "speaker": "Jane Doe", "url": "https://example.com/speech"},
+          {"text": "We will spend 5 percent on grüne energy.", "speaker": "John Example", "url": null}]}
+        """#
+        XCTAssertNil(InvitationLetter.parseResearch(WebSearchResult(answer: answer, sources: [])), "no sources, no research")
+        let found = InvitationLetter.parseResearch(WebSearchResult(answer: answer, sources: [page]))!
+        XCTAssertEqual(found.quotes.count, 3)
+        let r = await InvitationLetter.verify(found) { url in
+            ("<script>50 percent on grune energy</script><p>Jane Doe: “We will spend 5 percent on <i>gr&uuml;ne</i> energy.”</p>", url)
+        }
+        XCTAssertEqual(r.quotes.map(\.text), ["We will spend 5 percent on grüne energy."])
+        XCTAssertEqual(r.unconfirmed, 2)
+        let offline = await InvitationLetter.verify(found) { _ in throw AppError("offline") }
+        XCTAssertEqual(offline.quotes, [])
+
+        let p = InvitationLetter.bodyPrompt(sample: "S", values: [:], research: r).prompt
+        XCTAssertTrue(p.contains("investment program") && p.contains("5 percent") && !p.contains("50 percent"))
+        let body = "As you said, “We will spend 5 percent on grüne energy.”"
+        XCTAssertEqual(InvitationLetter.usedQuotes(in: body, r).count, 1)
+        XCTAssertEqual(InvitationLetter.unconfirmedQuotes(in: body, r, allowed: []), [])
+        XCTAssertEqual(InvitationLetter.unconfirmedQuotes(in: body, nil, allowed: []).count, 1)
+        for u in ["http://example.com", "https://localhost/x", "https://127.0.0.1/x", "https://example.com:8080/", "file:///etc/hosts"] {
+            XCTAssertFalse(InvitationLetter.isPublicPage(u), u)
+        }
+    }
+
+    func testChangedOfficials() {
+        let a = addressee(title: "Head of Unit"), b = addressee(title: "Acting Head of Unit"), g = addressee(title: "Head of Unit", greeting: "Dear Ms. Doe:")
+        XCTAssertEqual(InvitationLetter.changedOfficials(old: ["006A": [a]], new: ["006A": [b]]), [a.id])
+        XCTAssertEqual(InvitationLetter.changedOfficials(old: ["006A": [a]], new: ["006A": [g]]), [])
+        XCTAssertEqual(InvitationLetter.changedOfficials(old: [:], new: ["006A": [a]]), [])
+    }
+
+    func testReviewRole() {
+        let have = [(email: "Jane.Doe@example.com", role: "writer"), (email: "john.doe@example.com", role: "owner"), (email: "max@example.com", role: "reader")]
+        XCTAssertEqual(InvitationLetter.reviewRole(existing: have, email: "jane.doe@example.com"), "writer", "never lowers access")
+        XCTAssertNil(InvitationLetter.reviewRole(existing: have, email: "john.doe@example.com"))
+        XCTAssertEqual(InvitationLetter.reviewRole(existing: have, email: "max@example.com"), "commenter")
+        XCTAssertEqual(InvitationLetter.reviewRole(existing: [], email: "new@example.com"), "commenter")
+    }
+
+    func testApprovalStatus() {
+        func item(_ id: String, _ status: String, _ created: String, _ r: [String]) -> [String: Any] {
+            ["approvalId": id, "status": status, "createTime": created,
+             "reviewerResponses": zip(["Jane Doe", ""], r).map { ["reviewer": ["displayName": $0, "emailAddress": "john.doe@example.com"], "response": $1] as [String: Any] }]
+        }
+        XCTAssertNil(InvitationLetter.latestApproval([:]))
+        let running = InvitationLetter.latestApproval(["items": [item("1", "DECLINED", "2027-01-01T00:00:00Z", ["DECLINED", "NO_RESPONSE"]),
+                                                                 item("2", "IN_PROGRESS", "2027-01-02T00:00:00Z", ["APPROVED", "NO_RESPONSE"])]])
+        XCTAssertEqual(running?.id, "2"); XCTAssertEqual(running?.isRunning, true); XCTAssertEqual(running?.isApproved, false)
+        XCTAssertEqual(running?.summary, "Jane Doe: approved · john.doe@example.com: no answer yet")
+        XCTAssertEqual(InvitationLetter.latestApproval(["items": [item("3", "APPROVED", "2027-01-03T00:00:00Z", ["APPROVED", "APPROVED"])]])?.isApproved, true)
+    }
+
     func testGreetingCheck() {
         var a = addressee()   // Jane Doe, Ambassador
         for g in ["Dear Ambassador Doe:", "Dear Ms. Doe:", "Your Excellency:", "Dear Ambassador:", "Dear Jane Doe:", "Sehr geehrte Damen und Herren,"] {
@@ -231,9 +289,14 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertEqual(InvitationLetter.parseBody("```json\n{\"body\": \"Text\\n\\nMore\"}\n```"), "Text\n\nMore")
         XCTAssertNil(InvitationLetter.parseBody("no json"))
 
-        let c = InvitationLetter.checkPrompt(addressee(), organization: "Example Embassy")
-        XCTAssertTrue(c.prompt.contains("Jane Doe") && c.prompt.contains("Ambassador"))
-        let check = InvitationLetter.parseCheck(#"{"status": "former", "explanation": "Left in 2026.", "current_holder": "John Doe"}"#)
+        let c = InvitationLetter.checkQuestion(addressee(), organization: "Example Embassy")
+        XCTAssertTrue(c.contains("Jane Doe") && c.contains("Ambassador"))
+        let page = ToolLink(title: "example.com", url: "https://example.com/staff")
+        let now = #"Here: {"status": "current", "explanation": "Listed.", "current_holder": ""}"#
+        XCTAssertEqual(InvitationLetter.parseCheck(WebSearchResult(answer: now, sources: [page]))?.isCurrent, true)
+        XCTAssertEqual(InvitationLetter.parseCheck(WebSearchResult(answer: now, sources: []))?.isCurrent, false, "not confirmed without a source")
+        XCTAssertNil(InvitationLetter.parseCheck(WebSearchResult(answer: "nonsense", sources: [page])))
+        let check = InvitationLetter.parseCheck(WebSearchResult(answer: #"{"status": "former", "explanation": "Left in 2026.", "current_holder": "John Doe"}"#, sources: [page]))
         XCTAssertEqual(check?.isCurrent, false)
         XCTAssertEqual(check?.currentHolder, "John Doe")
     }
@@ -258,9 +321,20 @@ final class InvitationLetterTests: XCTestCase {
     }
 
     func testNamesAndAddress() {
-        let n = InvitationLetter.documentName(program: "Study Tour Berlin 2027", organization: "Example Embassy")
-        XCTAssertEqual(n, "Study Tour Berlin 2027 – Invitation letter – Example Embassy")
-        XCTAssertEqual(InvitationLetter.signedFileName(documentName: n), "\(n) (signed).pdf")
+        func name(_ title: String, _ greeting: String = "", _ salutation: String = "") -> String {
+            var a = addressee(title: title, greeting: greeting); a.salutation = salutation
+            return InvitationLetter.documentName(for: a, organization: "Example Embassy")
+        }
+        XCTAssertEqual(name("Ambassador"), "Letter to Ambassador Doe")
+        XCTAssertEqual(name("Ambassador Extraordinary and Plenipotentiary"), "Letter to Ambassador Doe")
+        XCTAssertEqual(name("Deputy Director General, Example Department"), "Letter to Deputy Director General Doe")
+        XCTAssertEqual(name("Minister of State/Europe", "Dear Jane:"), "Letter to Minister Doe")
+        XCTAssertEqual(name("Head of Unit", "Dear Ambassador Doe:"), "Letter to Ambassador Doe", "office from the greeting")
+        XCTAssertEqual(name("Assistant to the Director", "Dear Jane:", "Ms."), "Letter to Ms. Doe")
+        XCTAssertEqual(name("Head of Unit"), "Letter to Jane Doe", "no guessed form of address")
+        XCTAssertEqual(name("Former Ambassador"), "Letter to Jane Doe")
+        XCTAssertEqual(InvitationLetter.documentName(for: nil, organization: "Example Embassy"), "Letter to Example Embassy")
+        XCTAssertEqual(InvitationLetter.signedFileName(documentName: "Letter to Ambassador Doe"), "Letter to Ambassador Doe.pdf")
         XCTAssertEqual(InvitationLetter.postalAddress(street: "Example Street 1", postalCode: "10117", city: "Berlin", country: ""),
                        "Example Street 1\n10117 Berlin")
     }

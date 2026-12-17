@@ -21,7 +21,7 @@ interface Overview {
   templateConfigured: boolean; folderConfigured: boolean; folderName: string; sampleTextSet: boolean;
   aiConfigured: boolean; aiName: string; items: LetterItem[];
 }
-interface AiAnswer { contactId: string; provider: string; status: string; isCurrent: boolean; explanation: string; currentHolder: string; note: string }
+interface AiAnswer { contactId: string; provider: string; status: string; isCurrent: boolean; explanation: string; currentHolder: string; sources: { title: string; url: string }[]; note: string }
 
 const STEPS = ['Draft', 'In review', 'Accepted', 'Sent for signature', 'Signed'];
 
@@ -75,7 +75,11 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
   const card = h('div', { class: 'card' });
   const body = h('div');
   const aiAnswers = new Map<string, AiAnswer>();
+  interface Approval { status: string; approved: boolean; summary: string }
   const comments = new Map<string, string[]>();
+  interface Research { facts: { text: string; url: string }[]; quotes: { text: string; speaker: string; url: string }[]; sources: { title: string; url: string }[]; unconfirmed: number }
+  const researches = new Map<string, Research>();
+  const approvals = new Map<string, Approval | null>();
   const notes = new Map<string, string>();
 
   async function load(): Promise<void> {
@@ -186,7 +190,6 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     if (a) {
       box.appendChild(h('div', null, h('strong', null, [a.salutation, a.name].filter(Boolean).join(' ')), ' · ', a.title || 'No title'));
       box.appendChild(h('div', { class: 'small muted' }, [a.accountName, a.email, a.lastModified ? `Contact last updated ${when(a.lastModified)}` : ''].filter(Boolean).join(' · ')));
-      box.appendChild(h('a', { class: 'small', target: '_blank', rel: 'noopener', href: `https://www.google.com/search?q=${encodeURIComponent(`${a.name} ${a.title} ${item.organization}`)}` }, 'Search the web for the office holder'));
       const g = greetingRow(item, () => picked);
       showGreeting = g.refresh;
       box.appendChild(g.row);
@@ -196,12 +199,13 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     if (ai) {
       box.appendChild(h('div', { class: `notice ${ai.isCurrent ? '' : 'warn'}`.trim() },
         h('div', null, `${ai.provider}: ${ai.status}. ${ai.explanation}${ai.currentHolder ? ` Current holder: ${ai.currentHolder}.` : ''}`),
+        ai.sources.length ? h('div', { class: 'row small' }, 'Sources:', ai.sources.map((s) => h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title))) : null,
         h('div', { class: 'small muted' }, ai.note)));
     }
     if (item.confirmed && item.checkedAt) box.appendChild(h('div', { class: 'small ok' }, `Confirmed in office on ${showDate(item.checkedAt)}`));
     const askBtn = h('button', null, `Ask ${o.aiName || 'the AI'}`) as HTMLButtonElement;
     askBtn.disabled = !a || !o.aiConfigured;
-    askBtn.title = 'Asks the AI whether this person still holds the office. From the AI’s knowledge: may be outdated.';
+    askBtn.title = 'Searches the web for whether this person still holds the office and shows the sources.';
     askBtn.addEventListener('click', () => void act(askBtn, () => api<AiAnswer>('checkAddressee', { visitId: item.visitId, contactId: picked || undefined }), (r) => { aiAnswers.set(item.visitId, r); reloadAll(); }));
     const confirmBtn = h('button', { class: item.confirmed ? '' : 'primary' }, item.confirmed ? 'Confirm again' : 'I checked: currently in office') as HTMLButtonElement;
     confirmBtn.disabled = !a;
@@ -227,7 +231,8 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
         const g = item.concerns.find((c) => c.kind === 'greeting');
         if (g && !confirm(`${g.message} Create the letter anyway?`)) return;
         if (recreate && !confirm('Create a new letter? The existing Google Doc stays in Drive, but the visit will point to the new one.')) return;
-        void act(b, () => api<{ created: boolean; warning: string; unfilled: string[] }>('createLetter', { visitId: item.visitId, recreate, notes: noteInput.value }), (r) => {
+        void act(b, () => api<{ created: boolean; warning: string; unfilled: string[]; research?: Research | null }>('createLetter', { visitId: item.visitId, recreate, notes: noteInput.value }), (r) => {
+          if (r.research) researches.set(item.visitId, r.research);
           reloadAll();
           const extra = [r.warning, r.unfilled.length ? `Not filled: ${r.unfilled.join(', ')}` : ''].filter(Boolean).join(' ');
           return (r.created ? 'Letter created. Review it in Google Docs.' : 'The letter already exists.') + (extra ? ' ' + extra : '');
@@ -235,15 +240,38 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
       });
       return b;
     };
+    const accept = (): HTMLButtonElement => {
+      const b = h('button', { class: 'primary' }, 'Accept') as HTMLButtonElement;
+      b.addEventListener('click', () => void act(b, async () => {
+        const r = await api<{ comments: string[]; approval: Approval | null }>('letterComments', { visitId: item.visitId });
+        approvals.set(item.visitId, r.approval);
+        if (r.approval && !r.approval.approved && !confirm(`Not approved by both signers yet. ${r.approval.summary} Accept anyway?`)) return;
+        await api('setLetterStatus', { visitId: item.visitId, status: 'accepted' });
+      }, () => { reloadAll(); }));
+      return b;
+    };
+    const review = (): HTMLButtonElement => {
+      const b = h('button', { class: 'primary' }, 'Ask team to review') as HTMLButtonElement;
+      b.title = 'Shares the Google Doc with both signers and asks them to approve it; Google emails them';
+      b.disabled = o.signers.length !== 2 || o.signers.some((s) => !s.email);
+      b.addEventListener('click', () => {
+        if (!confirm(`Share the letter for review? Google emails the Doc to ${o.signers.map((s) => `${s.name} (${s.email})`).join(' and ')}. They can comment and suggest changes, and Google asks them to approve the letter.`)) return;
+        void act(b, () => api<{ sent: string[]; owners: string[]; note: string }>('requestLetterReview', { visitId: item.visitId }), (r) => {
+          reloadAll();
+          return `In review. ${r.note}` + (r.sent.length ? ` Google emailed the Doc to ${r.sent.join(' and ')}.` : '') + (r.owners.length ? ` ${r.owners.join(' and ')} owns the Doc, so no email was sent there.` : '');
+        });
+      });
+      return b;
+    };
     const commentsBtn = (): HTMLButtonElement => {
-      const b = h('button', null, 'Check comments') as HTMLButtonElement;
-      b.addEventListener('click', () => void act(b, () => api<{ comments: string[] }>('letterComments', { visitId: item.visitId }), (r) => { comments.set(item.visitId, r.comments); reloadAll(); }));
+      const b = h('button', null, 'Check review') as HTMLButtonElement;
+      b.addEventListener('click', () => void act(b, () => api<{ comments: string[]; approval: Approval | null }>('letterComments', { visitId: item.visitId }), (r) => { comments.set(item.visitId, r.comments); approvals.set(item.visitId, r.approval); reloadAll(); }));
       return b;
     };
     switch (item.status) {
       case 'none': row.appendChild(create('Create letter', false, true)); break;
-      case 'draft': row.append(create('Create again', true, false), status('Ask team to review', 'inReview', true)); break;
-      case 'inReview': row.append(status('Back to draft', 'draft'), commentsBtn(), status('Accept', 'accepted', true)); break;
+      case 'draft': row.append(create('Create again', true, false), review()); break;
+      case 'inReview': row.append(status('Back to draft', 'draft'), commentsBtn(), accept()); break;
       case 'accepted': row.append(status('Back to draft', 'draft')); break;
       case 'sentForSignature': row.appendChild(h('span', { class: 'small muted' }, 'Out for signature (desktop app / PandaDoc).')); break;
       case 'signed': {
@@ -258,6 +286,17 @@ function letterCard(onChange: () => void): { card: HTMLElement; load: () => Prom
     if (!item.confirmed && (item.status === 'none')) box.appendChild(h('div', { class: 'small muted' }, 'Confirm the addressee first.'));
     box.appendChild(row);
     if (item.status === 'accepted') box.appendChild(h('div', { class: 'small muted' }, 'Accepted. The next step, sending for signature, is done in the desktop app.'));
+    const rs = researches.get(item.visitId);
+    if (rs && (item.status === 'draft' || item.status === 'inReview')) {
+      const link = (s: { title: string; url: string }): HTMLElement => h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title);
+      box.appendChild(h('div', { class: 'small' },
+        h('strong', null, `Web research for this letter (open the links to check what it uses): ${rs.quotes.length ? 'quotes confirmed on their web pages' : 'no confirmed quote found'}${rs.unconfirmed ? ` (${rs.unconfirmed} left out, not found word for word)` : ''}`),
+        rs.facts.map((f) => h('div', { class: 'muted' }, `• ${f.text} `, f.url ? link({ title: 'Source', url: f.url }) : null)),
+        rs.quotes.map((q) => h('div', { class: 'muted' }, `“${q.text}” — ${q.speaker} `, link({ title: 'Source', url: q.url }))),
+        rs.sources.length ? h('div', { class: 'row' }, 'Sources:', rs.sources.slice(0, 5).map(link)) : null));
+    }
+    const ap = approvals.get(item.visitId);
+    if (ap && item.status === 'inReview') box.appendChild(h('div', { class: `small ${ap.approved ? 'ok' : ap.status === 'DECLINED' ? 'err' : 'muted'}` }, `Approval: ${ap.summary}`));
     const c = comments.get(item.visitId);
     if (c) {
       box.appendChild(c.length === 0
@@ -283,7 +322,7 @@ registerView({
     async function loadVisits(): Promise<void> {
       const rows = await api<HostVisitRow[]>('listHostVisits', { programId: state.programId });
       clear(visitsHost);
-      visitsHost.appendChild(visitTable(rows, () => void loadVisits().catch((e) => toast((e as Error).message, 8000))));
+      visitsHost.appendChild(visitTable(rows, () => void Promise.all([loadVisits(), lettersPart.load()]).catch((e) => toast((e as Error).message, 8000))));
     }
     await loadVisits();
     try { await lettersPart.load(); } catch (e) { lettersPart.card.appendChild(notice((e as Error).message, 'err')); }

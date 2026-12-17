@@ -1696,6 +1696,12 @@ final class AppState {
 
     // MARK: Monitoring
 
+    /// The refresh arrow: numbers, host visits and the officials on the letters.
+    func refreshAll() {
+        Task { await refreshMetrics() }
+        if salesforceConnected, !tour.campaignId.isEmpty { loadHostVisits() }
+    }
+
     func refreshMetrics() async {
         if google.isConnected {
             unreadCount = try? await google.estimate(query: "is:unread " + settings.google.inboxQuery)
@@ -2095,6 +2101,7 @@ final class AppState {
         guard !tour.campaignId.isEmpty else { return }
         run("Loading host visits (Opportunities)…") {
             self.hostVisits = try await self.salesforce.hostVisits(programId: self.tour.campaignId)
+            try await self.refreshLetterContacts()      // officials (contact roles) shown on the letters
             await self.syncVisitsIntoAgenda()
         }
     }

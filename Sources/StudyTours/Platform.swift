@@ -12,6 +12,15 @@ public typealias PlatformImage = UIImage
 
 /// The few things that differ between the Mac and the iPad app.
 enum Platform {
+    /// The app came to the front.
+    static var didBecomeActive: Notification.Name {
+        #if os(macOS)
+        NSApplication.didBecomeActiveNotification
+        #else
+        UIApplication.didBecomeActiveNotification
+        #endif
+    }
+
     static var isMac: Bool {
         #if os(macOS)
         true

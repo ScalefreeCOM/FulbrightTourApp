@@ -159,7 +159,7 @@ public final class SalesforceClient: @unchecked Sendable {
         if accessToken == nil { try await refresh() }
         let urlString = path.hasPrefix("/services") ? instanceURL + path : base + path
         guard let url = URL(string: urlString) else { throw AppError("Bad URL \(urlString)") }
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)   // "Reload" must show the current data
         req.httpMethod = method
         req.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")

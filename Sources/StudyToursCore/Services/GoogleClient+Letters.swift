@@ -54,4 +54,50 @@ extension GoogleClient {
                 return (who.isEmpty ? "" : "\(who): ") + (c["content"] as? String ?? "")
             }
     }
+
+    /// Shares the Doc with one person through Google Drive; Google emails them the link with the message.
+    /// Returns false if they own the Doc (nothing to share, no email).
+    public func shareForReview(_ id: String, email: String, message: String) async throws -> Bool {
+        let base = "https://www.googleapis.com/drive/v3/files/\(id)/permissions"
+        // not readable for everyone (shared drives): then commenter, which never lowers inherited access there
+        let r = try? await call("GET", "\(base)?supportsAllDrives=true&pageSize=100&fields=permissions(emailAddress,role)") as? [String: Any]
+        let existing = (r?["permissions"] as? [[String: Any]] ?? []).map { (email: $0["emailAddress"] as? String ?? "", role: $0["role"] as? String ?? "") }
+        guard let role = InvitationLetter.reviewRole(existing: existing, email: email) else { return false }
+        _ = try await call("POST", "\(base)?supportsAllDrives=true&sendNotificationEmail=true&emailMessage=\(Self.q(message))",
+                           json: ["type": "user", "role": role, "emailAddress": email])
+        return true
+    }
+
+    private static let files = "https://www.googleapis.com/drive/v3/files"
+
+    /// Google allows an approval on this file (depends on the Workspace edition, the admin's settings and the owner's domain).
+    public func canRequestApproval(_ id: String) async throws -> Bool {
+        let r = try await call("GET", "\(Self.files)/\(id)?supportsAllDrives=true&fields=capabilities(canStartApproval)") as? [String: Any]
+        return (r?["capabilities"] as? [String: Any])?["canStartApproval"] as? Bool ?? false
+    }
+
+    /// The running approval of the file, else the latest one; nil = none was requested.
+    public func approval(_ id: String) async throws -> InvitationLetter.Approval? {
+        let fields = "items(approvalId,status,createTime,reviewerResponses(reviewer(displayName,emailAddress),response))"
+        return InvitationLetter.latestApproval(try await call("GET", "\(Self.files)/\(id)/approvals?pageSize=100&fields=\(fields)") as? [String: Any] ?? [:])
+    }
+
+    /// Asks the people to approve the file; Google notifies them. An approval resets when the text changes, and the
+    /// file is locked once all approved. A request still running is replaced.
+    public func requestApproval(_ id: String, emails: [String], message: String) async throws {
+        try await cancelApproval(id)
+        _ = try await call("POST", "\(Self.files)/\(id)/approvals:start?fields=approvalId",
+                           json: ["reviewerEmails": emails, "message": message, "fileContentChangeBehavior": "RESET_APPROVAL"] as [String: Any])
+    }
+
+    /// Cancels the running approval, if any.
+    public func cancelApproval(_ id: String) async throws {
+        guard let a = try await approval(id), a.isRunning else { return }
+        _ = try await call("POST", "\(Self.files)/\(id)/approvals/\(a.id):cancel?fields=approvalId", json: [String: Any]())
+    }
+
+    /// Adds a comment to the file as a whole.
+    public func addComment(_ id: String, _ text: String) async throws {
+        _ = try await call("POST", "\(Self.files)/\(id)/comments?fields=id", json: ["content": text])
+    }
 }
