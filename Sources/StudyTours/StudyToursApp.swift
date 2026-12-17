@@ -360,8 +360,8 @@ struct MonitoringPanel: View {
                 HStack {
                     Text("At a Glance").font(Theme.font(17, .semibold))
                     Spacer()
-                    Button { Task { await state.refreshMetrics() } } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.plain).help("Refresh")
+                    Button { state.refreshAll() } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.plain).help("Refresh the numbers, host visits and their contacts")
                 }
                 Metric(icon: "calendar.badge.clock", label: days > 0 ? "Days until tour" : days == 0 ? "Tour starts today" : "Days since start",
                        value: "\(abs(days))", tint: Theme.fbCyan)

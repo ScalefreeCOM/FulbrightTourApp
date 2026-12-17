@@ -96,6 +96,13 @@ final class InvitationLetterTests: XCTestCase {
         }
     }
 
+    func testChangedOfficials() {
+        let a = addressee(title: "Head of Unit"), b = addressee(title: "Acting Head of Unit"), g = addressee(title: "Head of Unit", greeting: "Dear Ms. Doe:")
+        XCTAssertEqual(InvitationLetter.changedOfficials(old: ["006A": [a]], new: ["006A": [b]]), [a.id])
+        XCTAssertEqual(InvitationLetter.changedOfficials(old: ["006A": [a]], new: ["006A": [g]]), [])
+        XCTAssertEqual(InvitationLetter.changedOfficials(old: [:], new: ["006A": [a]]), [])
+    }
+
     func testReviewRole() {
         let have = [(email: "Jane.Doe@example.com", role: "writer"), (email: "john.doe@example.com", role: "owner"), (email: "max@example.com", role: "reader")]
         XCTAssertEqual(InvitationLetter.reviewRole(existing: have, email: "jane.doe@example.com"), "writer", "never lowers access")

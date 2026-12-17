@@ -323,7 +323,7 @@ registerView({
     async function loadVisits(): Promise<void> {
       const rows = await api<HostVisitRow[]>('listHostVisits', { programId: state.programId });
       clear(visitsHost);
-      visitsHost.appendChild(visitTable(rows, () => void loadVisits().catch((e) => toast((e as Error).message, 8000))));
+      visitsHost.appendChild(visitTable(rows, () => void Promise.all([loadVisits(), lettersPart.load()]).catch((e) => toast((e as Error).message, 8000))));
     }
     await loadVisits();
     try { await lettersPart.load(); } catch (e) { lettersPart.card.appendChild(notice((e as Error).message, 'err')); }

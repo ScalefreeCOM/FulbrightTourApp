@@ -5,6 +5,8 @@ import StudyToursCore
 struct LetterState {
     /// Program the data below belongs to.
     var loadedFor = ""
+    /// When the officials' contact data was last read.
+    var contactsLoadedAt: Date?
     var records: [String: InvitationLetter.Record] = [:]
     /// Contacts with the contact role "Official" per Opportunity.
     var addressees: [String: [InvitationLetter.Addressee]] = [:]
@@ -123,7 +125,7 @@ extension AppState {
         if !force && letters.loadedFor == tour.campaignId { return }
         let cid = tour.campaignId
         run("Loading invitation letters…") {
-            if self.hostVisits.isEmpty { self.hostVisits = try await self.salesforce.hostVisits(programId: cid) }
+            if force || self.hostVisits.isEmpty { self.hostVisits = try await self.salesforce.hostVisits(programId: cid) }
             let ids = self.hostVisits.map(\.id)
             var l = LetterState()
             l.loadedFor = cid
@@ -139,7 +141,10 @@ extension AppState {
             l.greetingEdits = self.letters.greetingEdits; l.greetingReasons = self.letters.greetingReasons
             l.research = self.letters.research
             l.aiChecks = self.letters.aiChecks; l.notes = self.letters.notes; l.pandaStatus = self.letters.pandaStatus
+            for id in InvitationLetter.changedOfficials(old: self.letters.addressees, new: l.addressees) { l.aiChecks[id] = nil }
             self.letters = l
+            self.letters.contactsLoadedAt = Date()
+            if force { self.flash("Invitation letters and contacts reloaded") }
             // letters out for signature: ask PandaDoc whether they are signed
             if self.pandaDoc.isConfigured {
                 for v in self.hostVisits where l.records[v.id]?.status == .sentForSignature {
@@ -147,6 +152,22 @@ extension AppState {
                 }
             }
         }
+    }
+
+    /// Reads the officials, their contact data and the letters' state again, without touching what is typed on the cards.
+    /// `unlessWithin`: skipped if read that recently (used when the app comes back to the front).
+    func refreshLetterContacts(unlessWithin seconds: TimeInterval = 0) async throws {
+        let cid = tour.campaignId
+        guard salesforceConnected, !cid.isEmpty, letters.loadedFor == cid else { return }
+        if seconds > 0, let t = letters.contactsLoadedAt, Date().timeIntervalSince(t) < seconds { return }
+        letters.contactsLoadedAt = Date()
+        let ids = hostVisits.map(\.id)
+        let people = try await salesforce.letterAddressees(opportunityIds: ids)
+        let records = try await salesforce.invitationLetters(opportunityIds: ids)
+        guard letters.loadedFor == cid, tour.campaignId == cid else { return }     // another program meanwhile
+        for id in InvitationLetter.changedOfficials(old: letters.addressees, new: people) { letters.aiChecks[id] = nil }
+        letters.addressees = people
+        letters.records = records
     }
 
     private func reloadLetter(_ visitId: String) async throws {

@@ -345,6 +345,12 @@ public enum InvitationLetter {
         public var isCurrent: Bool { status.lowercased() == "current" && !sources.isEmpty }
     }
 
+    /// Contacts whose name or title changed: the AI's "still in office" answer was about the old one.
+    public static func changedOfficials(old: [String: [Addressee]], new: [String: [Addressee]]) -> Set<String> {
+        let before = Dictionary(old.values.joined().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return Set(new.values.joined().filter { a in before[a.id].map { $0.title != a.title || $0.name != a.name } ?? false }.map(\.id))
+    }
+
     /// Question for a web search: does the addressee still hold the office?
     public static func checkQuestion(_ a: Addressee, organization: String) -> String {
         """

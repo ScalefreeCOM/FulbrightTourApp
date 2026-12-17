@@ -44,6 +44,10 @@ struct InvitationLettersCard: View {
         .task(id: "\(state.tour.campaignId)|\(state.hostVisits.count)") {
             if state.salesforceConnected && !state.hostVisits.isEmpty { state.loadLetters() }
         }
+        // back from Salesforce in the browser: show what was changed there
+        .onReceive(NotificationCenter.default.publisher(for: Platform.didBecomeActive)) { _ in
+            Task { try? await state.refreshLetterContacts(unlessWithin: 5) }
+        }
     }
 
     private func setupHint(_ text: String) -> some View {
