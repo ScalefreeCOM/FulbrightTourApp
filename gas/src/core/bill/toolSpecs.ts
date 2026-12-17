@@ -42,7 +42,7 @@ export const SPECS: ToolSpec[] = [
   },
   {
     name: 'salesforce_create', kind: 'write',
-    description: `Creates records of one object (at most ${SF_MAX_RECORDS_PER_CHANGE}). The user approves first. New records must be tied to the selected program, except Leads and Contacts. Fill every field salesforce_describe marks as required.`,
+    description: `Creates records of one object (at most ${SF_MAX_RECORDS_PER_CHANGE}). The user approves first. New records must be tied to the selected program, except Leads, Contacts and Accounts. Fill every field salesforce_describe marks as required.`,
     inputSchema: obj({
       object: { type: 'string' },
       records: { type: 'array', items: { type: 'object' }, description: 'Field values per record, e.g. [{"Name": "…", "CampaignId": "701…"}]' },
@@ -161,10 +161,11 @@ Working with Salesforce:
 - Passport, identity-document and emergency-contact fields are blocked; queries naming them are refused.
 - Before creating records, fill every field salesforce_describe marks as required. If its format is not obvious (e.g. a greeting or salutation field), query a few existing records and follow their style, in the person's language and with their title (e.g. "Dear Dr. Doe:", "Sehr geehrte Frau Dr. Doe,").
 - Converting a Lead into a Contact and copying host visits between programs are not available on this page; say so and point to the desktop app.
-- If a create fails with DUPLICATES_DETECTED, the person probably exists already (also as a Lead or Contact): search for them and use the existing record instead of retrying.
+- If a create fails with DUPLICATES_DETECTED, the person or organisation probably exists already (a person also as a Lead or Contact): search for it and use the existing record instead of retrying.
 - You cannot delete records: there is no delete tool. If something should be removed, say so and ask the user to delete it in Salesforce.
-- Every create and update is shown to the user for approval and must belong to the selected program: the program and its child campaigns, its host visits and their contact roles, contacts and members linked to it, and tasks on these. Accounts and other objects are read-only.
-- Exception: new Leads (members) and Contacts (officials) may be created regardless of the program. Look them up first (name and email) so you do not create duplicates. To make a new person part of the selected program, also create a CampaignMember (CampaignId = the program) or, for a host official, an OpportunityContactRole on one of its host visits. Changing existing people still needs them to belong to the program.`;
+- Every create and update is shown to the user for approval and must belong to the selected program: the program and its child campaigns, its host visits and their contact roles, contacts and members linked to it, and tasks on these. Existing Accounts and all other objects are read-only.
+- Exception: new Leads (members) and Contacts (officials) may be created regardless of the program. Look them up first (name and email) so you do not create duplicates. To make a new person part of the selected program, also create a CampaignMember (CampaignId = the program) or, for a host official, an OpportunityContactRole on one of its host visits. Changing existing people still needs them to belong to the program.
+- New Accounts (host organisations) may also be created regardless of the program. Search first by parts of the name, also in other languages and by abbreviation, and use the existing Account if there is one. Fill the billing address only with what the user gave or a source confirms. You cannot change an Account afterwards, so get it right before creating it. To make the organisation a host of the selected program, also create an Opportunity with its AccountId and CampaignId = the program; create the Account first, because the Opportunity needs its id.`;
 }
 
 export const GOOGLE_NOTES = `Google Drive: every program has a Drive folder (the program's "Drive folder" field in Salesforce); its subfolders hold letters, agendas and reports. Files and folders are given by id or by Drive/Docs URL. google_list_folder without a folder lists the selected program's folder; google_search_files finds files by name anywhere the account can see. google_read_doc reads a Google Doc. Creating or changing files is not available on this page.`;

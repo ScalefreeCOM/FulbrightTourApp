@@ -253,7 +253,7 @@ Scope rules per system (implemented in steps 3–5):
 | CampaignMember | `CampaignId` = selected program |
 | Task / Event | existing: `WhatId` or `WhoId` is in scope; new: at least one link given and **every** given link in scope |
 | Files (ContentDocumentLink) | read-only for now |
-| Account | read-only (organisations are shared across programs) |
+| Account | new ones may be created regardless of the program (the approval card warns if the name already exists); existing ones are read-only (organisations are shared across programs) |
 | Any other object | read-only |
 | Lead conversion | allowed for any Lead and into any Contact, also outside the selected program (target `LeadConversion`); a new Account may be created by the conversion. A program must still be selected, as for every change |
 | New Lead / Contact | always allowed, regardless of the program (Bill checks for duplicates first); adding the person to the program is a separate CampaignMember / contact role, checked as usual. Passport and emergency-contact fields stay blocked |

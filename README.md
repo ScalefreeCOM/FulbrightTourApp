@@ -424,7 +424,8 @@ counts, never post content).
 Slides, open comments, create Docs in the program folder), Gmail, the tour calendar (read), the team's Google Chat space
 (read, and post after approval), the app's agenda (read; add or change entries that are not host visits, after
 approval), the feedback results (anonymous answers without names), PandaDoc, Stripe, LinkedIn and, on the Mac, the
-program's WhatsApp group (read-only). Every change is shown
+program's WhatsApp group (read-only). In Salesforce Bill can also add new members, contacts and host
+organisations (Accounts); existing organisations stay read-only for Bill. Every change is shown
 as a card and only made after approval; the tools are listed in `docs/plans/assistant-chat-mvp.md`.
 
 <p align="center">

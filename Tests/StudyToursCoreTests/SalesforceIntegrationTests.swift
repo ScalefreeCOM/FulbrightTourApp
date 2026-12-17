@@ -570,18 +570,36 @@ final class SalesforceWriteToolTests: XCTestCase {
                                             new("OpportunityContactRole", ["OpportunityId": .string(visitA)]),
                                             new("Task", ["WhatId": .string(programB), "WhoId": .string(leadElsewhere)]),
                                             new("Task", ["Subject": "unlinked"]),
-                                            new("Account", ["Name": "Example"])])
+                                            new("Report", ["Name": "Example"])])
         XCTAssertEqual(blocked.count, 6)
-        XCTAssertTrue(blocked.contains("Account records are read-only for Bill"))
+        XCTAssertTrue(blocked.contains("Report records are read-only for Bill"))
     }
 
-    func testNewLeadsAndContactsMayBeCreatedRegardlessOfTheProgram() async throws {
+    func testNewLeadsContactsAndAccountsMayBeCreatedRegardlessOfTheProgram() async throws {
         let ok = try await violations([new("Lead", ["LastName": "Doe", "Company": "Example University"]),
-                                       new("Contact", ["LastName": "Doe", "AccountId": .string(accountX)])])
+                                       new("Contact", ["LastName": "Doe", "AccountId": .string(accountX)]),
+                                       new("Account", ["Name": "Example Agency"])])
         XCTAssertEqual(ok, [])
-        // but existing people outside the program stay read-only
-        let v = try await violations([existing("Lead", leadElsewhere), existing("Contact", contactElsewhere)])
-        XCTAssertEqual(v.count, 2)
+        // but existing people outside the program and existing organisations stay read-only
+        let v = try await violations([existing("Lead", leadElsewhere), existing("Contact", contactElsewhere),
+                                      existing("Account", accountX)])
+        XCTAssertEqual(v.count, 3)
+    }
+
+    func testCreatingAnAccountWarnsAboutTheSameName() async throws {
+        let fake = FakeSalesforce()
+        let i = integration(fake)
+        let t = tool(i, "salesforce_create")
+        let twice = try await t.makePlan(["object": "Account", "records": [["Name": "Example Ministry"], ["Name": "Example Agency"]]])
+        XCTAssertEqual(twice.warnings, ["An Account named “Example Ministry” already exists."])
+        let plan = try await t.makePlan(["object": "Account", "records": [["Name": "Children's Example Agency"]]])
+        XCTAssertEqual(plan.warnings, [])
+        XCTAssertTrue(fake.queries.contains { $0.contains(#"'Children\'s Example Agency'"#) }, "\(fake.queries)")
+        let v = try await ToolRegistry([i]).scopeViolations(of: plan, in: scopeB)
+        XCTAssertEqual(v, [])
+        _ = try await t.run(["object": "Account"], plan)
+        XCTAssertEqual(fake.created.first?["attributes"]?["type"], "Account")
+        XCTAssertEqual(fake.created.first?["Name"], "Children's Example Agency")
     }
 
     func testMovingAVisitToAnotherProgramIsBlocked() async throws {

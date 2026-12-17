@@ -1,7 +1,7 @@
 import { AppError, HttpError } from '../../platform';
 import { DEFAULT_SCRUB } from '../../core/types';
 import type { Mapping } from '../../core/mapping';
-import type { SalesforceClient } from '../salesforce';
+import { SalesforceClient } from '../salesforce';
 import type { ActionPlan, ChangeRow, Json, RecordTarget, ToolLink, ToolOutput } from '../../core/bill/types';
 import { targetLabel } from '../../core/bill/types';
 import { SFIds, idsIn, replacingIds, scrubIds } from '../../core/bill/recordIds';
@@ -197,7 +197,7 @@ export class SalesforceScope {
         return ok;
       }
       default:
-        return new Set(); // Account and every other object: read-only
+        return new Set(); // existing Accounts and every other object: read-only
     }
   }
 
@@ -217,7 +217,7 @@ export class SalesforceScope {
       case 'Opportunity': case 'CampaignMember': ok = SFIds.same(id('CampaignId'), p); break; // a CampaignMember may name any existing Lead or Contact
       case 'Campaign': ok = SFIds.same(id('ParentId'), p); break;
       case 'OpportunityContactRole': { const opp = id('OpportunityId'); ok = SFIds.objectType(opp ?? '') === 'Opportunity' && this.linkInScope(opp); break; }
-      case 'Lead': case 'Contact': ok = true; break; // new people regardless of the program; joining the program is a separate, checked record
+      case 'Lead': case 'Contact': case 'Account': ok = true; break; // new people and host organisations regardless of the program; joining the program is a separate, checked record
       case 'Task': case 'Event': {
         const what = id('WhatId'), who = id('WhoId');
         ok = (what !== undefined || who !== undefined) && (what === undefined || this.linkInScope(what)) && (who === undefined || this.linkInScope(who)) && !isAuditSubject(id('Subject'));
@@ -388,6 +388,17 @@ export function createSalesforceIntegration(sf: SalesforceClient): Integration {
     },
   };
 
+  /** One warning per new Account whose name already exists, so the user can decline a duplicate. */
+  const sameNameWarnings = (records: Record<string, Json>[]): string[] => {
+    const names = [...new Set(records.map((r) => (typeof r.Name === 'string' ? r.Name.trim() : '')).filter(Boolean))].sort();
+    const found = new Set<string>();
+    for (let i = 0; i < names.length; i += 50) {
+      const list = names.slice(i, i + 50).map((n) => `'${SalesforceClient.esc(n)}'`).join(',');
+      for (const r of sf.query(`SELECT Name FROM Account WHERE Name IN (${list})`)) if (typeof r.Name === 'string') found.add(r.Name);
+    }
+    return [...found].sort().map((n) => `An Account named “${n}” already exists.`);
+  };
+
   const createTool: AssistantTool = {
     spec: spec('salesforce_create'),
     plan(args) {
@@ -406,7 +417,7 @@ export function createSalesforceIntegration(sf: SalesforceClient): Integration {
       });
       const n = records.length;
       return {
-        title: approvalTitle(`create ${n} ${object} record${n === 1 ? '' : 's'}`), rows, warnings: [],
+        title: approvalTitle(`create ${n} ${object} record${n === 1 ? '' : 's'}`), rows, warnings: object === 'Account' ? sameNameWarnings(records) : [],
         targets: records.map((r) => ({ kind: 'new' as const, system: 'salesforce', object, fields: r })),
         payload: { object, records },
       };
