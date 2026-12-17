@@ -30,6 +30,8 @@ struct LetterState {
     var pandaStatus: [String: String] = [:]
     /// Open review comments per Opportunity (shown before accepting).
     var openComments: [String: [String]] = [:]
+    /// Web research used for the letter created in this session, per Opportunity.
+    var research: [String: InvitationLetter.Research] = [:]
     /// Google's approval by the signers, per Opportunity (loaded with the comments and before accepting).
     var approvals: [String: InvitationLetter.Approval] = [:]
     /// Why "Accept" stopped (not approved by both), per Opportunity.
@@ -135,6 +137,7 @@ extension AppState {
             // keep what was picked/typed on the cards
             l.chosenAddressee = self.letters.chosenAddressee; l.signerEdits = self.letters.signerEdits
             l.greetingEdits = self.letters.greetingEdits; l.greetingReasons = self.letters.greetingReasons
+            l.research = self.letters.research
             l.aiChecks = self.letters.aiChecks; l.notes = self.letters.notes; l.pandaStatus = self.letters.pandaStatus
             self.letters = l
             // letters out for signature: ask PandaDoc whether they are signed
@@ -158,14 +161,13 @@ extension AppState {
 
     // MARK: 1 Addressee check
 
-    /// Asks the AI whether the addressee still holds the office (knowledge only; may be outdated).
+    /// Searches the web through the AI: does the addressee still hold the office?
     func aiCheckAddressee(_ visit: HostVisit) {
         guard let a = letters.addressee(for: visit.id) else { return }
-        run("Checking \(a.name) with \(ai.name)…") {
+        run("Searching the web for \(a.name) with \(ai.name)…") {
             guard self.ai.isConfigured else { throw AppError("No AI key — add one in Settings → AI assistant.") }
-            let p = InvitationLetter.checkPrompt(a, organization: visit.organization)
-            let text = try await self.ai.generate(system: p.system, prompt: p.prompt, json: true, temperature: 0)
-            guard let c = InvitationLetter.parseCheck(text) else { throw AppError("\(self.ai.name) gave no usable answer — check the person yourself.") }
+            let r = try await self.ai.webSearch(InvitationLetter.checkQuestion(a, organization: visit.organization))
+            guard let c = InvitationLetter.parseCheck(r) else { throw AppError("\(self.ai.name) gave no usable answer — check the person yourself.") }
             self.letters.aiChecks[a.id] = c
         }
     }
@@ -273,15 +275,24 @@ extension AppState {
         var ctx = InvitationLetter.Context(tourName: tour.name, city: tour.city, tourStart: tour.startDate, tourEnd: tour.endDate,
                                            visit: visit, addressee: addressee, address: address, signers: signers, body: sample,
                                            topic: letters.topic, topicDetails: letters.topicDetails, contact: settings.letters.effectiveContact)
+        var research: InvitationLetter.Research?, warnings: [String] = []
         if !sample.isEmpty, settings.letters.adaptWithAI, ai.isConfigured {
+            busy = "Researching \(visit.organization) and the topic on the web…"
+            do {
+                let q = InvitationLetter.researchQuestion(addressee, organization: visit.organization, topic: ctx.topic, topicDetails: ctx.topicDetails, sample: sample)
+                if let found = InvitationLetter.parseResearch(try await ai.webSearch(q)) {
+                    if !found.quotes.isEmpty { busy = "Checking the quotes on their web pages…" }
+                    research = await InvitationLetter.verify(found)
+                } else { warnings.append("The web research found nothing usable") }
+            } catch { warnings.append("Without web research (\(error.localizedDescription))") }
             busy = "Adapting the letter text with \(ai.name)…"
             let p = InvitationLetter.bodyPrompt(sample: sample, values: InvitationLetter.values(ctx), topicDetails: ctx.topicDetails,
-                                                notes: letters.notes[visit.id] ?? "")
+                                                notes: letters.notes[visit.id] ?? "", research: research)
             if let text = try? await ai.generate(system: p.system, prompt: p.prompt, json: true, temperature: 0.3),
                let body = InvitationLetter.parseBody(text) {
                 ctx.body = body
             } else {
-                flash("\(ai.name) could not adapt the text — the sample text is used; adjust it in Google Docs")
+                warnings.append("\(ai.name) could not adapt the text — the sample text is used; adjust it in Google Docs")
             }
         }
         busy = "Creating the Google Doc…"
@@ -298,8 +309,18 @@ extension AppState {
         try await reloadLetter(visit.id)
         let open = InvitationLetter.unfilledPlaceholders(in: InvitationLetter.plainText(filled))
         let contactWarning = sample.isEmpty ? "" : InvitationLetter.contactWarning(body: ctx.body, sample: sample, contact: ctx.contact, signers: signers)
-        if !open.isEmpty { flash("Letter created; not filled: \(open.joined(separator: ", "))") }
-        else { flash(contactWarning.isEmpty ? "Letter created — review it in Google Docs" : "Letter created. \(contactWarning)") }
+        letters.research[visit.id] = research
+        if let research {
+            for q in InvitationLetter.usedQuotes(in: ctx.body, research) {
+                do { try await google.addComment(doc, InvitationLetter.quoteComment(q)) } catch { warnings.append("The source of the quote could not be added as a comment") }
+            }
+        }
+        if !sample.isEmpty, !InvitationLetter.unconfirmedQuotes(in: ctx.body, research, allowed: [sample, ctx.topic, ctx.topicDetails, letters.notes[visit.id] ?? ""]).isEmpty {
+            warnings.insert("The text has a quote without a confirmed source — remove or check it", at: 0)
+        }
+        if !contactWarning.isEmpty { warnings.insert(contactWarning, at: 0) }
+        if !open.isEmpty { warnings.insert("Not filled: \(open.joined(separator: ", "))", at: 0) }
+        flash(warnings.isEmpty ? "Letter created — review it in Google Docs" : "Letter created. \(warnings.joined(separator: ". "))")
         if let u = URL(string: DriveStructure.docURL(doc)) { Platform.open(u) }
     }
 

@@ -141,6 +141,15 @@ struct InvitationLetterRow: View {
                   systemImage: check.isCurrent ? "checkmark.seal" : "questionmark.diamond")
                 .font(.caption).foregroundStyle(check.isCurrent ? Theme.textSecondary : Theme.warnOnDark)
                 .fixedSize(horizontal: false, vertical: true)
+            if check.sources.isEmpty {
+                Text("No web sources — this is only the AI's own knowledge and may be outdated. Check the person yourself.")
+                    .font(.caption).foregroundStyle(Theme.warnOnDark).fixedSize(horizontal: false, vertical: true)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { sourceLinks(check.sources) }
+                    VStack(alignment: .leading, spacing: 2) { sourceLinks(check.sources) }
+                }
+            }
         }
         HStack {
             if confirmed, let d = state.letters.record(visit.id).addresseeCheckedAt {
@@ -150,10 +159,17 @@ struct InvitationLetterRow: View {
             Spacer()
             Button("Ask \(state.ai.name)") { state.aiCheckAddressee(visit) }
                 .disabled(a == nil || !state.ai.isConfigured)
-                .help("Asks the AI whether this person still holds the office. From the AI's knowledge — may be outdated; check yourself.")
+                .help("Searches the web for whether this person still holds the office and shows the sources. Open them before you confirm.")
             Button(confirmed ? "Confirm again" : "I checked: currently in office") { state.confirmAddressee(visit) }
                 .disabled(a == nil || concerns.contains(where: \.isBlocking) || !state.letters.missingFields.isEmpty)
                 .help("Saves the addressee and the date of the check on the host visit")
+        }
+    }
+
+    @ViewBuilder private func sourceLinks(_ links: [ToolLink]) -> some View {
+        Text("Sources:").font(.caption.bold())
+        ForEach(links.prefix(5), id: \.url) { l in
+            if let u = URL(string: l.url) { Link(l.title, destination: u).font(.caption).lineLimit(1) }
         }
     }
 
@@ -198,6 +214,24 @@ struct InvitationLetterRow: View {
                     Button("Mark as letter sent") { state.markLetterSent(visit) }
                         .help("Sets the visit's stage to “letter sent” once you sent the signed letter to the host")
                 }
+            }
+        }
+        if rec.status == .draft || rec.status == .inReview, let r = state.letters.research[visit.id], !r.sources.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Web research for this letter (open the links to check what it uses)" + (r.quotes.isEmpty ? ": no confirmed quote found" : ": quotes confirmed on their web pages")
+                     + (r.unconfirmed > 0 ? " (\(r.unconfirmed) left out, not found word for word)" : ""))
+                    .font(.caption.bold())
+                ForEach(r.facts, id: \.self) { f in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("• \(f.text)").font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                        if let s = f.url, s.hasPrefix("https://"), let u = URL(string: s) { Link(u.host ?? "Source", destination: u).font(.caption).lineLimit(1) }
+                    }
+                }
+                ForEach(r.quotes, id: \.self) { q in
+                    Text("“\(q.text)” — \(q.speaker)").font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    if let u = URL(string: q.url ?? "") { Link(u.host ?? "Source", destination: u).font(.caption) }
+                }
+                HStack(spacing: 10) { sourceLinks(r.sources) }
             }
         }
         if rec.status == .none && !state.letters.addresseeConfirmed(visit.id) {

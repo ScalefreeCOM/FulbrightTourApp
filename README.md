@@ -196,8 +196,8 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
 1. **Check the addressee.** The app proposes the contact linked to the visit with the contact role "Official" (the primary one first) and
    flags what needs a second look: a title like *former*, *ehemalig*, *a. D.*, *retired* or *acting*, a contact not
    updated for a year, a contact of another organization, a missing title or greeting, several officials. *Ask Gemini/Claude*
-   checks from the AI's knowledge whether the person still holds the office (may be outdated), and a link searches
-   the web. Nothing is created until a team member confirms *I checked: currently in office*; the person and the
+   searches the web for whether the person still holds the office and lists its sources, and a link opens a web
+   search of your own. Nothing is created until a team member confirms *I checked: currently in office*; the person and the
    date are saved on the visit.
    The app also checks the **greeting** (missing, first name only, too casual, or naming someone else) and the program's
    **city** (missing, or different from the program's name). *Suggest* proposes a formal greeting for the office, never
@@ -223,6 +223,10 @@ on the *Invitation letters* card (Host outreach), and the state is stored on the
    else the person in the sample text); the app warns if the text does not name them or names a signer instead.
    `{{contact}}` puts the person into the template or the sample text.
    `{{signature1}}` and `{{signature2}}` mark where the signatures go; without them a signature block is added at the end.
+   Before writing, the AI **researches on the web** what links the addressee and their office to the topic (goals,
+   strategies, speeches, initiatives) and uses the topic as the bridge to the delegation; the card lists the findings with links. It may also use one fitting quote. The app opens
+   the source pages and only passes on quotes whose exact words and speaker it finds there; the source of a used quote
+   is added as a comment to the Doc, and a quote without a confirmed source is flagged.
 5. **Review in Google Docs.** *Ask team to review* shares the Doc with both signers through Google Drive and asks them
    for a formal **approval** (after you confirm, Google emails them), and sets the status to *In review*. They comment
    and suggest in the Doc and approve or decline it there. *Check review* lists the open comments and who has approved.

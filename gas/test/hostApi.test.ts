@@ -90,15 +90,24 @@ function setup(o: Opts = {}) {
   p.respond((r) => (r.url === `https://docs.googleapis.com/v1/documents/${COPY}` ? json({ body: { content: [{ paragraph: { elements: [{ startIndex: 1, textRun: { content: `Dear Ambassador Doe: ${signatureTag(0)}` } }] } }] } }) : undefined));
   p.respond((r) => (r.url.includes(`/files/${COPY}/comments`) ? json({ comments: [{ content: 'Please shorten', author: { displayName: 'Jane Doe' } }] }) : undefined));
   // AI (Gemini)
+  p.respond((r) => {
+    if (!r.url.includes('generativelanguage.googleapis.com') || !r.body!.includes('google_search')) return undefined;
+    const research = r.body!.includes('We prepare an official letter');
+    return json({ candidates: [{
+      content: { parts: [{ text: research ? aiAnswer.research : aiAnswer.text }] },
+      groundingMetadata: { groundingChunks: aiAnswer.sources.map((uri) => ({ web: { uri, title: 'example.com' } })) },
+    }] });
+  });
+  p.respond((r) => (r.url === 'https://example.com/speech' ? { status: 200, body: '<p>Ambassador <b>Doe</b>: “Investment is how Europe&#8217;s promise reaches every region.”</p>' } : undefined));
   p.respond((r) => (r.url.includes('generativelanguage.googleapis.com') ? json({ candidates: [{ content: { parts: [{ text: aiAnswer.text }] } }] }) : undefined));
 
   return { p, ctx: createCtx(p), state, setDocText: (t: string) => { docText = t; } };
 }
 
-const aiAnswer = { text: '{"body": "We would be most grateful if you would receive {{tour}}."}' };
+const aiAnswer = { sources: ['https://example.com/speech'], research: '{"facts": [{"text": "The embassy runs an investment program."}], "quotes": []}', text: '{"body": "We would be most grateful if you would receive {{tour}}."}' };
 const call = (name: string, ctx: ReturnType<typeof createCtx>, args: unknown = {}): any => hostApi[name](ctx, args);
 const sfPatches = (s: { patches: { url: string; body: any }[] }, object: string) => s.patches.filter((x) => x.url.includes(`/sobjects/${object}/`));
-const lastGemini = (p: FakePlatform) => JSON.parse(p.requests.filter((r) => r.url.includes('generativelanguage'))[0].body!).contents[0].parts[0].text as string;
+const lastGemini = (p: FakePlatform) => JSON.parse(p.requests.filter((r) => r.url.includes('generativelanguage') && !r.body!.includes('We prepare an official letter'))[0].body!).contents[0].parts[0].text as string;
 
 describe('handler registry', () => {
   it('registers the host handlers without clashes', () => {
@@ -157,12 +166,14 @@ describe('letter overview', () => {
 });
 
 describe('addressee check', () => {
-  it('asks the AI and labels the answer as possibly outdated', () => {
+  it('searches the web and gives the sources', () => {
     const { ctx, p } = setup();
     aiAnswer.text = '{"status": "former", "explanation": "Left in 2026.", "current_holder": "John Doe"}';
     const r = call('checkAddressee', ctx, { visitId: VISIT });
     expect(r).toMatchObject({ contactId: CONTACT, status: 'former', isCurrent: false, currentHolder: 'John Doe', provider: 'Gemini' });
-    expect(r.note).toMatch(/may be outdated/);
+    expect(r.note).toMatch(/Open the sources/);
+    expect(r.sources).toEqual([{ title: 'example.com', url: 'https://example.com/speech' }]);
+    expect(JSON.parse(p.requests.find((x) => x.url.includes('generativelanguage'))!.body!).tools).toEqual([{ google_search: {} }]);
     expect(lastGemini(p)).toContain('Today is 2027-02-01');
     aiAnswer.text = 'no idea';
     expect(() => call('checkAddressee', ctx, { visitId: VISIT })).toThrow(/no usable answer/);
@@ -266,6 +277,27 @@ describe('createLetter', () => {
     expect(again).toMatchObject({ created: false, documentUrl: r.documentUrl });
     expect(p.requests.slice(before).some((x) => x.url.includes('/copy'))).toBe(false);
     expect(call('createLetter', ctx, { visitId: VISIT, recreate: true }).created).toBe(true);
+  });
+
+  it('uses a quote only if its exact words are on the page, and notes the source in the Doc', () => {
+    const real = 'Investment is how Europe’s promise reaches every region.', invented = 'Investment is the beating heart of our Union.';
+    const { ctx, p } = setup();
+    call('confirmAddressee', ctx, { visitId: VISIT });
+    const before = { ...aiAnswer };
+    const quote = (text: string) => ({ text, speaker: 'Jane Doe', occasion: 'Speech, 2026', url: 'https://example.com/speech' });
+    aiAnswer.research = JSON.stringify({ facts: [{ text: 'The embassy runs an investment program.' }], quotes: [quote(real), quote(invented)] });
+    aiAnswer.text = JSON.stringify({ body: `As you said, “${real}”` });
+    const r = call('createLetter', ctx, { visitId: VISIT });
+    expect(r.research).toMatchObject({ unconfirmed: 1, quotes: [{ text: real }] });
+    expect(r.warning).toBe('');
+    expect(lastGemini(p)).toContain('The embassy runs an investment program.');
+    expect(lastGemini(p)).toContain(real);
+    expect(lastGemini(p)).not.toContain(invented);
+    const comment = p.requests.find((x) => x.method === 'post' && x.url.includes(`/files/${COPY}/comments`))!;
+    expect(JSON.parse(comment.body!).content).toContain('https://example.com/speech');
+    aiAnswer.text = JSON.stringify({ body: `As you said, “${invented}”` });
+    expect(call('createLetter', ctx, { visitId: VISIT, recreate: true }).warning).toMatch(/without a confirmed source/);
+    Object.assign(aiAnswer, before);
   });
 
   it('falls back to the sample text and says so when the AI fails', () => {

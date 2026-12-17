@@ -66,6 +66,36 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertTrue(InvitationLetter.Concern.noAddressee.isBlocking)
     }
 
+    func testResearchQuotesAreCheckedOnTheirPages() async {
+        let page = ToolLink(title: "example.com", url: "https://example.com/speech")
+        let answer = #"""
+        {"facts": [{"text": "The embassy runs an investment program."}], "quotes": [
+          {"text": "We will spend 5 percent on grüne energy.", "speaker": "Jane Doe", "occasion": "Speech, 2026", "url": "https://example.com/speech"},
+          {"text": "We will spend 50 percent on grüne energy.", "speaker": "Jane Doe", "url": "https://example.com/speech"},
+          {"text": "We will spend 5 percent on grüne energy.", "speaker": "John Example", "url": null}]}
+        """#
+        XCTAssertNil(InvitationLetter.parseResearch(WebSearchResult(answer: answer, sources: [])), "no sources, no research")
+        let found = InvitationLetter.parseResearch(WebSearchResult(answer: answer, sources: [page]))!
+        XCTAssertEqual(found.quotes.count, 3)
+        let r = await InvitationLetter.verify(found) { url in
+            ("<script>50 percent on grune energy</script><p>Jane Doe: “We will spend 5 percent on <i>gr&uuml;ne</i> energy.”</p>", url)
+        }
+        XCTAssertEqual(r.quotes.map(\.text), ["We will spend 5 percent on grüne energy."])
+        XCTAssertEqual(r.unconfirmed, 2)
+        let offline = await InvitationLetter.verify(found) { _ in throw AppError("offline") }
+        XCTAssertEqual(offline.quotes, [])
+
+        let p = InvitationLetter.bodyPrompt(sample: "S", values: [:], research: r).prompt
+        XCTAssertTrue(p.contains("investment program") && p.contains("5 percent") && !p.contains("50 percent"))
+        let body = "As you said, “We will spend 5 percent on grüne energy.”"
+        XCTAssertEqual(InvitationLetter.usedQuotes(in: body, r).count, 1)
+        XCTAssertEqual(InvitationLetter.unconfirmedQuotes(in: body, r, allowed: []), [])
+        XCTAssertEqual(InvitationLetter.unconfirmedQuotes(in: body, nil, allowed: []).count, 1)
+        for u in ["http://example.com", "https://localhost/x", "https://127.0.0.1/x", "https://example.com:8080/", "file:///etc/hosts"] {
+            XCTAssertFalse(InvitationLetter.isPublicPage(u), u)
+        }
+    }
+
     func testReviewRole() {
         let have = [(email: "Jane.Doe@example.com", role: "writer"), (email: "john.doe@example.com", role: "owner"), (email: "max@example.com", role: "reader")]
         XCTAssertEqual(InvitationLetter.reviewRole(existing: have, email: "jane.doe@example.com"), "writer", "never lowers access")
@@ -252,9 +282,14 @@ final class InvitationLetterTests: XCTestCase {
         XCTAssertEqual(InvitationLetter.parseBody("```json\n{\"body\": \"Text\\n\\nMore\"}\n```"), "Text\n\nMore")
         XCTAssertNil(InvitationLetter.parseBody("no json"))
 
-        let c = InvitationLetter.checkPrompt(addressee(), organization: "Example Embassy")
-        XCTAssertTrue(c.prompt.contains("Jane Doe") && c.prompt.contains("Ambassador"))
-        let check = InvitationLetter.parseCheck(#"{"status": "former", "explanation": "Left in 2026.", "current_holder": "John Doe"}"#)
+        let c = InvitationLetter.checkQuestion(addressee(), organization: "Example Embassy")
+        XCTAssertTrue(c.contains("Jane Doe") && c.contains("Ambassador"))
+        let page = ToolLink(title: "example.com", url: "https://example.com/staff")
+        let now = #"Here: {"status": "current", "explanation": "Listed.", "current_holder": ""}"#
+        XCTAssertEqual(InvitationLetter.parseCheck(WebSearchResult(answer: now, sources: [page]))?.isCurrent, true)
+        XCTAssertEqual(InvitationLetter.parseCheck(WebSearchResult(answer: now, sources: []))?.isCurrent, false, "not confirmed without a source")
+        XCTAssertNil(InvitationLetter.parseCheck(WebSearchResult(answer: "nonsense", sources: [page])))
+        let check = InvitationLetter.parseCheck(WebSearchResult(answer: #"{"status": "former", "explanation": "Left in 2026.", "current_holder": "John Doe"}"#, sources: [page]))
         XCTAssertEqual(check?.isCurrent, false)
         XCTAssertEqual(check?.currentHolder, "John Doe")
     }

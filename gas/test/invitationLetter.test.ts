@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bodyPrompt, checkPrompt, concerns, contactWarning, dateRange, defaultSigners, documentName, fillRequests, hideTagRequests, missingSignatureTags,
+  bodyPrompt, checkQuestion, concerns, contactWarning, dateRange, defaultSigners, documentName, fillRequests, hideTagRequests, missingSignatureTags,
   newAddressee, newSigner, oneLineAddress, parseBody, parseCheck, plainText, postalAddress, proposedAddressee, signatureTag,
   signerFirstName, signerLastName, statusFromSalesforce, statusSalesforceValue, statusStepIndex, STATUS_PICKLIST_VALUES, LETTER_STEPS, unfilledPlaceholders, values,
 } from '../src/core/invitationLetter';
@@ -199,14 +199,16 @@ describe('AI prompts', () => {
   });
 
   it('builds the check prompt and parses the answer', () => {
-    const c = checkPrompt(addressee(), 'Example Embassy', NOW);
-    expect(c.prompt).toContain('Jane Doe');
-    expect(c.prompt).toContain('Ambassador');
-    expect(c.prompt).toContain('Today is 2027-02-01');
-    const check = parseCheck('{"status": "former", "explanation": "Left in 2026.", "current_holder": "John Doe"}');
+    const c = checkQuestion(addressee(), 'Example Embassy');
+    expect(c).toContain('Jane Doe');
+    expect(c).toContain('Ambassador');
+    const sources = [{ title: 'example.com', url: 'https://example.com/staff' }];
+    expect(parseCheck({ answer: '{"status": "current"}', sources })?.isCurrent).toBe(true);
+    expect(parseCheck({ answer: '{"status": "current"}', sources: [] })?.isCurrent).toBe(false); // not confirmed without a source
+    const check = parseCheck({ answer: '{"status": "former", "explanation": "Left in 2026.", "current_holder": "John Doe"}', sources });
     expect(check?.isCurrent).toBe(false);
     expect(check?.currentHolder).toBe('John Doe');
-    expect(parseCheck('nonsense')).toBeNull();
+    expect(parseCheck({ answer: 'nonsense', sources })).toBeNull();
   });
 });
 

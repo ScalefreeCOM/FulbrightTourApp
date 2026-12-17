@@ -95,4 +95,9 @@ extension GoogleClient {
         guard let a = try await approval(id), a.isRunning else { return }
         _ = try await call("POST", "\(Self.files)/\(id)/approvals/\(a.id):cancel?fields=approvalId", json: [String: Any]())
     }
+
+    /// Adds a comment to the file as a whole.
+    public func addComment(_ id: String, _ text: String) async throws {
+        _ = try await call("POST", "\(Self.files)/\(id)/comments?fields=id", json: ["content": text])
+    }
 }

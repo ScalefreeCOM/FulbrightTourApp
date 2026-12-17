@@ -106,6 +106,11 @@ export function requestApproval(p: Platform, id: string, emails: string[], messa
   call(p, 'post', `${DRIVE_FILES}/${encodeURIComponent(id)}/approvals:start?fields=approvalId`, { reviewerEmails: emails, message, fileContentChangeBehavior: 'RESET_APPROVAL' });
 }
 
+/** Adds a comment to the file as a whole. */
+export function addComment(p: Platform, id: string, content: string): void {
+  call(p, 'post', `${DRIVE_FILES}/${encodeURIComponent(id)}/comments?fields=id`, { content });
+}
+
 export interface CreatedLetter { id: string; url: string; folderId: string; unfilled: string[] }
 
 /**
